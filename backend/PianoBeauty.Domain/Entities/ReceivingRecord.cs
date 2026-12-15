@@ -15,7 +15,7 @@ namespace PianoBeauty.Domain.Entities
         public long ReceivingRecordId { get; set; }
 
         /// <summary>
-        /// Human-friendly business code, format <c>RCV-yyyyMMdd-NNNN</c>.
+        /// Human-friendly business code with the <c>RCV</c> prefix.
         /// Unique within the system.
         /// </summary>
         public string ReceivingCode { get; set; } = null!;

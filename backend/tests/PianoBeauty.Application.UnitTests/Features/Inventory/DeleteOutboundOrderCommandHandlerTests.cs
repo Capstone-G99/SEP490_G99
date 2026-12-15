@@ -27,16 +27,21 @@ public sealed class DeleteOutboundOrderCommandHandlerTests
     }
 
     [Fact]
-    public async Task Handle_WhenLinkedHandoverExists_ReturnsConflict()
+    public async Task Handle_WithLegacyHandover_AllowsDeletingUnissuedOrder()
     {
-        _orders.Setup(x => x.GetByIdAsync(1, It.IsAny<CancellationToken>())).ReturnsAsync(Order());
+        var order = Order();
+        _orders.Setup(x => x.GetByIdAsync(1, It.IsAny<CancellationToken>())).ReturnsAsync(order);
+        _uow.Setup(u => u.ExecuteInTransactionAsync(It.IsAny<Func<CancellationToken, Task>>(), default))
+            .Returns((Func<CancellationToken, Task> action, CancellationToken token) => action(token));
         _handovers.Setup(x => x.GetByOutboundOrderIdAsync(1, It.IsAny<CancellationToken>()))
             .ReturnsAsync(new OrderHandover { OrderHandoverId = 5, CustomerName = "Customer" });
 
         var result = await new DeleteOutboundOrderCommandHandler(_uow.Object).Handle(new(1), default);
 
-        result.StatusCode.Should().Be(409);
-        result.Error.Should().Contain("Đơn bàn giao phải được hủy");
+        result.StatusCode.Should().Be(200);
+        order.Status.Should().Be("Deleted");
+        _orders.Verify(r => r.UpdateAsync(order, default), Times.Once);
+        _handovers.VerifyNoOtherCalls();
     }
 
     [Theory]

@@ -219,7 +219,8 @@ public static class InventoryValuation
             : (!string.IsNullOrWhiteSpace(part.PartCode) ? $"Thùng {part.PartCode}" : "Thùng linh kiện");
     }
 
-    public static async Task ConsumeAsync(PianoBeautyDbContext db, RepairPart part, CancellationToken ct, IReadOnlyList<RepairMaterialPick>? picks = null)
+    public static async Task ConsumeAsync(PianoBeautyDbContext db, RepairPart part, CancellationToken ct,
+        IReadOnlyList<RepairMaterialPick>? picks = null, long? actorId = null)
     {
         if (!part.SparePartId.HasValue) return;
         if (part.Quantity != decimal.Truncate(part.Quantity) || part.Quantity > int.MaxValue)
@@ -324,6 +325,7 @@ public static class InventoryValuation
             }
         }
 
+        var line = await WorkshopSparePartIssues.GetLineAsync(db, part, actorId, ct);
         decimal total = 0;
         foreach (var lot in lots)
         {
@@ -334,12 +336,21 @@ public static class InventoryValuation
                 throw new BusinessRuleException("Tồn kho của thùng không đủ số lượng đã chọn.");
             lot.RemainingQuantity -= take; lot.Revision++;
             source.StockQuantity -= take; source.UpdatedAt = DateTime.UtcNow;
-            db.RepairMaterialAllocations.Add(new RepairMaterialAllocation { RepairPart = part, Lot = lot, Quantity = take, UnitCost = lot.UnitCost });
+            db.RepairMaterialAllocations.Add(new RepairMaterialAllocation
+            {
+                RepairPart = part, Lot = lot, Quantity = take, UnitCost = lot.UnitCost,
+                IssueItem = line, LocationId = lot.LocationId
+            });
             total += take * lot.UnitCost; remaining -= take;
             if (remaining == 0) break;
         }
 
         if (remaining != 0) throw new BusinessRuleException("Chưa chọn đủ số lượng linh kiện.");
+        line.IssuedQuantity = line.Allocations.Sum(a => a.Quantity);
+        line.Issue.Status = SparePartIssue.Issued;
+        line.Issue.IssuedByUserId ??= actorId;
+        line.Issue.IssuedAt ??= DateTime.UtcNow;
+        line.Issue.Revision++;
         part.TotalCost = total; part.UnitCost = Math.Round(total / part.Quantity, 2);
     }
 
@@ -356,6 +367,13 @@ public static class InventoryValuation
         }
         part.TotalCost = allocations.Sum(a => (a.UsedQuantity ?? 0) * a.UnitCost);
         part.UnitCost = part.Quantity == 0 ? 0 : Math.Round(part.TotalCost / part.Quantity, 2);
+        var line = await db.SparePartIssueItems.Include(i => i.Issue)
+            .SingleOrDefaultAsync(i => i.RepairPartId == part.RepairPartId, ct);
+        if (line != null && line.Issue.Status is SparePartIssue.Pending or SparePartIssue.Issued)
+        {
+            line.Issue.Status = SparePartIssue.Cancelled;
+            line.Issue.Revision++;
+        }
     }
 
     public static bool MatchesSparePartType(SparePart requested, SparePart candidate)

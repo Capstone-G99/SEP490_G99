@@ -115,23 +115,25 @@ export default function RepairMaterialLedger({ order, onSaved, embedded = false,
       <div className="rml-table-container" role="region" aria-label="Chi tiết đối chiếu linh kiện" tabIndex={0}>
         <table className="rml-table">
           <colgroup>
-            <col style={{ width: '5%' }} />
-            <col style={{ width: '18%' }} />
-            <col style={{ width: '25%' }} />
+            <col style={{ width: '4%' }} />
+            <col style={{ width: '16%' }} />
+            <col style={{ width: '21%' }} />
             <col style={{ width: '9%' }} />
-            <col style={{ width: '14%' }} />
-            <col style={{ width: '10%' }} />
-            <col style={{ width: '19%' }} />
+            <col style={{ width: '13%' }} />
+            <col style={{ width: '9%' }} />
+            <col style={{ width: '12%' }} />
+            <col style={{ width: '16%' }} />
           </colgroup>
           <thead>
             <tr>
-              <th style={{ width: '40px' }}>STT</th>
+              <th>STT</th>
               <th>Linh kiện</th>
               <th>Thùng &amp; vị trí kho</th>
               <th style={{ textAlign: 'center' }}>Đã nhận</th>
               <th style={{ textAlign: 'center' }}>{canReport && pendingVisibleRows.length ? 'Nhập thực dùng' : 'Thực dùng'}</th>
               <th style={{ textAlign: 'center' }}>Hoàn dư</th>
-              <th style={{ textAlign: 'center', minWidth: canReport && pendingVisibleRows.length ? '150px' : '130px' }}>Đối chiếu</th>
+              <th style={{ textAlign: 'right' }}>Thành tiền</th>
+              <th style={{ textAlign: 'center' }}>Đối chiếu</th>
             </tr>
           </thead>
           <tbody>

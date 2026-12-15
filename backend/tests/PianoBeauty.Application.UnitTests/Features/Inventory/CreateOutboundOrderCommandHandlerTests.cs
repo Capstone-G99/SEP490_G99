@@ -80,6 +80,13 @@ public class CreateOutboundOrderCommandHandlerTests
             _users.Object);
     }
 
+    private void ArrangeStock(params Instrument[] stock)
+    {
+        _instruments.Setup(r => r.GetByIdsAsync(It.IsAny<IReadOnlyCollection<long>>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync((IReadOnlyCollection<long> ids, CancellationToken _) =>
+                stock.Where(i => ids.Contains(i.InstrumentId)).ToArray());
+    }
+
     private static Instrument CreateInstrument(
         long id = 101,
         string condition = "New",
@@ -188,7 +195,7 @@ public class CreateOutboundOrderCommandHandlerTests
         result.Error.Should().Be("Mã phiếu xuất đã tồn tại");
 
         _instruments.Verify(
-            x => x.GetByIdAsync(It.IsAny<long>()),
+            x => x.GetByIdsAsync(It.IsAny<IReadOnlyCollection<long>>(), default),
             Times.Never);
     }
 
@@ -200,8 +207,7 @@ public class CreateOutboundOrderCommandHandlerTests
     [Fact]
     public async Task Handle_WhenInstrumentDoesNotExist_Returns404()
     {
-        _instruments.Setup(x => x.GetByIdAsync(101))
-            .ReturnsAsync((Instrument?)null);
+        ArrangeStock();
 
         var result = await _handler.Handle(
             CreateCommand(),
@@ -229,8 +235,7 @@ public class CreateOutboundOrderCommandHandlerTests
     {
         var instrument = CreateInstrument(status: status);
 
-        _instruments.Setup(x => x.GetByIdAsync(101))
-            .ReturnsAsync(instrument);
+        ArrangeStock(instrument);
 
         var result = await _handler.Handle(
             CreateCommand(),
@@ -257,8 +262,7 @@ public class CreateOutboundOrderCommandHandlerTests
     {
         var instrument = CreateInstrument();
 
-        _instruments.Setup(x => x.GetByIdAsync(101))
-            .ReturnsAsync(instrument);
+        ArrangeStock(instrument);
 
         _users.Setup(x => x.GetByIdAsync(
                 10,
@@ -283,8 +287,7 @@ public class CreateOutboundOrderCommandHandlerTests
     {
         var instrument = CreateInstrument();
 
-        _instruments.Setup(x => x.GetByIdAsync(101))
-            .ReturnsAsync(instrument);
+        ArrangeStock(instrument);
 
         _warehouseStaff.IsActive = false;
 
@@ -307,8 +310,7 @@ public class CreateOutboundOrderCommandHandlerTests
     {
         var instrument = CreateInstrument();
 
-        _instruments.Setup(x => x.GetByIdAsync(101))
-            .ReturnsAsync(instrument);
+        ArrangeStock(instrument);
 
         _warehouseStaff.Role.RoleCode = "ACCOUNTANT";
 
@@ -333,8 +335,7 @@ public class CreateOutboundOrderCommandHandlerTests
             condition: "Used",
             status: "Available");
 
-        _instruments.Setup(x => x.GetByIdAsync(101))
-            .ReturnsAsync(usedInstrument);
+        ArrangeStock(usedInstrument);
 
         _users.Setup(x => x.GetByIdAsync(
                 20,
@@ -370,8 +371,7 @@ public class CreateOutboundOrderCommandHandlerTests
             condition: "Used",
             status: "Available");
 
-        _instruments.Setup(x => x.GetByIdAsync(101))
-            .ReturnsAsync(usedInstrument);
+        ArrangeStock(usedInstrument);
 
         _users.Setup(x => x.GetAllAsync(
                 It.IsAny<CancellationToken>()))
@@ -398,8 +398,7 @@ public class CreateOutboundOrderCommandHandlerTests
     {
         var instrument = CreateInstrument();
 
-        _instruments.Setup(x => x.GetByIdAsync(101))
-            .ReturnsAsync(instrument);
+        ArrangeStock(instrument);
 
         var result = await _handler.Handle(
             CreateCommand(),
@@ -446,8 +445,7 @@ public class CreateOutboundOrderCommandHandlerTests
             id: 102,
             receivedAt: new DateTime(2026, 11, 1));
 
-        _instruments.Setup(x => x.GetByIdAsync(102))
-            .ReturnsAsync(newer);
+        ArrangeStock(newer);
 
         var result = await _handler.Handle(
             CreateCommand(instrumentIds: [102]),
@@ -476,8 +474,7 @@ public class CreateOutboundOrderCommandHandlerTests
             condition: "Used",
             status: "Available");
 
-        _instruments.Setup(x => x.GetByIdAsync(101))
-            .ReturnsAsync(usedInstrument);
+        ArrangeStock(usedInstrument);
 
         _users.Setup(x => x.GetByIdAsync(
                 20,
@@ -526,8 +523,7 @@ public class CreateOutboundOrderCommandHandlerTests
             condition: "Used",
             status: "Available");
 
-        _instruments.Setup(x => x.GetByIdAsync(101))
-            .ReturnsAsync(usedInstrument);
+        ArrangeStock(usedInstrument);
 
         _users.Setup(x => x.GetByIdAsync(
                 20,
@@ -560,7 +556,7 @@ public class CreateOutboundOrderCommandHandlerTests
     /// </summary>
     /// <returns></returns>
     [Fact]
-    public async Task Handle_WhenHandoverExists_UpdatesHandover()
+    public async Task Handle_WithLegacyHandoverId_SavesOnlyOutboundOrder()
     {
         var instrument = CreateInstrument();
 
@@ -571,8 +567,7 @@ public class CreateOutboundOrderCommandHandlerTests
             Status = "PENDING"
         };
 
-        _instruments.Setup(x => x.GetByIdAsync(101))
-            .ReturnsAsync(instrument);
+        ArrangeStock(instrument);
 
         _handovers.Setup(x => x.GetByIdAsync(
                 50,
@@ -584,19 +579,19 @@ public class CreateOutboundOrderCommandHandlerTests
             CancellationToken.None);
 
         result.IsSuccess.Should().BeTrue();
-        handover.Status.Should().Be("WAITING_PICKING");
-        handover.OutboundOrder.Should().NotBeNull();
+        handover.Status.Should().Be("PENDING");
+        handover.OutboundOrder.Should().BeNull();
 
         _handovers.Verify(
             x => x.UpdateAsync(
                 handover,
                 It.IsAny<CancellationToken>()),
-            Times.Once);
+            Times.Never);
 
         _uow.Verify(
             x => x.SaveChangesAsync(
                 It.IsAny<CancellationToken>()),
-            Times.Exactly(2));
+            Times.Once);
     }
 
     /// <summary>
@@ -608,10 +603,9 @@ public class CreateOutboundOrderCommandHandlerTests
     {
         var instrument = CreateInstrument(
             condition: "Unrepairable",
-            status: "Available");
+            status: "PendingDisposal");
 
-        _instruments.Setup(x => x.GetByIdAsync(101))
-            .ReturnsAsync(instrument);
+        ArrangeStock(instrument);
 
         var result = await _handler.Handle(
             CreateCommand(isLiquidation: false),
@@ -638,8 +632,7 @@ public class CreateOutboundOrderCommandHandlerTests
         var instrument = CreateInstrument();
         instrument.SellingPrice = 15_000_000;
 
-        _instruments.Setup(x => x.GetByIdAsync(101))
-            .ReturnsAsync(instrument);
+        ArrangeStock(instrument);
 
         var result = await _handler.Handle(
             CreateCommand(),
@@ -664,8 +657,7 @@ public class CreateOutboundOrderCommandHandlerTests
     {
         var instrument = CreateInstrument();
 
-        _instruments.Setup(x => x.GetByIdAsync(101))
-            .ReturnsAsync(instrument);
+        ArrangeStock(instrument);
 
         var result = await _handler.Handle(
             CreateCommand(instrumentIds: [101, 101]),
@@ -675,15 +667,14 @@ public class CreateOutboundOrderCommandHandlerTests
         result.Data!.ItemCount.Should().Be(1);
 
         _instruments.Verify(
-            x => x.GetByIdAsync(101),
+            x => x.GetByIdsAsync(It.Is<IReadOnlyCollection<long>>(ids => ids.SequenceEqual(new long[] { 101 })), default),
             Times.Once);
     }
 
     [Fact]
     public async Task Handle_WhenInstrumentWasReservedConcurrently_Returns409()
     {
-        _instruments.Setup(x => x.GetByIdAsync(101))
-            .ReturnsAsync(CreateInstrument());
+        ArrangeStock(CreateInstrument());
         _uow.Setup(x => x.ExecuteInTransactionAsync(
                 It.IsAny<Func<CancellationToken, Task>>(),
                 It.IsAny<CancellationToken>()))

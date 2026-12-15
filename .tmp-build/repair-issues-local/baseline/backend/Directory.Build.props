@@ -1,0 +1,46 @@
+<Project>
+
+  <!--
+    Centralised MSBuild properties for all projects under backend/.
+    Applied automatically by the .NET SDK to every .csproj in this folder tree
+    via the implicit "Directory.Build.props" import (no manual Include needed).
+
+    Keep this file lean. Project-specific knobs (e.g. <IsPackable>, <UserSecretsId>)
+    stay in the individual .csproj that owns them.
+  -->
+
+  <PropertyGroup>
+    <TargetFramework>net8.0</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <LangVersion>latest</LangVersion>
+    <TreatWarningsAsErrors>false</TreatWarningsAsErrors>
+    <WarningsNotAsErrors>1591</WarningsNotAsErrors>
+    <!--
+      1591 = "missing XML comment on publicly visible type or member".
+      We KEEP this as warning-only (not error) until AGENT.md §7.5 lands,
+      which is the explicit gate to flip this switch.
+      Tracking: PianoBeauty APM "Enable XML doc gate".
+
+      Central package management (ADR-0002 §2.5): every PackageReference in
+      this repo is pinned via Directory.Packages.props. Do NOT add inline
+      Version="..." attributes in any .csproj.
+    -->
+    <ManagePackageVersionsCentrally>true</ManagePackageVersionsCentrally>
+  </PropertyGroup>
+
+  <!--
+    Solution-wide style + coverage defaults.
+    Test projects opt-in to coverage collection; libraries do not (they are
+    measured FROM the test side via the runsettings file in tests/).
+  -->
+  <PropertyGroup>
+    <EnforceCodeStyleInBuild>false</EnforceCodeStyleInBuild>
+    <Deterministic>true</Deterministic>
+    <Product>PianoBeauty</Product>
+    <Company>SEP490-G99</Company>
+    <Copyright>Copyright (c) SEP490-G99</Copyright>
+    <NeutralLanguage>en-US</NeutralLanguage>
+  </PropertyGroup>
+
+</Project>

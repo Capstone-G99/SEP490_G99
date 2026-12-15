@@ -202,4 +202,53 @@ public sealed class StockAdjustmentReviewCommandTests
 
         result.StatusCode.Should().Be(409);
     }
+
+    [Theory]
+    [InlineData(true)] // UT-ADJ-026
+    [InlineData(false)] // UT-ADJ-035
+    public async Task Review_RejectsAnonymousUserBeforeRepositoryAccess(bool approve)
+    {
+        _currentUser.SetupGet(u => u.IsAuthenticated).Returns(false);
+        var result = approve
+            ? await new ApproveStockAdjustmentCommandHandler(_uow.Object, _currentUser.Object).Handle(new(AdjustmentId))
+            : await new RejectStockAdjustmentCommandHandler(_uow.Object, _currentUser.Object).Handle(new(AdjustmentId, new() { RejectionReason = "x" }));
+        result.StatusCode.Should().Be(401);
+        _adjustments.VerifyNoOtherCalls();
+    }
+
+    [Theory]
+    [InlineData("x", null, 404)] // UT-ADJ-031
+    [InlineData("x", "Rejected", 409)] // UT-ADJ-032
+    public async Task Reject_InvalidReasonOrStateMakesNoChanges(string reason, string? status, int code)
+    {
+        _adjustments.Setup(a => a.GetByIdWithDetailsAsync(AdjustmentId, default))
+            .ReturnsAsync(status == null ? null : BuildAdjustment("Lost", status));
+        var result = await new RejectStockAdjustmentCommandHandler(_uow.Object, _currentUser.Object)
+            .Handle(new(AdjustmentId, new() { RejectionReason = reason }));
+        result.StatusCode.Should().Be(code);
+        _adjustments.Verify(a => a.UpdateAsync(It.IsAny<StockAdjustment>(), default), Times.Never);
+        _transactions.Verify(t => t.AddAsync(It.IsAny<InventoryTransaction>(), default), Times.Never);
+    }
+
+    [Theory]
+    [InlineData("")] // UT-ADJ-033
+    [InlineData(" ")] // UT-ADJ-034
+    public void Reject_ValidatesReasonBeforeDispatch(string reason)
+    {
+        var command = new RejectStockAdjustmentCommand(AdjustmentId, new() { RejectionReason = reason });
+        var validation = new RejectStockAdjustmentCommandValidator().Validate(command);
+        validation.Errors.Should().ContainSingle().Which.PropertyName.Should().Be("Dto.RejectionReason");
+    }
+
+    [Fact] // UT-ADJ-027, UT-INV-023
+    public async Task ApprovingTwice_WritesOneTransaction()
+    {
+        var adjustment = BuildAdjustment("Lost");
+        _adjustments.Setup(r => r.GetByIdWithDetailsAsync(AdjustmentId, default)).ReturnsAsync(adjustment);
+        _instruments.Setup(r => r.GetByIdAsync(InstrumentId)).ReturnsAsync(BuildInstrument());
+        var handler = new ApproveStockAdjustmentCommandHandler(_uow.Object, _currentUser.Object);
+        (await handler.Handle(new(AdjustmentId))).StatusCode.Should().Be(200);
+        (await handler.Handle(new(AdjustmentId))).StatusCode.Should().Be(409);
+        _transactions.Verify(t => t.AddAsync(It.IsAny<InventoryTransaction>(), default), Times.Once);
+    }
 }

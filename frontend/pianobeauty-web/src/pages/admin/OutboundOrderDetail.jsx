@@ -28,6 +28,7 @@ import repairService from '../../api/repairService';
 import MobileSelect from '../../components/common/MobileSelect';
 import WarehouseLocationMapDialog from '../../components/admin/WarehouseLocationMapDialog';
 import RemovedOrderInstruments from '../../components/orders/RemovedOrderInstruments';
+import AttachedAccessories from '../../components/orders/AttachedAccessories';
 import { getHandoverCancellationReason } from '../../utils/handoverCancellation';
 import userService from '../../api/userService';
 import modal from '../../services/modalService';
@@ -36,6 +37,7 @@ import { subscribeNotificationChanges } from '../../services/notificationRealtim
 import { buildSalePickingCompletedNotification } from '../../services/outboundPickingNotification';
 import { apiErrorMessage } from '../../api/apiError';
 import { formatCalendarDate, formatDateTime } from '../../utils/dateUtils';
+import { groupAccessoryInspectionSources, groupDispatchAccessories } from '../../utils/dispatchAccessoryDisplay';
 import Sidebar from '../../components/sidebar/Sidebar';
 import { Header } from '../../components/header/Header';
 import RepairDetailModal from './RepairDetailModal';
@@ -44,8 +46,8 @@ import './OutboundOrderManagement.css';
 const OUTBOUND_MOBILE_VIEWPORT = '(max-width: 768px)';
 const MISSING_INSPECTION_OPTION = { value: 'missing', label: '❌ Còn thiếu / Bị mất' };
 const WAREHOUSE_PICKING_OPTIONS = [
+  { value: '', label: 'Chưa nhặt hàng' },
   { value: 'pass', label: 'Đã nhặt hàng' },
-  { value: 'missing', label: 'Không tìm thấy' },
 ];
 const WAREHOUSE_PICKING_PLACEHOLDER = 'Chưa nhặt hàng';
 const LEGACY_WAREHOUSE_PICKING_LABELS = new Map([
@@ -62,16 +64,19 @@ const ACCESSORY_INSPECTION_OPTIONS = [
 function OutboundInspectionSelect({ isMobile, label, value, status, options, onChange, disabled, placeholder }) {
   const className = `outbound-inspection-select ${status || 'pending'}`;
   const selectedValue = placeholder && !options.some(option => option.value === value) ? '' : value;
+  const displayedOptions = placeholder && value && selectedValue === ''
+    ? options.map(option => option.value === '' ? { ...option, label: placeholder } : option)
+    : options;
   return isMobile ? (
     <div className="outbound-mobile-inspection">
       <MobileSelect label={label} value={selectedValue} triggerClassName={className}
-        options={options} onChange={onChange} disabled={disabled} placeholder={placeholder} />
+        options={displayedOptions} onChange={onChange} disabled={disabled} placeholder={placeholder} />
     </div>
   ) : (
     <select aria-label={label} value={selectedValue} className={className} disabled={disabled}
       onChange={event => onChange(event.target.value)}>
-      {placeholder && <option value="" disabled hidden>{placeholder}</option>}
-      {options.map(option => (
+      {placeholder && !options.some(option => option.value === '') && <option value="" disabled hidden>{placeholder}</option>}
+      {displayedOptions.map(option => (
         <option key={option.value} value={option.value} disabled={option.disabled}>{option.label}</option>
       ))}
     </select>
@@ -111,15 +116,17 @@ const REPAIR_STATUS_CONFIG = {
 };
 
 const parseAccessoryInspection = (notes = '', quantity) => {
-  const match = String(notes).match(/^\[OUTBOUND_PICKING:status=(pass|missing);available=(\d+)\](?:\r?\n)?/i);
+  const match = String(notes).match(/\[OUTBOUND_PICKING:status=(pass|missing);available=(\d+)\](?:\r?\n)?/i);
   if (match?.[1]?.toLowerCase() === 'pass' && Number(match[2]) < Number(quantity)) {
     return { status: '', availableQuantity: match[2], reason: `Đã soạn ${match[2]}/${quantity}. Phần bổ sung chưa được kiểm hàng.` };
   }
   return {
     status: match?.[1]?.toLowerCase() || '',
     availableQuantity: match?.[2] ?? '',
-    reason: (match ? String(notes).slice(match[0].length) : (notes || ''))
+    reason: String(notes || '')
+      .replace(/\[OUTBOUND_PICKING:status=(?:pass|missing);available=\d+\]/gi, '')
       .replace(/\[ATTACHED_TO_INSTRUMENT:\d+\]/gi, '')
+      .replace(/\[(?:REMOVED_FROM_HANDOVER|RESTOCK_PENDING|RESTOCKED)\]/gi, '')
       .replace(/(?:\r?\n)?Đã soạn \d+\/\d+\. Phần bổ sung chưa được kiểm hàng\./g, '').trim(),
   };
 };
@@ -128,9 +135,9 @@ const attachedInstrumentIdFromNotes = notes => {
   const match = String(notes || '').match(/\[ATTACHED_TO_INSTRUMENT:(\d+)\]/i);
   return match ? Number(match[1]) : null;
 };
-
-const instrumentReturnStatus = item => String(item?.notes || '').includes('[CUSTOMER_RETURN_RECEIVED]')
-  ? 'Returned' : 'NotReturned';
+const accessoryInspectionKey = (item, fallback = '') => String(
+  item?.clientInspectionKey || item?.orderHandoverItemId || item?.accessoryId || fallback
+);
 
 const accessoryReturnStatus = item => {
   if (item?.itemReturnStatus) return item.itemReturnStatus;
@@ -140,21 +147,9 @@ const accessoryReturnStatus = item => {
   if (returned <= 0) return 'NotReturned';
   return returned < Number(item?.quantity || 0) ? 'PartiallyReturned' : 'Returned';
 };
-const accessoryInspectionKey = (item, fallback = '') => String(
-  item?.clientInspectionKey || item?.orderHandoverItemId || item?.accessoryId || fallback
-);
 
 const groupAccessoryInspectionRows = (items, inspections) => {
-  const groups = new Map();
-  items.forEach((item) => {
-    const attachedInstrumentId = item.attachedInstrumentId || attachedInstrumentIdFromNotes(item.notes);
-    const key = isRemovedAccessory(item)
-      ? `removed-${item.orderHandoverItemId}`
-      : `accessory-${item.accessoryId}-instrument-${attachedInstrumentId || 'unknown'}`;
-    if (!groups.has(key)) groups.set(key, []);
-    groups.get(key).push(item);
-  });
-  return [...groups.values()].map((rows) => {
+  return groupAccessoryInspectionSources(items).map((rows) => {
     const quantity = rows.reduce((sum, row) => sum + Number(row.quantity || 1), 0);
     const rowReturnStatuses = rows.map(accessoryReturnStatus);
     const itemReturnStatus = rowReturnStatuses.every(status => status === 'Returned') ? 'Returned'
@@ -177,7 +172,7 @@ const groupAccessoryInspectionRows = (items, inspections) => {
       availableQuantity: pendingAvailable,
       reason: [...new Set(pendingReports.map(report => report.reason).filter(Boolean))].join('\n'),
     } : null;
-    return { ...rows[0], quantity, itemReturnStatus, pendingRows, pendingQuantity, pickingInspection, readonlyInspection: {
+    return { ...rows[0], rows, quantity, itemReturnStatus, pendingRows, pendingQuantity, pickedQuantity: available, pickingInspection, readonlyInspection: {
       status: pending ? '' : reports.every(report => report.status === 'pass') ? 'pass' : 'missing',
       availableQuantity: available, reason: reasons.join('\n'),
     } };
@@ -230,6 +225,8 @@ const updateGroupedAccessoryInspection = (previous, item, field, value) => {
 
 const isPendingDisposal = (condition) => ['unrepairable', 'không thể sửa chữa', 'pendingdisposal', 'chờ thanh lý', 'chờ thanh lí']
   .includes(String(condition || '').trim().toLowerCase());
+
+const hasUnrepairableRepair = (item) => String(item?.repairStatus || '').trim().toUpperCase() === 'UNREPAIRABLE';
 
 function getInstrumentInspectionOptions(item, repairInProgress, usesConclusionOptions) {
   const pendingDisposal = isPendingDisposal(item.condition);
@@ -494,11 +491,12 @@ export default function OutboundOrderDetail() {
         Number(handover.outboundOrderId) === Number(data.outboundOrderId)
         || handover.outboundOrderCode === data.orderCode
       );
-      let accessoryItems = (enrichedData.accessories || []).map((item, index) => ({
+      let accessoryItems = (enrichedData.accessories || []).map((item) => ({
         ...enrichAccessory(item),
         orderHandoverItemId: item.orderHandoverItemId || item.accessoryId,
-        clientInspectionKey: `accessory-${item.accessoryId}-instrument-${item.attachedInstrumentId
-          || attachedInstrumentIdFromNotes(item.notes) || 'unknown'}-row-${index}`,
+        clientInspectionKey: item.orderHandoverItemId
+          ? `item-${item.orderHandoverItemId}`
+          : `accessory-${item.accessoryId}-instrument-${attachedInstrumentIdFromNotes(item.notes) || 'unknown'}`,
         itemType: 'ACCESSORY',
       }));
       if (linkedHandover?.orderHandoverId) {
@@ -509,7 +507,8 @@ export default function OutboundOrderDetail() {
       }
       enrichedData = {
         ...enrichedData,
-        items: (enrichedData.items || []).map((item) => {
+        items: (enrichedData.items || []).filter(item => !item.removedFromHandover
+          && !String(item.notes || '').includes('[REMOVED_FROM_HANDOVER]')).map((item) => {
           // Older APIs/data treated repair completion as a picking result.
           // A real warehouse confirmation records an inventory transaction.
           const unconfirmedRepair = item.repairStatus === 'COMPLETED'
@@ -519,7 +518,7 @@ export default function OutboundOrderDetail() {
           return unconfirmedRepair ? { ...item, status: null } : item;
         }),
         accessoryItems,
-        cancellationReason: getHandoverCancellationReason(linkedHandover),
+        cancellationReason: getHandoverCancellationReason(data) || getHandoverCancellationReason(linkedHandover),
         expectedDeliveryDate: data.expectedDeliveryDate === undefined
           ? linkedHandover?.expectedDeliveryDate ?? null
           : data.expectedDeliveryDate,
@@ -664,11 +663,15 @@ export default function OutboundOrderDetail() {
       outboundOrderItemId: Number(itemId),
       status: val.status || null,
       notes: val.reason ? val.reason.trim() : null,
-    })).filter((payload) => !detail?.items?.find((item) =>
-      Number(item.outboundOrderItemId) === payload.outboundOrderItemId)?.removedFromHandover);
+    })).filter((payload) => {
+      const item = detail?.items?.find((entry) => Number(entry.outboundOrderItemId) === payload.outboundOrderItemId);
+      return !item?.removedFromHandover && !(isWarehouseAccount && hasUnrepairableRepair(item));
+    });
   };
 
   const accessoryItems = detail?.accessoryItems || [];
+  const activeAccessoryItems = accessoryItems.filter(item => !isRemovedAccessory(item));
+  const removedAccessoryItems = accessoryItems.filter(isRemovedAccessory);
   const missingCount = Object.values(itemInspections).filter((item) => item.status === 'missing').length;
   const damagedCount = Object.values(itemInspections).filter((item) => item.status === 'damaged').length;
   const passCount = Object.values(itemInspections).filter((item) => item.status === 'pass').length;
@@ -692,14 +695,14 @@ export default function OutboundOrderDetail() {
     || accessoryItems.some(isAccessoryRestockPending);
   const hasIssues = missingCount > 0 || damagedCount > 0 || accessoryMissingCount > 0;
   const uninspectedCount = (detail?.items || []).filter((item) => {
-    if (item.removedFromHandover) return false;
+    if (item.removedFromHandover || (isWarehouseAccount && hasUnrepairableRepair(item))) return false;
     const status = itemInspections[item.outboundOrderItemId]?.status || '';
     return !status || status.startsWith('repair_');
   }).length;
   const canApprove = passCount > 0 && uninspectedCount === 0;
   const hasReplacementHistory = (detail?.allItems || detail?.items || []).some((item) => item.replacedByItemId != null || item.replacementHistory?.length > 0);
   const canSwapIncidents = isOwner() && (detail?.status === 'Inspected' || (detail?.status === 'Assigned' && hasReplacementHistory));
-  const accessoryQuantity = accessoryItems.reduce((sum, item) => sum + Number(item.quantity || 1), 0);
+  const accessoryQuantity = accessoryItems.filter(item => !isRemovedAccessory(item)).reduce((sum, item) => sum + Number(item.quantity || 1), 0);
   const totalProductQuantity = (detail?.items?.length || 0) + accessoryQuantity;
 
   useEffect(() => {
@@ -1389,7 +1392,45 @@ export default function OutboundOrderDetail() {
     }
   };
 
-  const formatDate = (value) => formatDateTime(value);
+  const renderSubBranches = (historyList, depth = 1) => {
+    if (!historyList || historyList.length === 0) return null;
+    return historyList.map((child, cIdx) => (
+      <Fragment key={child.outboundOrderItemId || `sub-${depth}-${cIdx}`}>
+        <tr className="outbound-branch-row" role="row">
+          <td role="cell" className="outbound-branch-cell-indicator" style={{ textAlign: 'right', color: '#7c3aed', fontWeight: 'bold' }}>
+            <span style={{ display: 'inline-block', marginLeft: `${(depth - 1) * 16}px` }}>
+              └──
+            </span>
+          </td>
+          <td role="cell" colSpan={(hasReturnOrder ? 9 : 8) - (showPurchasePrice ? 0 : 1)} className="outbound-branch-content-cell">
+            <div className="outbound-branch-banner">
+              <div className="outbound-branch-header">
+                <span className="outbound-branch-tag">
+                  Nhánh con {depth} (n{depth > 1 ? `+${depth - 1}` : ''}) · Đã đổi thay thế
+                </span>
+                <span className="outbound-branch-serial">
+                  Serial: <strong className="outbound-serial">{child.serialNumber || 'Chưa có serial'}</strong>
+                </span>
+                {renderCondition(child.condition, child.instrumentStatus)}
+                <span className="outbound-branch-loc">
+                  {getLocationName(child.fromLocationId, child.condition)}
+                </span>
+              </div>
+              <div className="outbound-branch-detail">
+                <span className={`outbound-branch-status-badge ${child.status === 'missing' ? 'missing' : 'damaged'}`}>
+                  {child.status === 'missing' ? '❌ Bị mất / Còn thiếu' : '⚠ Hư hỏng / Trầy xước'}
+                </span>
+                <span className="outbound-branch-reason">
+                  <strong>Lý do sự cố:</strong> {child.notes || 'Đã ghi nhận sự cố khi kiểm hàng'}
+                </span>
+              </div>
+            </div>
+          </td>
+        </tr>
+        {child.replacementHistory && child.replacementHistory.length > 0 && renderSubBranches(child.replacementHistory, depth + 1)}
+      </Fragment>
+    ));
+  };
 
   const focusReplacementInstrument = itemId => {
     window.clearTimeout(replacementHighlightTimer.current);
@@ -1577,7 +1618,7 @@ export default function OutboundOrderDetail() {
                   </button>
                 </section>
               )}
-              <section className="outbound-detail-page-card">
+              {!canManage && <section className="outbound-detail-page-card">
                 <div className="outbound-detail-grid outbound-detail-summary">
                   <div>
                     <span>Mã phiếu xuất</span>
@@ -1586,6 +1627,10 @@ export default function OutboundOrderDetail() {
                   <div>
                     <span>Trạng thái</span>
                     <div>{formatStatus(detail.returnStatus || detail.status)}</div>
+                  </div>
+                  <div>
+                    <span>Người tạo đơn</span>
+                    <strong>{detail.createdByName || 'Chưa xác định'}</strong>
                   </div>
                   <div className="outbound-detail-staff">
                     <span>Nhân viên phụ trách</span>
@@ -1606,15 +1651,49 @@ export default function OutboundOrderDetail() {
                   </div>
                   <div>
                     <span>Ngày tạo đơn</span>
-                    <strong>{formatDate(detail.createdAt)}</strong>
+                    <strong>{formatDateTime(detail.createdAt)}</strong>
                   </div>
                   <div>
                     <span>Cập nhật lần cuối</span>
-                    <strong>{formatDate(detail.updatedAt)}</strong>
+                    <strong>{formatDateTime(detail.updatedAt)}</strong>
                   </div>
                 </div>
 
-              </section>
+              </section>}
+
+              {canManage && (
+                <section className="handover-info-sections" aria-label="Thông tin khách hàng và giao hàng">
+                  {[
+                    { title: 'Thông tin khách hàng', fields: [
+                      ['Họ và tên', detail.customerName], ['Số điện thoại', detail.customerPhone],
+                      ['Email', detail.deliveryInfo?.recipientEmail], ['MST / CCCD', detail.deliveryInfo?.taxOrCccd],
+                      ['Công ty / Đơn vị mua hàng', detail.deliveryInfo?.companyName],
+                      ['Số tài khoản', detail.paymentDetails?.customerBankAccountNumber], ['Ngân hàng', detail.paymentDetails?.customerBankName],
+                    ] },
+                    { title: 'Thanh toán và giao hàng', fields: [
+                      ['Phương thức thanh toán', ({ Cash: 'Tiền mặt', BankTransfer: 'Chuyển khoản' })[detail.paymentDetails?.paymentMethod] || detail.paymentDetails?.paymentMethod],
+                      ['Thuế suất', detail.paymentDetails?.taxRate == null ? null : `${detail.paymentDetails.taxRate}%`],
+                      ['Tỷ lệ chiết khấu', detail.paymentDetails?.discountRate == null ? null : `${detail.paymentDetails.discountRate}%`],
+                      ['Kênh bán hàng', detail.salesChannel],
+                      ['Ngày hẹn giao dự kiến', detail.expectedDeliveryDate ? formatCalendarDate(detail.expectedDeliveryDate, '__') : null],
+                      ['Địa chỉ giao hàng', detail.deliveryAddress], ['Ghi chú giao hàng', detail.deliveryInfo?.deliveryNotes],
+                      ['Ghi chú nội bộ', detail.saleNotes],
+                    ] },
+                    { title: 'Thông tin đơn', fields: [
+                      ['Mã phiếu xuất', detail.orderCode], ['Trạng thái', STATUS_MAP[detail.returnStatus || detail.status]?.label || detail.returnStatus || detail.status],
+                      ['Người tạo đơn', detail.createdByName],
+                      ['Nhân viên kho', detail.assignedStaffName], ['Kỹ thuật viên', getRepairTechnicianNames(detail).join(', ')],
+                      ['Ngày tạo đơn', detail.createdAt ? formatDateTime(detail.createdAt) : null],
+                      ['Cập nhật lần cuối', detail.updatedAt ? formatDateTime(detail.updatedAt) : null],
+                    ] },
+                  ].map(section => <section className="handover-info-section" key={section.title}>
+                    <h3>{section.title}</h3>
+                    <dl className="handover-info-grid">{section.fields.map(([label, value]) => <div key={label}>
+                      <dt>{label}</dt><dd>{value == null || String(value).trim() === '' ? '__' : value}</dd>
+                    </div>)}</dl>
+                  </section>)}
+                </section>
+              )}
 
               <section className="outbound-detail-page-card outbound-detail-items">
                 <div className="outbound-detail-title">
@@ -1643,10 +1722,10 @@ export default function OutboundOrderDetail() {
                         <th role="columnheader" scope="col" className="outbound-serial-heading">Mã / Serial</th>
                         <th role="columnheader" scope="col">Tên sản phẩm</th>
                         <th role="columnheader" scope="col" style={{ width: '90px', textAlign: 'center' }}>Số lượng</th>
-                        <th role="columnheader" scope="col">Phân loại</th>
+                        <th role="columnheader" scope="col">Tình trạng đàn</th>
                         <th role="columnheader" scope="col">Vị trí lấy hàng</th>
                         {showPurchasePrice && <th role="columnheader" scope="col">Giá nhập</th>}
-                        {hasReturnOrder && <th role="columnheader" scope="col">Hoàn hàng</th>}
+                        {hasReturnOrder && <th role="columnheader" scope="col">Trạng thái đơn</th>}
                         <th role="columnheader" scope="col" style={{ width: isPickingMode ? '220px' : '200px' }}>
                           {inspectionColumn}
                         </th>
@@ -1654,7 +1733,7 @@ export default function OutboundOrderDetail() {
                       </tr>
                     </thead>
                     <tbody role="rowgroup">
-                      {(detail.items?.length > 0 || accessoryItems.length > 0) ? (
+                      {(detail.items?.length > 0 || activeAccessoryItems.length > 0) ? (
                         <>
                         {(detail.items || []).map((item, index) => {
                           const inspection = itemInspections[item.outboundOrderItemId] || {
@@ -1662,6 +1741,7 @@ export default function OutboundOrderDetail() {
                             reason: '',
                           };
                           const warehouseGroup = getReplacementGroup(item, true);
+                          const hideUnrepairablePickingStatus = isWarehouseAccount && hasUnrepairableRepair(item);
                           const canEditInspection = isWarehouseAccount
                             || warehouseGroup === 'New'
                             || warehouseGroup === 'Unrepairable';
@@ -1688,6 +1768,8 @@ export default function OutboundOrderDetail() {
                             : 0;
                           const missingPredecessor = (item.replacementHistory || []).find(history =>
                             ['missing', 'lost'].includes(String(history.status || '').trim().toLowerCase()));
+                          const attachedAccessories = groupDispatchAccessories(accessoryItems.filter(accessory => !isRemovedAccessory(accessory)
+                            && Number(accessory.attachedInstrumentId || attachedInstrumentIdFromNotes(accessory.notes)) === Number(item.instrumentId)));
 
                           return (
                             <Fragment key={item.outboundOrderItemId || index}>
@@ -1702,15 +1784,23 @@ export default function OutboundOrderDetail() {
                                 <td role="cell" className="outbound-detail-item-index"><strong>{index + 1}</strong></td>
                                 <td role="cell" data-label="Serial" className="outbound-serial-cell outbound-detail-item-identity">
                                   <strong className="outbound-serial">{item.serialNumber || 'Chưa có serial'}</strong>
+                                  {item.replacementHistory && item.replacementHistory.length > 0 && (
+                                    <div style={{ marginTop: '4px' }}>
+                                      <span className="sbm-badge sbm-badge-purple" style={{ fontSize: '10px', padding: '1px 6px' }}>
+                                        Đàn đổi mới ({item.replacementHistory.length} đàn tiền nhiệm)
+                                      </span>
+                                    </div>
+                                  )}
                                 </td>
                                 <td role="cell" data-label="Tên sản phẩm">
                                   <strong>{item.modelName || 'Chưa có Model'}</strong>
                                   <div style={{ fontSize: '11px', color: '#667085', marginTop: '2px' }}>
                                     {item.makerName || 'Chưa có thương hiệu'}
                                   </div>
+                                  <AttachedAccessories items={attachedAccessories} />
                                 </td>
                                 <td role="cell" data-label="Số lượng" style={{ textAlign: 'center', fontWeight: 700 }}>1</td>
-                                <td role="cell" data-label="Phân loại">
+                                <td role="cell" data-label="Tình trạng đàn">
                                   {renderProductCondition(item)}
                                 </td>
                                 <td role="cell" data-label="Vị trí lấy hàng">
@@ -1730,9 +1820,15 @@ export default function OutboundOrderDetail() {
                                     </div>
                                   )}
                                 </td>}
-                                {hasReturnOrder && <td role="cell" data-label="Hoàn hàng">{renderReturnStatus(instrumentReturnStatus(item))}</td>}
+                                {hasReturnOrder && <td role="cell" data-label="Trạng thái đơn">{formatStatus(detail.returnStatus)}</td>}
                                 <td role="cell" data-label={inspectionColumn} className="outbound-detail-item-wide">
-                                  {isPickingMode ? (
+                                  {detail.status === 'Cancelled' && (item.restocked || String(item.notes || '').includes('Warehouse Staff đã xác nhận xếp lại đàn vào kho.')) ? (
+                                    <span className="sbm-badge sbm-badge-green">Đã xếp lại kho</span>
+                                  ) : detail.status === 'Cancelled' && item.restockPending ? (
+                                    <span className="sbm-badge sbm-badge-red">Chờ xếp lại kho</span>
+                                  ) : isPickingMode && hideUnrepairablePickingStatus ? (
+                                    <span style={{ display: 'block', textAlign: 'center', color: '#94a3b8', fontSize: '14px', fontWeight: 500 }}>_</span>
+                                  ) : isPickingMode ? (
                                     <div className="outbound-repair-picking-cell">
                                       {repairInProgress && (
                                         <div style={{ marginBottom: '4px' }}>
@@ -1771,7 +1867,11 @@ export default function OutboundOrderDetail() {
                                         </button>
                                       )}
                                     </div>
-                                  ) : detail.status === 'PendingReview' ? (
+                                  ) : repairInProgress && !['missing', 'damaged'].includes(inspection.status) ? (
+                                    <span className="sbm-badge sbm-badge-orange" style={{ fontSize: '12px', fontWeight: 600 }}>
+                                      Chờ KTV sửa xong
+                                    </span>
+                                  ) : detail.status === 'PendingReview' && !['pass', 'missing', 'damaged', 'unrepairable'].includes(inspection.status) ? (
                                     <span style={{ color: '#94a3b8', fontSize: '14px', fontWeight: 500 }}>-</span>
                                   ) : (
                                     <div>
@@ -1782,6 +1882,10 @@ export default function OutboundOrderDetail() {
                                       ) : inspection.status === 'damaged' ? (
                                         <span className="sbm-badge sbm-badge-orange" style={{ fontSize: '12px', fontWeight: 600 }}>
                                           ⚠ Hư hỏng / Trầy xước
+                                        </span>
+                                      ) : inspection.status === 'pass' ? (
+                                        <span className="sbm-badge sbm-badge-green" style={{ fontSize: '12px', fontWeight: 600 }}>
+                                          Đã nhặt hàng
                                         </span>
                                       ) : item.repairStatus ? (
                                         <div className="outbound-repair-view-cell">
@@ -1801,10 +1905,6 @@ export default function OutboundOrderDetail() {
                                             </div>
                                           )}
                                         </div>
-                                      ) : inspection.status === 'pass' ? (
-                                        <span className="sbm-badge sbm-badge-green" style={{ fontSize: '12px', fontWeight: 600 }}>
-                                          {isWarehouseAccount ? 'Đã nhặt hàng' : '✓ Đạt (Đủ hàng)'}
-                                        </span>
                                       ) : (
                                         <span className="sbm-badge sbm-badge-gray" style={{ fontSize: '12px', fontWeight: 600 }}>
                                           {detail.status === 'PendingReview'
@@ -1888,17 +1988,9 @@ export default function OutboundOrderDetail() {
                             </Fragment>
                           );
                         })}
-                        {sortAccessoriesByInstrument(
-                          groupAccessoryInspectionRows(accessoryItems, isPickingMode ? accessoryInspections : undefined),
-                          detail.items
-                        ).map((item, index) => {
+                        {groupAccessoryInspectionRows(activeAccessoryItems, isPickingMode ? accessoryInspections : undefined).map((item, index) => {
                           const inspectionKey = accessoryInspectionKey(item, index);
                           const inspection = (isPickingMode && item.pickingInspection) || item.readonlyInspection;
-                          const attachedInstrumentId = item.attachedInstrumentId || attachedInstrumentIdFromNotes(item.notes);
-                          const attachedInstrument = (detail.items || []).find(candidate => Number(candidate.instrumentId) === Number(attachedInstrumentId));
-                          const attachedInstrumentLabel = attachedInstrument
-                            ? `${attachedInstrument.modelName || 'Đàn'} · ${attachedInstrument.serialNumber || '—'}`
-                            : attachedInstrumentId ? `Đàn #${attachedInstrumentId}` : 'Chưa xác định';
                           const wasAccessoryInspectionSubmitted = item.pendingRows.length === 0;
                           const inspectionQuantity = isPickingMode && !wasAccessoryInspectionSubmitted ? item.pendingQuantity : item.quantity;
                           const changeGroupedInspection = (field, value) => setAccessoryInspections(previous => updateGroupedAccessoryInspection(previous, item, field, value));
@@ -1910,31 +2002,29 @@ export default function OutboundOrderDetail() {
                             title={isRemovedAccessory(item) ? 'Phụ kiện đã bị Sale Staff xóa khỏi đơn; chờ xác nhận hoàn lại kho.' : undefined}
                           >
                             <td role="cell" className="outbound-detail-item-index"><strong>{(detail.items?.length || 0) + index + 1}</strong></td>
-                            <td role="cell" data-label="Mã / Serial" className="outbound-serial-cell outbound-detail-item-identity">
-                              <span>—</span>
+                            <td role="cell" data-label="Mã phụ kiện" className="outbound-serial-cell outbound-detail-item-identity">
+                              <strong className="outbound-serial">{item.accessoryCode || `PK-${item.accessoryId}`}</strong>
                             </td>
                             <td role="cell" data-label="Tên sản phẩm">
                               <strong>{item.accessoryName || 'Phụ kiện'}</strong>
-                              <div style={{ fontSize: '11px', color: '#6d28d9', marginTop: '4px', fontWeight: 600 }}>
-                                Đi kèm: {attachedInstrumentLabel}
-                              </div>
                             </td>
                             <td role="cell" data-label="Số lượng" style={{ textAlign: 'center', fontWeight: 700 }}>
                               {Number(item.quantity || 1)} {item.unit || ''}
                             </td>
-                            <td role="cell" data-label="Phân loại">
+                            <td role="cell" data-label="Tình trạng đàn">
                               <span className="sbm-badge sbm-badge-blue" style={{ fontSize: '12px', fontWeight: 600 }}>
                                 Phụ kiện
                               </span>
                             </td>
                             <td role="cell" data-label="Vị trí lấy hàng">Kho phụ kiện</td>
                             {showPurchasePrice && <td role="cell" data-label="Giá nhập">—</td>}
-                            {hasReturnOrder && <td role="cell" data-label="Hoàn hàng">{renderReturnStatus(
-                              accessoryReturnStatus(item) === 'NotReturned' && instrumentReturnStatus(attachedInstrument) === 'Returned'
-                                ? 'Returned' : accessoryReturnStatus(item)
-                            )}</td>}
+                            {hasReturnOrder && <td role="cell" data-label="Trạng thái đơn">{formatStatus(detail.returnStatus)}</td>}
                             <td role="cell" data-label={inspectionColumn} className="outbound-detail-item-wide">
-                              {isPickingMode ? (
+                              {detail.status === 'Cancelled' && item.rows.every(row => String(row.notes || '').includes('[RESTOCKED]')) ? (
+                                <span className="sbm-badge sbm-badge-green">Đã xếp lại kho</span>
+                              ) : isAccessoryRestockPending(item) ? (
+                                <span className="sbm-badge sbm-badge-red">Chờ xếp lại vào kho</span>
+                              ) : isPickingMode ? (
                                 <>
                                 <OutboundInspectionSelect
                                   isMobile={isMobile}
@@ -1948,10 +2038,12 @@ export default function OutboundOrderDetail() {
                                 />
                                 {!wasAccessoryInspectionSubmitted && <small style={{ display: 'block', marginTop: '4px', color: '#667085' }}>Kết quả cho {inspectionQuantity} {item.unit || 'cái'} cần kiểm thêm</small>}
                                 {inspection.status === 'missing' && (
-                                  <label style={{ display: 'block', marginTop: '6px', fontSize: '11px', fontWeight: 600, color: '#b42318' }}>
+                                  <div style={{ display: 'block', marginTop: '6px', fontSize: '11px', fontWeight: 600, color: '#b42318' }}>
                                     {wasAccessoryInspectionSubmitted ? 'Số lượng đang có' : 'Đang có trong phần cần kiểm thêm'}
+                                    {isWarehouseAccount && item.pendingRows.length > 1 && <small style={{ display: 'block', fontWeight: 400 }}>Số lượng có sẵn được phân bổ theo thứ tự danh sách đàn.</small>}
                                     <input
                                       type="number"
+                                      aria-label={`Số lượng ${item.accessoryName || 'phụ kiện'} hiện có`}
                                       min="0"
                                       max={Math.max(0, Number(inspectionQuantity || 1) - 1)}
                                       step="1"
@@ -1963,10 +2055,39 @@ export default function OutboundOrderDetail() {
                                       onChange={(event) => changeGroupedInspection('availableQuantity', event.target.value)}
                                       disabled={detail.status !== 'Picking' || updating || !isWarehouseAccount || wasAccessoryInspectionSubmitted}
                                     />
-                                  </label>
+                                    {isWarehouseAccount && item.pendingRows.length > 1 && <div style={{ marginTop: '6px' }}>
+                                      {item.pendingRows.map((row, rowIndex) => {
+                                        const rowKey = accessoryInspectionKey(row, rowIndex);
+                                        const instrumentId = row.attachedInstrumentId || attachedInstrumentIdFromNotes(row.notes);
+                                        const instrument = (detail.items || []).find(candidate => Number(candidate.instrumentId) === Number(instrumentId));
+                                        const rowInspection = accessoryInspections[rowKey] || parseAccessoryInspection(row.notes, row.quantity);
+                                        const rowQuantity = Number(row.quantity || 1);
+                                        return <label key={rowKey} style={{ display: 'block', marginTop: '5px', color: '#475467' }}>
+                                          {instrument ? `${instrument.modelName || 'Đàn'} · ${instrument.serialNumber || instrument.instrumentId}` : `Đàn #${instrumentId || '—'}`} (0–{rowQuantity})
+                                          <input type="number" min="0" max={rowQuantity} step="1" className="outbound-item-reason-input"
+                                            aria-label={`Số lượng ${item.accessoryName || 'phụ kiện'} cho đàn ${instrument?.serialNumber || instrumentId || rowIndex + 1}`}
+                                            value={rowInspection.availableQuantity}
+                                            disabled={detail.status !== 'Picking' || updating || wasAccessoryInspectionSubmitted}
+                                            onChange={event => {
+                                              const raw = event.target.value;
+                                              const value = Number(raw);
+                                              const valid = raw !== '' && Number.isInteger(value) && value >= 0 && value <= rowQuantity;
+                                              setAccessoryInspections(previous => ({ ...previous, [rowKey]: {
+                                                ...previous[rowKey], status: valid && value === rowQuantity ? 'pass' : 'missing',
+                                                availableQuantity: valid ? value : '',
+                                              } }));
+                                            }} />
+                                        </label>;
+                                      })}
+                                    </div>}
+                                  </div>
                                 )}
                                 </>
-                              ) : detail.status === 'PendingReview' ? (
+                              ) : item.pickedQuantity > 0 && item.pendingQuantity > 0 ? (
+                                <span className="sbm-badge sbm-badge-orange" style={{ fontSize: '12px', fontWeight: 600 }}>
+                                  Đã nhặt {item.pickedQuantity}/{item.quantity} · Chờ nhặt {Math.max(0, item.quantity - item.pickedQuantity)}
+                                </span>
+                              ) : detail.status === 'PendingReview' && inspection.status !== 'pass' && inspection.status !== 'missing' ? (
                                 <span className="sbm-badge sbm-badge-gray" style={{ fontSize: '12px', fontWeight: 600 }}>
                                   Chưa bắt đầu soạn
                                 </span>
@@ -2026,7 +2147,7 @@ export default function OutboundOrderDetail() {
               </section>
               <MissingReplacementInstruments items={detail.allItems || []} onSelectReplacement={focusReplacementInstrument}
                 highlightedMissingId={highlightedMissingId} getLocationLabel={getLocationName} />
-              {(canManage || isWarehouseAccount) && <RemovedOrderInstruments items={detail.allItems || []} />}
+              {(canManage || isWarehouseAccount || isSaleStaff) && <RemovedOrderInstruments items={detail.allItems || []} accessories={removedAccessoryItems} />}
             </>
           )}
 

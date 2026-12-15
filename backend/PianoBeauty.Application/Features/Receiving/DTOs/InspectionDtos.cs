@@ -22,9 +22,7 @@ public class InspectReceivingRecordDto
     public bool SkipBatchCompletion { get; set; } = false;
 
     /// <summary>
-    /// Chỉ xác nhận số lượng, CHƯA ghi đàn vào kho.
-    /// Phiếu sẽ chuyển sang <c>PendingPlacement</c> ("Chờ xếp kho") để Business
-    /// Owner xếp kho thủ công rồi gửi yêu cầu xếp kho cho nhân viên kho.
+    /// Cờ của luồng xếp kho đã dừng. Yêu cầu có giá trị true được trả về 409.
     /// </summary>
     public bool SkipMaterialisation { get; set; } = false;
 

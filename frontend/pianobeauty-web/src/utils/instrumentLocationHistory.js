@@ -98,7 +98,7 @@ export function buildInstrumentLocationTimeline(item, history, locations, contra
       to: kind === "AUDITLOCATIONUNCONFIRMED" ? "Không xác định" : kind === "PICKINGCOMPLETED" ? "Soạn hàng" : kind === "OUTBOUND" ? "Đã rời kho" : kind === "REPAIRWORKSPACEOUT" && toId == null
         ? "Chưa xếp vị trí"
         : showroomTransfer ? "Showroom" : locationLabel(toId, transaction.toLocationCode, transaction.toLocationLabel, kind === "REPAIRLIQUIDATIONTRANSFER"),
-      performedBy: showroomTransfer ? "Owner" : exitRepair?.technicianName?.trim() || exitRepair?.technicianUsername
+      performedBy: showroomTransfer ? "Owner" : transaction.auditCheckedBy?.trim() || exitRepair?.technicianName?.trim() || exitRepair?.technicianUsername
         || transaction.performedByFullName?.trim() || transaction.performedByUsername || "—",
       notes: showroomTransfer ? null : formatInventoryMovementNote(kind, transaction.notes),
     });

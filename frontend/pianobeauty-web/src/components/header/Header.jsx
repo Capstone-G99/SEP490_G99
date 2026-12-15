@@ -23,6 +23,7 @@ import { notificationKey, visibleNotificationsFor } from "../../services/notific
 import { deleteReadNotifications, deletedNotificationStorageKey, readDeletedNotificationKeys } from "../../services/deletedNotifications";
 import { subscribeNotificationChanges } from "../../services/notificationRealtime";
 import { buildSalePickingCompletedNotification } from "../../services/outboundPickingNotification";
+import { buildCustomerReceivedNotification } from "../../services/dispatchNotificationRules";
 import "./Header.css";
 
 export function Header() {
@@ -64,7 +65,7 @@ export function Header() {
         const orders = await getOutboundOrdersOnce();
         for (const order of Array.isArray(orders) ? orders : []) {
           if (String(order.assignedTo) !== String(userId)) continue;
-          if (!["Assigned", "Picking", "Inspected"].includes(String(order.status || ""))) continue;
+          if (!["Assigned", "Picking"].includes(String(order.status || ""))) continue;
           const orderId = order.outboundOrderId;
           if (orderId == null) continue;
           notificationService.add({
@@ -99,9 +100,16 @@ export function Header() {
         if (!isRepairTechnicianAccount && !isOwnerAccount) return;
         if (isRepairTechnicianAccount && userId == null) return;
 
-        const orders = await repairService.getOrders(
-          isRepairTechnicianAccount ? { technicianId: userId } : {}
-        );
+        const [orders, issues] = await Promise.all([
+          repairService.getOrders(isRepairTechnicianAccount ? { technicianId: userId } : {}),
+          isRepairTechnicianAccount ? businessGet("business-inventory/spare-part-issues").catch(() => []) : [],
+        ]);
+        const slipsByOrder = new Map();
+        for (const slip of issues || []) {
+          if (slip.repairOrderId && !slip.status?.startsWith("CANCELLED_") && !slipsByOrder.has(slip.repairOrderId)) {
+            slipsByOrder.set(slip.repairOrderId, slip.orderCode);
+          }
+        }
         for (const order of Array.isArray(orders) ? orders : []) {
           const orderId = order.repairOrderId ?? order.id;
           if (orderId == null) continue;
@@ -243,13 +251,8 @@ export function Header() {
             continue;
           }
 
-          const orderNotes = String(order.notes || "");
-          // The slip marker is persisted by the backend in Notes, so the assigned
-          // technician still receives this notification when logging in after the
-          // order has already moved from APPROVED to IN_PROGRESS.
-          const approvedWithParts = orderNotes.includes("PICKING_SLIP_JSON");
-          if (approvedWithParts) {
-            const slipCode = orderNotes.match(/"slipCode"\s*:\s*"([^"]+)"/)?.[1] || null;
+          const slipCode = slipsByOrder.get(orderId);
+          if (slipCode) {
             const serial = order.serialNumber || order.inventoryNumber || `#${order.instrumentId}`;
             notificationService.add({
               dedupKey: `repair_order_approved_${orderId}_${slipCode || order.updatedAt || "latest"}`,
@@ -314,12 +317,11 @@ export function Header() {
           if (isWarehouseStaffAccount) {
             const outbound = outboundById.get(String(handover.outboundOrderId));
             if (!outbound || String(outbound.assignedTo) !== String(userId)) continue;
-            const createdAt = new Date(handover.createdAt || 0).getTime();
-            const updatedAt = new Date(handover.updatedAt || 0).getTime();
-            if (!Number.isFinite(updatedAt) || updatedAt <= createdAt + 1000) continue;
+            const saleProductsUpdatedAt = outbound.saleProductsUpdatedAt;
+            if (!saleProductsUpdatedAt || !Number.isFinite(new Date(saleProductsUpdatedAt).getTime())) continue;
             if (String(handover.status || '').toUpperCase() === 'CANCELLED') continue;
             notificationService.add({
-              dedupKey: `outbound_handover_updated_${handover.orderHandoverId}_${handover.updatedAt}`,
+              dedupKey: `outbound_handover_updated_${handover.orderHandoverId}_${saleProductsUpdatedAt}`,
               type: 'OUTBOUND_ORDER_UPDATED',
               role: 'WAREHOUSE_STAFF',
               targetUserId: userId,
@@ -327,7 +329,7 @@ export function Header() {
               title: 'Đơn xuất hàng được Sale Staff cập nhật',
               desc: `Đơn #${outbound.orderCode || handover.handoverCode} vừa được cập nhật sản phẩm. Vui lòng kiểm tra lại danh sách soạn hàng và xử lý hàng cần hoàn kho.`,
               time: 'Vừa xong',
-              createdAt: handover.updatedAt,
+              createdAt: saleProductsUpdatedAt,
               data: { outboundOrderId: outbound.outboundOrderId, handoverId: handover.orderHandoverId },
             });
             continue;
@@ -359,6 +361,10 @@ export function Header() {
         const parse = value => { try { return typeof value === 'string' ? JSON.parse(value) : value; } catch { return null; } };
         const orders = await getDispatchOrdersOnce();
         for (const order of Array.isArray(orders) ? orders : []) {
+          if (isOwnerAccount) {
+            const receivedNotification = buildCustomerReceivedNotification(order);
+            if (receivedNotification) notificationService.add(receivedNotification);
+          }
           const returned = parse(order.directReturn); const repair = parse(order.onSiteRepair);
           const ownerRequest = isOwnerAccount && returned?.status === 'ArrivedAtWarehouse';
           const storageTask = isWarehouseStaffAccount && returned?.status === 'RepairAssigned' && Number(returned.warehouseStaffId) === Number(userId);
@@ -366,9 +372,20 @@ export function Header() {
           if (!ownerRequest && !storageTask && !onsiteTask) continue;
           notificationService.add({ dedupKey: `after_sales_${order.dispatchOrderId}_${orderRequestKey(returned, repair)}_${userId}`,
             type: 'AFTER_SALES_TASK', role, targetUserId: userId,
-            title: ownerRequest ? 'Yêu cầu sau bán hàng chờ phân công' : storageTask ? 'Nhiệm vụ cất hàng hoàn sau sửa' : 'Nhiệm vụ sửa tại nhà khách',
+            title: ownerRequest ? 'Yêu cầu sau xuất hàng chờ phân công' : storageTask ? 'Nhiệm vụ cất hàng hoàn sau sửa' : 'Nhiệm vụ sửa tại nhà khách',
             desc: `Đơn ${order.orderCode}: ${ownerRequest ? 'Owner cần phân công người phụ trách.' : storageTask ? 'Chờ KTV sửa xong để xác nhận cất hàng.' : 'Sales đã phân công bạn sửa chữa.'}`,
             data: { url: onsiteTask ? '/staff/repair-tasks?type=onsite' : storageTask ? '/staff/return-storage' : '/customer-returns' } });
+          if (storageTask && returned.repairOrderIds?.length) {
+            try {
+              const tasks = await businessGet(`dispatch-orders/${order.dispatchOrderId}/return-tasks`);
+              if (Array.isArray(tasks) && tasks.length === returned.repairOrderIds.length && tasks.every(task => ['COMPLETED', 'UNREPAIRABLE'].includes(task.status))) {
+                notificationService.add({ dedupKey: `after_sales_storage_ready_${order.dispatchOrderId}_${returned.assignedAt || ''}_${userId}`,
+                  type: 'AFTER_SALES_TASK', role, targetUserId: userId, title: 'Hàng hoàn đã sẵn sàng cất kho',
+                  desc: `KTV đã xử lý xong đơn ${order.orderCode}. Hãy chọn vị trí và xác nhận cất hàng.`,
+                  data: { url: `/staff/return-storage?orderId=${order.outboundOrderId}` } });
+              }
+            } catch (error) { console.warn('Không thể kiểm tra tiến độ hàng hoàn:', error); }
+          }
         }
       };
       const orderRequestKey = (returned, repair) => `${returned?.status || ''}_${repair?.status || ''}`;
@@ -495,7 +512,7 @@ export function Header() {
   }, []);
 
   const markAllAsRead = () => {
-    notificationService.markAllAsRead(visibleNotifications.map(n => n.id));
+    notificationService.markAllAsRead(visibleNotifications.map(n => n.id), user?.userId ?? user?.id);
   };
 
   const userRole = (user?.role || user?.roleCode || user?.roleName || "").trim().toUpperCase().replace(/\s+/g, "_");
@@ -513,12 +530,12 @@ export function Header() {
 
   const handleNotificationClick = (n) => {
     if (n.type === 'AFTER_SALES_TASK' || n.type === 'AFTER_SALES_ASSIGNED' || n.type === 'RETURN_ARRIVED' || n.type === 'AFTER_SALES_REPAIR_REQUESTED') {
-      notificationService.markAsRead(n.id);
+      notificationService.markAsRead(n.id, user?.userId ?? user?.id);
       setShowNotifications(false);
       navigate(n.data?.url || '/customer-returns');
       return;
     }
-    notificationService.markAsRead(n.id);
+    notificationService.markAsRead(n.id, user?.userId ?? user?.id);
     if (n.id === 1 || n.title?.includes("Lô hàng") || n.type === "BATCH_ARRIVED" || n.type === "BATCH_CREATED") {
       setShowNotifications(false);
       navigate("/supplier-batch-management?tab=receiving");

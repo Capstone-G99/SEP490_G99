@@ -1,7 +1,9 @@
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
 using PianoBeauty.API.Controllers;
+using PianoBeauty.Application.Features.Inventory.DTOs;
 using PianoBeauty.Application.Features.Repairs.Commands;
+using PianoBeauty.Application.Features.Repairs.DTOs;
 using PianoBeauty.Domain;
 using PianoBeauty.Domain.Entities;
 using PianoBeauty.Infrastructure.Persistence;
@@ -107,9 +109,9 @@ public partial class BusinessOperationsTests
         order.Status = "PENDING_REVIEW";
         await Save(db);
 
-        var tech = As(new BusinessInventoryController(db, new Actor(1)), "REPAIR_TECHNICIAN");
+        var tech = As(BusinessInventoryControllerFactory.Create(db, new Actor(1)), "REPAIR_TECHNICIAN");
         (await tech.Assessment(new(1, 1, true, 0, "Không thể sửa"), default)).Should().BeOfType<OkResult>();
-        var owner = As(new BusinessInventoryController(db, new Actor(2)), "BUSINESS_OWNER");
+        var owner = As(BusinessInventoryControllerFactory.Create(db, new Actor(2)), "BUSINESS_OWNER");
         var result = await owner.ReviewUnrepairableOrder(1, new(true), default);
         db.ChangeTracker.Clear();
         var assessment = await db.InstrumentAssessments.SingleAsync();
@@ -193,8 +195,8 @@ public partial class BusinessOperationsTests
         order.Status = "PENDING_QA";
         await Save(db);
 
-        var tech = As(new BusinessInventoryController(db, new Actor(1)), "REPAIR_TECHNICIAN");
-        var assessment = new BusinessInventoryController.AssessmentInput(1, 1, true, 0, "Không thể sửa");
+        var tech = As(BusinessInventoryControllerFactory.Create(db, new Actor(1)), "REPAIR_TECHNICIAN");
+        var assessment = new CreateInstrumentAssessmentDto(1, 1, true, 0, "Không thể sửa");
         if (hasPendingAssessment)
             (await tech.Assessment(assessment, default)).Should().BeOfType<OkResult>();
 
@@ -212,7 +214,7 @@ public partial class BusinessOperationsTests
         report.StatusCode.Should().Be(409);
         (await tech.Assessment(assessment, default)).Should().BeOfType<ConflictObjectResult>();
 
-        var owner = As(new BusinessInventoryController(db, new Actor(1)), "BUSINESS_OWNER");
+        var owner = As(BusinessInventoryControllerFactory.Create(db, new Actor(1)), "BUSINESS_OWNER");
         (await owner.ReviewUnrepairableOrder(1, new(true), default)).Should().BeOfType<ConflictObjectResult>();
         db.ChangeTracker.Clear();
         (await db.InstrumentAssessments.CountAsync()).Should().Be(hasPendingAssessment ? 1 : 0);
@@ -233,16 +235,16 @@ public partial class BusinessOperationsTests
         (await db.RepairOrders.SingleAsync()).Status = "INSPECTING";
         await Save(db);
 
-        var input = new RepairOrdersController.RepairableReportInput("Repairable", null, needsParts ? [new(1, 8)] : []);
-        var otherTech = As(new RepairOrdersController(null!, new RepairOrderRepository(db), new Actor(2)), "REPAIR_TECHNICIAN");
-        (await otherTech.SubmitRepairableReport(1, input, db, default)).Should().BeOfType<ForbidResult>();
-        var tech = As(new RepairOrdersController(null!, new RepairOrderRepository(db), new Actor(1)), "REPAIR_TECHNICIAN");
-        (await tech.SubmitRepairableReport(1, new("Repairable", null, [new(99, 1)]), db, default)).Should().BeOfType<BadRequestObjectResult>();
+        var input = new RepairableReportDto("Repairable", null, needsParts ? [new(1, 8)] : []);
+        var otherTech = As(RepairControllerFactory.Create(db, new Actor(2)), "REPAIR_TECHNICIAN");
+        (await otherTech.SubmitRepairableReport(1, input, default)).Should().BeOfType<ForbidResult>();
+        var tech = As(RepairControllerFactory.Create(db, new Actor(1)), "REPAIR_TECHNICIAN");
+        (await tech.SubmitRepairableReport(1, new("Repairable", null, [new(99, 1)]), default)).Should().BeOfType<BadRequestObjectResult>();
         (await db.RepairOrders.SingleAsync()).Status.Should().Be("INSPECTING");
         (await db.RepairDetails.CountAsync()).Should().Be(1);
 
-        (await tech.SubmitRepairableReport(1, input, db, default)).Should().BeOfType<OkObjectResult>();
-        (await tech.SubmitRepairableReport(1, input, db, default)).Should().BeOfType<ConflictObjectResult>();
+        (await tech.SubmitRepairableReport(1, input, default)).Should().BeOfType<OkObjectResult>();
+        (await tech.SubmitRepairableReport(1, input, default)).Should().BeOfType<ConflictObjectResult>();
         var order = await db.RepairOrders.SingleAsync();
         var report = await db.RepairDetails.SingleAsync(d => d.RepairType == "REPAIRABLE");
         order.Status.Should().Be("APPROVED");
@@ -269,8 +271,8 @@ public partial class BusinessOperationsTests
         detail.RepairType = repairType;
         await Save(db);
 
-        var tech = As(new RepairOrdersController(null!, new RepairOrderRepository(db), new Actor(1)), "REPAIR_TECHNICIAN");
-        var result = await tech.SubmitRepairableReport(1, null, db, default);
+        var tech = As(RepairControllerFactory.Create(db, new Actor(1)), "REPAIR_TECHNICIAN");
+        var result = await tech.SubmitRepairableReport(1, null, default);
         if (canContinue) result.Should().BeOfType<OkObjectResult>();
         else result.Should().BeOfType<ConflictObjectResult>();
         (await db.RepairOrders.SingleAsync()).Status.Should().Be(canContinue ? "APPROVED" : "PENDING_REVIEW");
@@ -291,7 +293,7 @@ public partial class BusinessOperationsTests
         });
         await Save(db);
 
-        var technician = As(new BusinessInventoryController(db, new Actor(1)), "REPAIR_TECHNICIAN");
+        var technician = As(BusinessInventoryControllerFactory.Create(db, new Actor(1)), "REPAIR_TECHNICIAN");
         (await technician.IssueMaterials(1, default)).Should().BeOfType<BadRequestObjectResult>();
         var order = await db.RepairOrders.SingleAsync();
         order.Status = "IN_PROGRESS";
@@ -302,7 +304,7 @@ public partial class BusinessOperationsTests
         await stalePick.Should().ThrowAsync<BusinessRuleException>();
         (await db.RepairMaterialAllocations.CountAsync()).Should().Be(0);
 
-        var selection = new BusinessInventoryController.IssueMaterialsInput([
+        var selection = new IssueRepairMaterialsDto([
             new(1, 2, 1, LocationId: 1), new(1, null, 1, LegacySparePartId: 2, LocationId: 1)
         ], "  Thùng gần khu sửa chữa  ");
         (await technician.IssueMaterials(1, default, selection with { OverrideReason = " " }))
@@ -324,7 +326,7 @@ public partial class BusinessOperationsTests
     public async Task RepairIssueUsageAndCompletionReconcileCatalogAndWarehouseLotBalances()
     {
         await using var db = Database(); await SeedRepairInventory(db);
-        var warehouse = As(new BusinessInventoryController(db, new Actor(1)), "WAREHOUSE_STAFF");
+        var warehouse = As(BusinessInventoryControllerFactory.Create(db, new Actor(1)), "WAREHOUSE_STAFF");
         (await warehouse.IssueMaterials(1, default, new([new(1, 2, 2)]))).Should().BeOfType<OkResult>();
         (await db.SpareParts.SingleAsync()).StockQuantity.Should().Be(5);
         (await db.SparePartLots.SingleAsync(l => l.SparePartLotId == 1)).RemainingQuantity.Should().Be(5);
@@ -339,7 +341,7 @@ public partial class BusinessOperationsTests
 
         var order = await db.RepairOrders.SingleAsync(); order.Status = "IN_PROGRESS"; order.StartDate = DateTime.UtcNow; await Save(db);
         var allocation = await db.RepairMaterialAllocations.SingleAsync();
-        var tech = As(new BusinessInventoryController(db, new Actor(1)), "REPAIR_TECHNICIAN");
+        var tech = As(BusinessInventoryControllerFactory.Create(db, new Actor(1)), "REPAIR_TECHNICIAN");
         (await tech.MaterialUsage(allocation.RepairMaterialAllocationId, new(1), default)).Should().BeOfType<OkResult>();
         (await tech.MaterialUsage(allocation.RepairMaterialAllocationId, new(1), default)).Should().BeOfType<ConflictObjectResult>();
         (await db.SpareParts.SingleAsync()).StockQuantity.Should().Be(6);
@@ -364,7 +366,7 @@ public partial class BusinessOperationsTests
         db.ReceivingQuantityEntries.Add(new ReceivingQuantityEntry { ReceivingQuantityEntryId = 1, ReceivingRecord = receipt, InstrumentTypeId = 1,
             ModelId = 1, InstrumentName = "Part", ContainerName = "Same box name", Quantity = 2, PurchaseUnitPrice = 20, LocationId = 1, CreatedBy = 1 });
         (await db.SparePartLots.SingleAsync(l => l.SparePartLotId == 2)).ReceivingQuantityEntryId = 1; await Save(db);
-        (await As(new BusinessInventoryController(db, new Actor(1)), "WAREHOUSE_STAFF").IssueMaterials(1, default, new([new(1, 2, 2)]))).Should().BeOfType<OkResult>();
+        (await As(BusinessInventoryControllerFactory.Create(db, new Actor(1)), "WAREHOUSE_STAFF").IssueMaterials(1, default, new([new(1, 2, 2)]))).Should().BeOfType<OkResult>();
         var branches = (await new SparePartRepository(db).GetPriceBranchesAsync([1]))[1];
         branches.Sum(b => b.TotalQuantity).Should().Be(5);
         branches.Should().NotContain(b => b.UnitCost == 20);
@@ -374,7 +376,7 @@ public partial class BusinessOperationsTests
     public async Task CancellingBeforeRepairRestoresTheSameLotOnce()
     {
         await using var db = Database(); await SeedRepairInventory(db);
-        (await As(new BusinessInventoryController(db, new Actor(1)), "WAREHOUSE_STAFF").IssueMaterials(1, default, new([new(1, 2, 2)]))).Should().BeOfType<OkResult>();
+        (await As(BusinessInventoryControllerFactory.Create(db, new Actor(1)), "WAREHOUSE_STAFF").IssueMaterials(1, default, new([new(1, 2, 2)]))).Should().BeOfType<OkResult>();
         var order = await db.RepairOrders.SingleAsync(); order.Status = "CANCELLED";
         var repo = new RepairOrderRepository(db); await repo.UpdateAsync(order); await repo.UpdateAsync(order);
         (await db.SpareParts.SingleAsync()).StockQuantity.Should().Be(7);
@@ -386,7 +388,7 @@ public partial class BusinessOperationsTests
     public async Task TechnicianCannotTakeAnotherTechniciansParts()
     {
         await using var db = Database(); await SeedRepairInventory(db);
-        (await As(new BusinessInventoryController(db, new Actor(2)), "REPAIR_TECHNICIAN").IssueMaterials(1, default)).Should().BeOfType<ForbidResult>();
+        (await As(BusinessInventoryControllerFactory.Create(db, new Actor(2)), "REPAIR_TECHNICIAN").IssueMaterials(1, default)).Should().BeOfType<ForbidResult>();
         (await db.SpareParts.SingleAsync()).StockQuantity.Should().Be(7);
     }
 
@@ -425,7 +427,7 @@ public partial class BusinessOperationsTests
     public async Task StaleOrInvalidSelectedContainerDoesNotConsumeInventory(long lotId, int quantity)
     {
         await using var db = Database(); await SeedRepairInventory(db);
-        var api = As(new BusinessInventoryController(db, new Actor(1)), "WAREHOUSE_STAFF");
+        var api = As(BusinessInventoryControllerFactory.Create(db, new Actor(1)), "WAREHOUSE_STAFF");
         Func<Task> issue = () => api.IssueMaterials(1, default, new([new(1, lotId, quantity)]));
         await issue.Should().ThrowAsync<BusinessRuleException>();
         (await db.SpareParts.AsNoTracking().SingleAsync()).StockQuantity.Should().Be(7);
@@ -437,7 +439,7 @@ public partial class BusinessOperationsTests
     {
         await using var db = Database(); await SeedRepairInventory(db);
         (await db.RepairParts.SingleAsync()).Quantity = 5; await Save(db);
-        var technician = As(new BusinessInventoryController(db, new Actor(1)), "REPAIR_TECHNICIAN");
+        var technician = As(BusinessInventoryControllerFactory.Create(db, new Actor(1)), "REPAIR_TECHNICIAN");
         (await technician.IssueMaterials(1, default, new([new(1, 1, 5)]))).Should().BeOfType<OkResult>();
         var order = await db.RepairOrders.SingleAsync(); order.Status = "IN_PROGRESS"; await Save(db);
         var allocation = await db.RepairMaterialAllocations.SingleAsync();

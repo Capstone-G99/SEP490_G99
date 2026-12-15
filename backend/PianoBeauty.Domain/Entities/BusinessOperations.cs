@@ -32,18 +32,25 @@ public class SparePartLot
     public ReceivingQuantityEntry? ReceivingQuantityEntry { get; set; }
 }
 
-public class RepairMaterialAllocation
+public class SparePartIssueAllocation
 {
     public long RepairMaterialAllocationId { get; set; }
-    public long RepairPartId { get; set; }
-    public long SparePartLotId { get; set; }
+    public long? SparePartIssueItemId { get; set; }
+    public SparePartIssueItem? IssueItem { get; set; }
+    public long? SparePartLotId { get; set; }
+    public long? LocationId { get; set; }
     public int Quantity { get; set; }
     public int? UsedQuantity { get; set; }
     public int ReturnedQuantity { get; set; }
     public int Revision { get; set; }
     public decimal UnitCost { get; set; }
-    public RepairPart RepairPart { get; set; } = null!;
     public SparePartLot Lot { get; set; } = null!;
+}
+
+public class RepairMaterialAllocation : SparePartIssueAllocation
+{
+    public long RepairPartId { get; set; }
+    public RepairPart RepairPart { get; set; } = null!;
 }
 
 public class InstrumentAssessment

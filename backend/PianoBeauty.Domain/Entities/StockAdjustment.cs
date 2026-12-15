@@ -14,7 +14,7 @@ namespace PianoBeauty.Domain.Entities
         public long StockAdjustmentId { get; set; }
 
         /// <summary>
-        /// Human-friendly business code, format <c>ADJ-yyyyMMdd-NNNN</c>.
+        /// Human-friendly business code with the <c>ADJ</c> prefix.
         /// Unique within the system.
         /// </summary>
         public string AdjustmentCode { get; set; } = null!;

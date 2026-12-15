@@ -26,11 +26,19 @@ public partial class BusinessOperationsTests
         var create = new CreateOrderHandoverDto { CustomerName = "Khách", CustomerPhone = "0912345678", DeliveryAddress = "Địa chỉ",
             DeliveryInfo = new() { Latitude = 10.776m, Longitude = 106.703m, GeocodedAddress = "Hồ Chí Minh", AddressDetails = "Căn hộ A12, tầng 12, nhận tại sảnh B" },
             PaymentDetails = PaymentInput(), Items = [new() { InstrumentId = 1, SalePrice = 500 }] };
-        var created = await new CreateOrderHandoverCommandHandler(uow, new Actor(1), new UserRepository(db)).Handle(new(create), default);
+        var created = await new CreateOutboundOrderCommandHandler(uow, new Actor(1), new UserRepository(db)).Handle(new(new CreateOutboundOrderDto
+        {
+            CustomerName = create.CustomerName, CustomerPhone = create.CustomerPhone,
+            DeliveryAddress = create.DeliveryAddress, DeliveryInfo = create.DeliveryInfo,
+            PaymentDetails = create.PaymentDetails, SalesChannel = create.SalesChannel,
+            ExpectedDeliveryDate = create.ExpectedDeliveryDate, Notes = create.Notes, Items = create.Items
+        }), default);
         created.IsSuccess.Should().BeTrue(created.Error);
-        var id = created.Data!.OutboundOrderId!.Value;
+        var id = created.Data!.OutboundOrderId;
+        created.Data.OrderCode.Should().Be($"PXK-{id:D4}");
         db.ChangeTracker.Clear();
         var order = (await new OutboundOrderRepository(db).GetByIdAsync(id))!;
+        order.OrderCode.Should().Be($"PXK-{id:D4}");
         order.PaymentDetails!.CustomerBankAccountNumber.Should().Be("00123456789");
         order.PaymentDetails.TaxRate.Should().Be(8.25m);
         order.PaymentDetails.DiscountRate.Should().Be(5.5m);

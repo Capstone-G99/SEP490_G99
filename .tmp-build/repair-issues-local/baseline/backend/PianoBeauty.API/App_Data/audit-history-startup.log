@@ -1,0 +1,23 @@
+D:\SEP490_G99\SEP490_G99\backend\PianoBeauty.Application\Features\InstrumentTypes\Queries\GetAllInstrumentTypesQuery.cs(2,7): warning CS0105: The using directive for 'MediatR' appeared previously in this namespace [D:\SEP490_G99\SEP490_G99\backend\PianoBeauty.Application\PianoBeauty.Application.csproj]
+D:\SEP490_G99\SEP490_G99\backend\PianoBeauty.Application\Features\PurchaseProposals\Commands\CreatePurchaseProposalCommand.cs(143,129): warning CS8602: Dereference of a possibly null reference. [D:\SEP490_G99\SEP490_G99\backend\PianoBeauty.Application\PianoBeauty.Application.csproj]
+D:\SEP490_G99\SEP490_G99\backend\PianoBeauty.Application\Features\PurchaseProposals\Commands\CreatePurchaseProposalCommand.cs(214,34): warning CS8602: Dereference of a possibly null reference. [D:\SEP490_G99\SEP490_G99\backend\PianoBeauty.Application\PianoBeauty.Application.csproj]
+D:\SEP490_G99\SEP490_G99\backend\PianoBeauty.Application\Features\Receiving\Commands\InspectReceivingRecordCommand.cs(281,33): warning CS8601: Possible null reference assignment. [D:\SEP490_G99\SEP490_G99\backend\PianoBeauty.Application\PianoBeauty.Application.csproj]
+D:\SEP490_G99\SEP490_G99\backend\PianoBeauty.Infrastructure\Persistence\Repositories\OrderHandoverRepository.cs(28,61): warning CS8602: Dereference of a possibly null reference. [D:\SEP490_G99\SEP490_G99\backend\PianoBeauty.Infrastructure\PianoBeauty.Infrastructure.csproj]
+D:\SEP490_G99\SEP490_G99\backend\PianoBeauty.Infrastructure\Persistence\Repositories\OrderHandoverRepository.cs(67,61): warning CS8602: Dereference of a possibly null reference. [D:\SEP490_G99\SEP490_G99\backend\PianoBeauty.Infrastructure\PianoBeauty.Infrastructure.csproj]
+D:\SEP490_G99\SEP490_G99\backend\PianoBeauty.Infrastructure\Persistence\Repositories\OrderHandoverRepository.cs(77,61): warning CS8602: Dereference of a possibly null reference. [D:\SEP490_G99\SEP490_G99\backend\PianoBeauty.Infrastructure\PianoBeauty.Infrastructure.csproj]
+D:\SEP490_G99\SEP490_G99\backend\PianoBeauty.API\Controllers\DispatchOrdersController.cs(178,92): warning CS8602: Dereference of a possibly null reference. [D:\SEP490_G99\SEP490_G99\backend\PianoBeauty.API\PianoBeauty.API.csproj]
+D:\SEP490_G99\SEP490_G99\backend\PianoBeauty.API\Controllers\DispatchOrdersController.cs(178,123): warning CS8602: Dereference of a possibly null reference. [D:\SEP490_G99\SEP490_G99\backend\PianoBeauty.API\PianoBeauty.API.csproj]
+info: Microsoft.Hosting.Lifetime[14]
+      Now listening on: http://localhost:5000
+info: Microsoft.Hosting.Lifetime[0]
+      Application started. Press Ctrl+C to shut down.
+info: Microsoft.Hosting.Lifetime[0]
+      Hosting environment: Development
+info: Microsoft.Hosting.Lifetime[0]
+      Content root path: D:\SEP490_G99\SEP490_G99\backend\PianoBeauty.API
+warn: Microsoft.EntityFrameworkCore.Query[20504]
+      Compiling a query which loads related collections for more than one collection navigation, either via 'Include' or through projection, but no 'QuerySplittingBehavior' has been configured. By default, Entity Framework will use 'QuerySplittingBehavior.SingleQuery', which can potentially result in slow query performance. See https://go.microsoft.com/fwlink/?linkid=2134277 for more information. To identify the query that's triggering this warning call 'ConfigureWarnings(w => w.Throw(RelationalEventId.MultipleCollectionIncludeWarning))'.
+warn: Microsoft.EntityFrameworkCore.Query[20504]
+      Compiling a query which loads related collections for more than one collection navigation, either via 'Include' or through projection, but no 'QuerySplittingBehavior' has been configured. By default, Entity Framework will use 'QuerySplittingBehavior.SingleQuery', which can potentially result in slow query performance. See https://go.microsoft.com/fwlink/?linkid=2134277 for more information. To identify the query that's triggering this warning call 'ConfigureWarnings(w => w.Throw(RelationalEventId.MultipleCollectionIncludeWarning))'.
+warn: Microsoft.EntityFrameworkCore.Query[20504]
+      Compiling a query which loads related collections for more than one collection navigation, either via 'Include' or through projection, but no 'QuerySplittingBehavior' has been configured. By default, Entity Framework will use 'QuerySplittingBehavior.SingleQuery', which can potentially result in slow query performance. See https://go.microsoft.com/fwlink/?linkid=2134277 for more information. To identify the query that's triggering this warning call 'ConfigureWarnings(w => w.Throw(RelationalEventId.MultipleCollectionIncludeWarning))'.

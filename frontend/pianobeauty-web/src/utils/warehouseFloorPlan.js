@@ -12,6 +12,7 @@ export const FLOOR_CATEGORIES = {
   SPARE_PART: { label: 'Linh kiện', color: '#db2777', fill: '#fdf2f8', hasCells: false },
   WORK_ACOUSTIC: { label: 'Khu vực làm đàn cơ', defaultName: 'Khu vực làm đàn cơ', color: '#64748b', fill: '#f8fafc', isWorkspace: true },
   WORK_ELECTRIC: { label: 'Khu vực làm đàn điện', defaultName: 'Khu vực làm đàn điện', color: '#0f766e', fill: '#f0fdfa', isWorkspace: true },
+  WORK_PICKING: { label: 'Khu vực soạn hàng', defaultName: 'Khu vực soạn hàng', color: '#be123c', fill: '#fff1f2', isWorkspace: true },
 };
 export const isStorageFloorArea = area => Boolean(FLOOR_CATEGORIES[area?.category]) && !FLOOR_CATEGORIES[area.category].isWorkspace;
 export const isOpenFloorStorage = category => category === 'ACCESSORY' || category === 'LIQUIDATION';
@@ -38,7 +39,7 @@ export const floorCategory = loc => {
 };
 export function warehouseRows(locations) {
   const groups = new Map();
-  for (const loc of locations.filter(l => l.isActive !== false && l.locationType !== 'REPAIR_WORKSPACE')) {
+  for (const loc of locations.filter(l => l.isActive !== false && !['REPAIR_WORKSPACE', 'PICKING_WORKSPACE'].includes(l.locationType))) {
     const key = JSON.stringify([loc.locationType || 'INSTRUMENT', loc.zone || '', loc.aisle || 'Dãy chung']);
     if (!groups.has(key)) groups.set(key, { id: `existing-${loc.locationId}`, name: loc.aisle || 'Dãy chung', zone: loc.zone || 'Chưa phân khu',
       category: floorCategory(loc), sourceType: loc.locationType || 'INSTRUMENT', locationIds: [], count: 0, capacity: loc.quantityBox || 10, width: 160, height: 80, x: 0, y: 0, areaId: null });

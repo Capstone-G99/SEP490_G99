@@ -5,6 +5,8 @@ import { registerHooks } from "node:module";
 import * as XLSX from "xlsx";
 import { extractSalesContractPdfLines, parseSalesContractPdfRow } from "./salesContractPdfText.js";
 import { removeImportedSerialQuantitySuffix } from "./invoiceItemNormalization.js";
+import { editImportItem, parseItemEdit } from "./importItemDraft.js";
+import { changeImportRow, importReviewIssue, markImportPage, readImportPdf, withoutPdfReview } from "./pdfImportReview.js";
 import { findActiveInvoice, getInvoiceReconciliationKind, invoiceMatchesContract } from "./invoiceLifecycle.js";
 
 // Isolate browser-only PDF worker/HTTP imports while exercising the real service.
@@ -12,7 +14,18 @@ const hooks = registerHooks({
   resolve(specifier, context, nextResolve) {
     if (/\/(invoiceService|salesContractService)\.js$/.test(context.parentURL || "")) {
       let source;
-      if (specifier === "../api/axiosClient.js") source = "export default { get: async () => globalThis.invoiceTestApiData, post: async (_, payload) => { globalThis.invoiceTestSavedPayload = payload; return { data: {} }; }, put: async () => ({ data: {} }) };";
+      if (specifier === "../api/axiosClient.js") source = `export default {
+        get: async () => globalThis.invoiceTestApiData,
+        post: async (_, payload) => {
+          if (globalThis.invoiceTestFailWrite) throw new Error("Network Error");
+          globalThis.invoiceTestSavedPayload = payload;
+          return { data: {} };
+        },
+        put: async () => {
+          if (globalThis.invoiceTestFailWrite) throw new Error("Network Error");
+          return { data: {} };
+        },
+      };`;
       if (specifier.includes("pdf.worker")) source = 'export default "";';
       if (specifier === "pdfjs-dist") source = `
         export const GlobalWorkerOptions = {};
@@ -38,6 +51,62 @@ const invoiceFile = {
   arrayBuffer: async () => new TextEncoder().encode(JSON.stringify(invoicePages)),
 };
 const contract = { items: contractItems };
+
+for (const [name, service, fixture] of [
+  ["Invoice", invoiceService, invoicePages], ["Contract", salesContractService, contractPages],
+]) {
+  test(`${name} keeps text rows and requires a decision for an image-only page`, async () => {
+    const file = { name: `${name === "Invoice" ? "Commercial Invoice" : "Sales Contract"} EP-261003.pdf`,
+      arrayBuffer: async () => new TextEncoder().encode(JSON.stringify([fixture[0], [], ...fixture.slice(1)])) };
+    const progress = [];
+    const draft = await service.parsePdf(file, n => { progress.push(n); });
+    assert.equal(progress.length, fixture.length + 1);
+    assert.equal(draft.items.length, contractItems.length);
+    assert.equal(draft.pdfReview.rows.length, draft.items.length);
+    assert.equal(draft.pdfReview.pages[1].status, "pending");
+    // This fixture exercises page review. Supply the required header date when absent.
+    if (name === "Invoice" && !draft.invoiceDate) draft.invoiceDate = "2026-10-03";
+    assert.match(importReviewIssue(draft), /trang.*2/i);
+    const added = changeImportRow(draft, 2);
+    const ix = added.pdfReview.rows.findIndex(row => row.page === 2);
+    assert.equal(added.items[ix].price, null);
+    assert.match(importReviewIssue(added), /Trang 2, dòng/);
+    let edited = editImportItem(added, ix, "usedInstrument", "DIGITAL PIANO");
+    edited = editImportItem(edited, ix, "quantity", 1);
+    edited = editImportItem(edited, ix, "price", 0);
+    edited = editImportItem(edited, ix, "serialNo", "00102");
+    assert.equal(edited.items[ix].serialNo, "00102");
+    edited = markImportPage(edited, 2, "reviewed");
+    for (const page of edited.pdfReview.pages.filter(page => page.status === "pending")) {
+      const hasItems = edited.pdfReview.rows.some(row => row.page === page.number);
+      edited = markImportPage(edited, page.number, hasItems ? "reviewed" : "empty");
+    }
+    assert.equal(importReviewIssue(edited), "");
+    const removed = changeImportRow(edited, 2, ix);
+    assert.deepEqual(removed.items, draft.items);
+    assert.equal(importReviewIssue(markImportPage(removed, 2, "empty")), "");
+    assert.equal(withoutPdfReview(edited).pdfReview, undefined);
+  });
+  test(`${name} creates a reviewable blank scan draft and blocks empty saves`, async () => {
+    const draft = await service.parsePdf({ ...invoiceFile, arrayBuffer: async () => new TextEncoder().encode("[[]]") });
+    assert.deepEqual(draft.items, []);
+    assert.equal(draft.sellerName, "");
+    assert.equal(draft.bankDetails.accountNumber, "");
+    assert.match(importReviewIssue(markImportPage(draft, 1, "empty")), /ít nhất một dòng/);
+  });
+}
+
+test("damaged and password-protected PDFs are distinguished and the loading task is released", async () => {
+  for (const [name, expected] of [["PasswordException", /mật khẩu/], ["InvalidPDFException", /bị hỏng/]]) {
+    let destroyed = false;
+    const pdf = { getDocument: () => ({
+      promise: Promise.reject(Object.assign(new Error(), { name })),
+      destroy: async () => { destroyed = true; },
+    }) };
+    await assert.rejects(readImportPdf(pdf, invoiceFile, () => {}), expected);
+    assert.ok(destroyed);
+  }
+});
 const legacyItems = contractItems.map((item) => ({
   ...item,
   modelNo: item.serialNo ? `${item.modelNo} ${item.serialNo} ${item.quantity}` : item.modelNo,
@@ -193,6 +262,46 @@ test("cancelled/deleted invoices are excluded from active links and reconciliati
   assert.equal(findActiveInvoice("EP-261003", [cancelled, active]), active);
   assert.equal(invoiceService.reconcile(cancelled, contract).summary.status, "UNKNOWN");
   assert.deepEqual(invoiceService.reconcile(cancelled, contract).rows, []);
+});
+
+test("manual PDF corrections target the selected row, survive normalization and reach the invoice payload", async () => {
+  const storage = new Map();
+  globalThis.localStorage = { getItem: key => storage.get(key) ?? null, setItem: (key, value) => storage.set(key, value) };
+  const items = [
+    { maker: "YAMAHA", usedInstrument: "PIANO", modelNo: "HP245D", serialNo: "00101", quantity: 1, price: 150 },
+    { maker: "YAMAHA", usedInstrument: "PIANO", modelNo: "HP245D", serialNo: "00102", quantity: 1, price: 150 },
+  ];
+  const source = { contractNo: "REVIEW", invoiceNo: "REVIEW", items, totalAmount: 300, totalUnits: 2 };
+  assert.ok(parseItemEdit("quantity", "0").error);
+  assert.ok(parseItemEdit("price", "-10").error);
+  assert.equal(parseItemEdit("serialNo", "00102").value, "00102");
+  let draft = editImportItem(source, 1, "serialNo", "52413");
+  draft = editImportItem(draft, 1, "quantity", 2);
+  assert.equal(draft.totalAmount, 450);
+  assert.equal(draft.totalUnits, 3);
+  assert.equal(draft.items[0], source.items[0]);
+  assert.equal(source.items[1].serialNo, "00102");
+  const result = invoiceService.reconcile(draft, source);
+  assert.equal(result.summary.status, "DISCREPANCY");
+  assert.equal(result.rows.find(row => row.invoiceItem?._origIdx === 1).invoiceItem.serialNo, "52413");
+  await invoiceService.save(draft, { requireSync: true });
+  assert.equal(JSON.parse(globalThis.invoiceTestSavedPayload.itemsJson)[1].serialNo, "52413");
+  assert.equal(invoiceService.getByContractNo("REVIEW")[0].items[1].serialNo, "52413");
+});
+
+test("a failed import write leaves the local invoice and contract state available for retry", async () => {
+  const existingContract = { contractNo: "RETRY", contractId: 12, status: "Confirmed", items: [] };
+  const values = new Map([["pb_sales_contracts", JSON.stringify([existingContract])], ["pb_commercial_invoices", "[]"]]);
+  globalThis.localStorage = { getItem: k => values.get(k) ?? null, setItem: (k, v) => values.set(k, v) };
+  globalThis.invoiceTestFailWrite = true;
+  try {
+    await assert.rejects(invoiceService.save({ invoiceNo: "RETRY", contractNo: "RETRY", items: [] }, { requireSync: true }), /Network Error/);
+    await assert.rejects(salesContractService.updateStatus(12, "PendingConfirmation_Matched", {}, { requireSync: true }), /Network Error/);
+    assert.equal(values.get("pb_commercial_invoices"), "[]");
+    assert.deepEqual(JSON.parse(values.get("pb_sales_contracts")), [existingContract]);
+  } finally {
+    delete globalThis.invoiceTestFailWrite;
+  }
 });
 
 test("cancel -> overwrite Sales -> reimport Invoice requires a fresh active invoice and reuses the cancelled ID", async () => {

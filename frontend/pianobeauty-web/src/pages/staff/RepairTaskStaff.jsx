@@ -2,9 +2,13 @@ import React, { useEffect, useMemo, useRef, useState } from "react";
 import { useSearchParams, Link, useNavigate } from "react-router-dom";
 import RepairMaterialLedger from "../../components/repairs/RepairMaterialLedger";
 import RepairMaterialPickList from "../../components/repairs/RepairMaterialPickList";
+import { WarrantyTechnicianTasks } from "../../components/repairs/WarrantyWorkflow";
+import Pagination from "../../components/common/Pagination";
+import { onSiteRepairTasks } from "../../utils/onSiteRepairHistory";
 import WarehouseLocationMapDialog from "../../components/admin/WarehouseLocationMapDialog";
 import {
   Wrench,
+  ShieldCheck,
   Clock3,
   CheckCircle2,
   AlertTriangle,
@@ -46,11 +50,14 @@ import { formatDateTime } from "../../utils/dateUtils";
 import { isRepairOverdue, useRepairClock } from '../../utils/repairDeadline';
 import RepairDeadlinePanel from '../../components/repairs/RepairDeadlinePanel';
 import { getRepairDisplayStatus, hasReworkRequest } from "../../utils/repairDisplayStatus";
-import { businessGet, businessPost, businessPut, businessError } from "../../api/businessService";
+import { isLiquidationStorageLocation, storageLocationLabel } from "../../utils/storageLocations";
+import { attachedInstrumentIdFromAccessory } from "../../utils/dispatchAccessoryDisplay";
+import { businessGet, businessPost, businessPut, businessError, conditionLabel } from "../../api/businessService";
 import {
   IssueOnSitePartsModal,
   StaffReportRepairModal,
   OnSiteInstrumentReports,
+  isAccessoryReturnLocation,
   ConfirmReturnSurplusPartsModal,
   ReturnInspectionReportModal
 } from "../business/DispatchOrders";
@@ -58,6 +65,20 @@ import "./RepairTaskStaff.css";
 import "./RepairTaskMobile.css";
 
 const MOBILE_TASK_FILTER_VIEWPORT = '(max-width: 768px)';
+
+const onSiteFailureItems = task => {
+  const repair = task?.parsedRepair || {};
+  const failedIds = Array.isArray(repair.instrumentReports)
+    ? repair.instrumentReports.filter(report => report.repairResult === 'Unrepairable').map(report => String(report.instrumentId))
+    : (repair.instrumentIds || task?.items?.map(item => item.instrumentId) || []).map(String);
+  return (task?.items || []).filter(item => failedIds.includes(String(item.instrumentId)));
+};
+
+const onSiteFailureAccessories = task => {
+  const failedIds = new Set(onSiteFailureItems(task).map(item => String(item.instrumentId)));
+  return (task?.accessories || []).filter(accessory => failedIds.has(String(attachedInstrumentIdFromAccessory(accessory)))
+    && !accessory.returnedToStock && Number(accessory.remainingReturnQuantity ?? accessory.quantity) > 0);
+};
 
 const STATUS_FILTERS = [
   { value: "ALL", label: "Tất cả" },
@@ -143,6 +164,7 @@ export default function RepairTaskStaff() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const [search, setSearch] = useState("");
+  const [taskPage, setTaskPage] = useState(1);
   const [statusFilter, setStatusFilter] = useState(isReturnTab ? "RETURN_INSPECTION" : "ALL");
   const [selectedTaskId, setSelectedTaskId] = useState(isReturnTab ? null : initialRepairOrderId);
   const [submitting, setSubmitting] = useState(false);
@@ -150,6 +172,8 @@ export default function RepairTaskStaff() {
   const [taskParts, setTaskParts] = useState({});
   const [taskMaterials, setTaskMaterials] = useState({});
   const [warehouseLocations, setWarehouseLocations] = useState([]);
+  const [onSiteLiquidationLocation, setOnSiteLiquidationLocation] = useState('');
+  const [onSiteAccessoryLocations, setOnSiteAccessoryLocations] = useState({});
   const [materialLocations, setMaterialLocations] = useState(null);
 
   // Report Modal states
@@ -226,20 +250,7 @@ export default function RepairTaskStaff() {
       const data = dispatchData ?? await businessGet('dispatch-orders');
       if (Array.isArray(data)) {
         const list = data
-          .map(d => {
-            let repair = null;
-            if (d.onSiteRepair) {
-              try {
-                repair = typeof d.onSiteRepair === 'string' ? JSON.parse(d.onSiteRepair) : d.onSiteRepair;
-              } catch {}
-            }
-            return repair ? { ...d, parsedRepair: repair,
-              items: Array.isArray(repair.instrumentIds)
-                ? (d.items || []).filter(item => repair.instrumentIds.some(id => String(id) === String(item.instrumentId)))
-                : d.items
-            } : null;
-          })
-          .filter(Boolean)
+          .flatMap(onSiteRepairTasks)
           .filter(d => {
             if (isAdmin) return true;
             return currentUserId != null && d.parsedRepair?.staffId != null
@@ -248,7 +259,7 @@ export default function RepairTaskStaff() {
         setOnSiteTasks(list);
         if (notify) window.dispatchEvent(new CustomEvent('repair-task-updated'));
         if (list.length > 0 && !selectedOnSiteId) {
-          setSelectedOnSiteId(list[0].dispatchOrderId);
+          setSelectedOnSiteId(list[0].onSiteTaskKey);
         }
       }
     } catch (err) {
@@ -422,7 +433,7 @@ export default function RepairTaskStaff() {
   };
 
   const handleIssueOnSitePartsSubmit = async ({ parts, noPartsNeeded }) => {
-    if (!selectedOnSiteTask || submitting) return;
+    if (!selectedOnSiteTask || selectedOnSiteTask.isHistorical || submitting) return;
     setSubmitting(true);
     try {
       const dispatchOrderId = selectedOnSiteTask.dispatchOrderId;
@@ -488,7 +499,7 @@ export default function RepairTaskStaff() {
   };
 
   const handleReportOnSiteSubmit = async (reportData) => {
-    if (!selectedOnSiteTask) return;
+    if (!selectedOnSiteTask || selectedOnSiteTask.isHistorical) return;
     setSubmitting(true);
     try {
       await businessPut(`dispatch-orders/${selectedOnSiteTask.dispatchOrderId}`, {
@@ -496,9 +507,9 @@ export default function RepairTaskStaff() {
         returnLocationId: reportData.returnLocationId || null,
         onSiteRepair: JSON.stringify(reportData)
       });
-      const storedByTechnician = reportData.repairResult === 'Unrepairable';
-      await modal.alert(storedByTechnician
-        ? "Đã xác nhận đàn không thể sửa chữa và nhập đàn về khu vực thanh lý. Không cần Owner giao việc cất kho."
+      const needsStorage = reportData.repairResult === 'Unrepairable';
+      await modal.alert(needsStorage
+        ? "Đã duyệt báo cáo. Vui lòng thực hiện bước cất đàn vào khu thanh lý."
         : "Đã lưu và duyệt kết quả sửa chữa tận nơi thành công (Mặc định tự động phê duyệt)!", "Thành công", { variant: "success" });
       setShowOnSiteReportModal(false);
       await loadOnSiteTasks();
@@ -511,8 +522,30 @@ export default function RepairTaskStaff() {
     }
   };
 
+  const handleStoreOnSiteFailure = async (event) => {
+    event.preventDefault();
+    if (!selectedOnSiteTask || selectedOnSiteTask.isHistorical || !onSiteLiquidationLocation || submitting) return;
+    setSubmitting(true);
+    try {
+      await businessPost(`dispatch-orders/${selectedOnSiteTask.dispatchOrderId}/onsite-liquidation`, {
+        revision: selectedOnSiteTask.revision, locationId: Number(onSiteLiquidationLocation),
+        accessories: [...new Set(onSiteFailureAccessories(selectedOnSiteTask).map(item => item.accessoryId))]
+          .map(accessoryId => ({ orderHandoverItemId: accessoryId, locationId: Number(onSiteAccessoryLocations[accessoryId]) })),
+      });
+      setOnSiteLiquidationLocation('');
+      setOnSiteAccessoryLocations({});
+      await loadOnSiteTasks();
+      await modal.alert('Đã cất các đàn không thể sửa vào khu thanh lý.', 'Thành công', { variant: 'success' });
+    } catch (err) {
+      const message = err.response?.status === 404
+        ? 'API chưa có chức năng cất đàn này. Vui lòng khởi động lại backend rồi thử lại.'
+        : businessError(err) || 'Không thể cất đàn vào khu thanh lý. Vui lòng thử lại.';
+      await modal.alert(message, 'Lỗi', { variant: 'danger' });
+    } finally { setSubmitting(false); }
+  };
+
   const handleReturnSurplusPartsSubmit = async (returnData) => {
-    if (!selectedOnSiteTask) return;
+    if (!selectedOnSiteTask || selectedOnSiteTask.isHistorical) return;
     setSubmitting(true);
     try {
       const updatedRepair = {
@@ -641,7 +674,7 @@ export default function RepairTaskStaff() {
   }, [overdue, selectedTaskId, details?.deadline, details?.status, details?.overdueRequestedAt]);
   const canReportUnrepairable = !hasReworkRequest(details);
   const storageLocation = details?.storageLocation || orderStorageLocation(details);
-  const storageLocationLabel = formatInstrumentLocation(storageLocation);
+  const currentStorageLocationLabel = formatInstrumentLocation(storageLocation);
   const currentTaskMaterials = taskMaterials[details?.repairOrderId] || [];
 
   // Báo cáo kiểm định của đợt hiện tại
@@ -1265,8 +1298,14 @@ export default function RepairTaskStaff() {
 
   const selectedOnSiteTask = useMemo(() => {
     if (!onSiteTasks.length) return null;
-    return onSiteTasks.find(t => t.dispatchOrderId === selectedOnSiteId) || onSiteTasks[0];
+    return onSiteTasks.find(t => t.onSiteTaskKey === selectedOnSiteId)
+      || onSiteTasks.find(t => t.dispatchOrderId === selectedOnSiteId && !t.isHistorical) || onSiteTasks[0];
   }, [onSiteTasks, selectedOnSiteId]);
+
+  useEffect(() => {
+    setOnSiteLiquidationLocation('');
+    setOnSiteAccessoryLocations({});
+  }, [selectedOnSiteTask?.onSiteTaskKey]);
 
   const selectedReturnTask = useMemo(() => {
     if (!returnInspectionTasks.length) return null;
@@ -1292,12 +1331,11 @@ export default function RepairTaskStaff() {
   );
 
   const filteredTasks = tasks.filter(t => {
-    const term = search.toLowerCase();
-    const matchSearch = (
-      (t.serialNumber && t.serialNumber.toLowerCase().includes(term)) ||
-      (t.inventoryNumber && t.inventoryNumber.toLowerCase().includes(term)) ||
-      t.repairOrderId.toString().includes(term)
-    );
+    const term = search.trim().toLowerCase().replace(/^#/, '');
+    const matchSearch = [t.serialNumber, t.inventoryNumber, t.repairOrderId,
+      t.repairAssignmentId ? `SC-${t.repairAssignmentId}` : '',
+      t.sourceHandoverCode, t.sourceOutboundOrderCode, t.sourceOutboundOrderId]
+      .some(value => String(value ?? '').toLowerCase().includes(term));
     const matchStatus = statusFilter === "ALL" || getRepairDisplayStatus(t) === statusFilter;
     return matchSearch && matchStatus;
   });
@@ -1323,6 +1361,18 @@ export default function RepairTaskStaff() {
     return [...groups.values()];
   }, [filteredTasks]);
 
+  const eligibleReturns = ['ALL', 'RETURN_INSPECTION'].includes(statusFilter) ? filteredReturnInspectionTasks : [];
+  const eligibleGroups = statusFilter !== 'RETURN_INSPECTION' ? groupedWorkshopTasks : [];
+  const listCount = taskCategory === 'ONSITE' ? filteredOnSiteTasks.length : eligibleReturns.length + eligibleGroups.length;
+  const pageSize = 10;
+  const listPages = Math.max(1, Math.ceil(listCount / pageSize));
+  const activePage = Math.min(taskPage, listPages);
+  const pageStart = (activePage - 1) * pageSize;
+  const pageReturns = eligibleReturns.slice(pageStart, pageStart + pageSize);
+  const pageGroups = eligibleGroups.slice(Math.max(0, pageStart - eligibleReturns.length), Math.max(0, pageStart + pageSize - eligibleReturns.length));
+  const pageOnSite = filteredOnSiteTasks.slice(pageStart, pageStart + pageSize);
+  useEffect(() => { setTaskPage(1); }, [search, statusFilter, onSiteStatusFilter, taskCategory]);
+
   const getTaskStatusBadge = (task) => {
     const displayStatus = getRepairDisplayStatus(task);
     const showContinuation = task.isSourceCancelled && task.canContinueAfterCancellation
@@ -1336,7 +1386,7 @@ export default function RepairTaskStaff() {
       </span>
     );
   };
-
+ 
   const getStatusBadge = (status) => {
     switch (status) {
       case "PENDING":
@@ -1378,7 +1428,7 @@ export default function RepairTaskStaff() {
     const inspectionLocation = warehouseLocations.find(location =>
       String(location.locationId) === String(ret.inspectionLocationId));
     const inspectionLocationLabel = inspectionLocation
-      ? [...new Set([formatInstrumentLocation(inspectionLocation), inspectionLocation.locationCode].filter(Boolean))].join(' · ')
+      ? formatInstrumentLocation(inspectionLocation)
       : ret.inspectionLocationName || (ret.inspectionLocationId ? `Vị trí #${ret.inspectionLocationId}` : 'Chưa xác định vị trí');
     const purchasePrice = Number(item.purchasePrice || 0);
     const priorRepairCost = Number(item.priorRepairCost || 0);
@@ -1581,36 +1631,22 @@ export default function RepairTaskStaff() {
                 onChange={value => { setTaskCategory(value); setSearch(''); }} options={[
                   { value: 'WORKSHOP', label: `Tại xưởng (${tasks.length + returnInspectionTasks.length})${pendingReturnCount > 0 ? ` · ${pendingReturnCount} chờ kiểm tra hoàn` : ''}` },
                   { value: 'ONSITE', label: `Tận nơi (${onSiteTasks.length})${onSitePendingCount > 0 ? ` · ${onSitePendingCount} chờ xuất linh kiện` : ''}` },
+                  { value: 'WARRANTY', label: 'Bảo hành đàn' },
                 ]} />
             </div>
-            <div className="repair-task-mobile-filter-field">
+            {taskCategory !== 'WARRANTY' && <div className="repair-task-mobile-filter-field">
               <label htmlFor="repair-task-status-filter">Trạng thái nhiệm vụ</label>
               <MobileSelect id="repair-task-status-filter" label="Trạng thái nhiệm vụ"
                 value={taskCategory === 'WORKSHOP' ? statusFilter : onSiteStatusFilter} options={mobileStatusOptions}
                 onChange={taskCategory === 'WORKSHOP' ? chooseWorkshopStatus : setOnSiteStatusFilter} />
-            </div>
+            </div>}
           </div> : <>
           {/* Category Tabs: Sửa chữa tại kho vs Sửa chữa tận nơi */}
-          <div className="repair-task-category-tabs" style={{ display: 'flex', gap: '10px', margin: '0 0 16px 0', borderBottom: '1px solid #e2e8f0', paddingBottom: '12px' }}>
+          <div className="repair-task-category-tabs" aria-label="Loại nhiệm vụ">
             <button
               type="button"
               className={`repair-cat-btn ${taskCategory === 'WORKSHOP' ? 'active' : ''}`}
               aria-pressed={taskCategory === 'WORKSHOP'}
-              style={{
-                display: 'inline-flex',
-                alignItems: 'center',
-                gap: '8px',
-                padding: '9px 18px',
-                borderRadius: '8px',
-                border: '1px solid',
-                borderColor: taskCategory === 'WORKSHOP' ? '#0f172a' : '#cbd5e1',
-                fontWeight: 600,
-                fontSize: '13px',
-                cursor: 'pointer',
-                background: taskCategory === 'WORKSHOP' ? '#0f172a' : '#fff',
-                color: taskCategory === 'WORKSHOP' ? '#fff' : '#475467',
-                transition: 'all 0.15s ease'
-              }}
               onClick={() => { setTaskCategory('WORKSHOP'); setSearch(''); }}
             >
               <Wrench size={15} aria-hidden="true" />
@@ -1633,21 +1669,6 @@ export default function RepairTaskStaff() {
               type="button"
               className={`repair-cat-btn ${taskCategory === 'ONSITE' ? 'active' : ''}`}
               aria-pressed={taskCategory === 'ONSITE'}
-              style={{
-                display: 'inline-flex',
-                alignItems: 'center',
-                gap: '8px',
-                padding: '9px 18px',
-                borderRadius: '8px',
-                border: '1px solid',
-                borderColor: taskCategory === 'ONSITE' ? '#2563eb' : '#cbd5e1',
-                fontWeight: 600,
-                fontSize: '13px',
-                cursor: 'pointer',
-                background: taskCategory === 'ONSITE' ? '#2563eb' : '#fff',
-                color: taskCategory === 'ONSITE' ? '#fff' : '#1d4ed8',
-                transition: 'all 0.15s ease'
-              }}
               onClick={() => { setTaskCategory('ONSITE'); setSearch(''); }}
             >
               <Truck size={15} aria-hidden="true" />
@@ -1666,10 +1687,14 @@ export default function RepairTaskStaff() {
                 </span>
               )}
             </button>
+            <button type="button" className={`repair-cat-btn warranty-category ${taskCategory === 'WARRANTY' ? 'active' : ''}`}
+              aria-pressed={taskCategory === 'WARRANTY'} onClick={() => { setTaskCategory('WARRANTY'); setSearch(''); }}>
+              <ShieldCheck size={15} aria-hidden="true" /> <span className="repair-category-label">Bảo hành đàn</span>
+            </button>
           </div>
 
           {/* Filter Pills */}
-          <div className="repair-task-filter-pills">
+          {taskCategory !== 'WARRANTY' && <div className="repair-task-filter-pills">
             {taskCategory === 'WORKSHOP' ? (
               STATUS_FILTERS.map(f => {
                 let count = 0;
@@ -1685,6 +1710,7 @@ export default function RepairTaskStaff() {
                     type="button"
                     key={f.value}
                     className={`repair-pill-btn ${statusFilter === f.value ? 'active' : ''}`}
+                    aria-pressed={statusFilter === f.value}
                     onClick={() => chooseWorkshopStatus(f.value)}
                   >
                     {f.label}
@@ -1707,6 +1733,7 @@ export default function RepairTaskStaff() {
                     type="button"
                     key={f.value}
                     className={`repair-pill-btn ${onSiteStatusFilter === f.value ? 'active' : ''}`}
+                    aria-pressed={onSiteStatusFilter === f.value}
                     onClick={() => setOnSiteStatusFilter(f.value)}
                   >
                     {f.label}
@@ -1715,14 +1742,15 @@ export default function RepairTaskStaff() {
                 );
               })
             )}
-          </div>
+          </div>}
           </>}
 
           {/* Main 2-Column Split View */}
-          <div className="repair-task-split-view">
+          {taskCategory === 'WARRANTY' ? <WarrantyTechnicianTasks currentUserId={currentUserId} /> : <div className="repair-task-split-view">
             
             {/* Left Column: Task List */}
             <aside className={`repair-task-sidebar-card ${showMobileTaskList ? 'mobile-expanded' : ''}`}>
+              <div className="repair-task-list-heading"><strong>Danh sách nhiệm vụ</strong><span>{listCount} {taskCategory === 'ONSITE' ? 'nhiệm vụ' : 'đơn/nhóm'}</span></div>
               <button type="button" className="repair-mobile-task-toggle"
                 aria-expanded={showMobileTaskList} aria-controls="technician-task-list"
                 onClick={() => setShowMobileTaskList(previous => !previous)}>
@@ -1734,7 +1762,8 @@ export default function RepairTaskStaff() {
                 <Search size={16} color="#64748b" />
                 <input
                   type="text"
-                  placeholder={taskCategory === 'WORKSHOP' ? "Tìm mã đơn hoặc số serial đàn..." : "Tìm mã đơn, tên khách, số điện thoại..."}
+                  aria-label={taskCategory === 'WORKSHOP' ? 'Tìm mã sửa chữa, đơn xuất hoặc serial' : 'Tìm mã đơn, tên khách hoặc số điện thoại'}
+                  placeholder={taskCategory === 'WORKSHOP' ? "Tìm mã sửa chữa, đơn xuất, serial..." : "Tìm mã đơn, tên khách, số điện thoại..."}
                   value={search}
                   onChange={(e) => setSearch(e.target.value)}
                 />
@@ -1756,7 +1785,7 @@ export default function RepairTaskStaff() {
                     )}
 
                     {/* Danh sách nhiệm vụ kiểm tra sản phẩm hoàn tại xưởng */}
-                    {(statusFilter === 'ALL' || statusFilter === 'RETURN_INSPECTION') && filteredReturnInspectionTasks.map((task) => {
+                    {pageReturns.map((task) => {
                       const isSelected = selectedReturnTaskId === task.dispatchOrderId;
                       const ret = task.parsedReturn || {};
                       const item = task.items?.[0] || {};
@@ -1819,7 +1848,7 @@ export default function RepairTaskStaff() {
                     })}
 
                     {/* Danh sách nhiệm vụ sửa chữa xưởng thông thường */}
-                    {statusFilter !== 'RETURN_INSPECTION' && groupedWorkshopTasks.map((group) => {
+                    {pageGroups.map((group) => {
                       const isHandoverGroup = Boolean(group.assignmentId || group.sourceOutboundOrderId);
                       return (
                         <div key={group.key} className={`repair-task-group ${isHandoverGroup ? 'handover' : 'single'}`}>
@@ -1900,23 +1929,23 @@ export default function RepairTaskStaff() {
                         Không có nhiệm vụ sửa chữa tận nơi nào.
                       </div>
                     )}
-                    {filteredOnSiteTasks.map((task) => {
-                      const isSelected = (selectedOnSiteTask?.dispatchOrderId === task.dispatchOrderId);
+                    {pageOnSite.map((task) => {
+                      const isSelected = selectedOnSiteTask?.onSiteTaskKey === task.onSiteTaskKey;
                       const repair = task.parsedRepair || {};
                       return (
                         <div
-                          key={task.dispatchOrderId}
+                          key={task.onSiteTaskKey}
                           className={`repair-task-item-card onsite-task-list-card ${isSelected ? 'selected' : ''}`}
                           role="button"
                           tabIndex={0}
                           onKeyDown={event => {
                             if (event.key === 'Enter' || event.key === ' ') {
                               event.preventDefault();
-                              setSelectedOnSiteId(task.dispatchOrderId);
+                              setSelectedOnSiteId(task.onSiteTaskKey);
                               openMobileWorkspace();
                             }
                           }}
-                          onClick={() => setSelectedOnSiteId(task.dispatchOrderId)}
+                          onClick={() => setSelectedOnSiteId(task.onSiteTaskKey)}
                         >
                           <div className="repair-task-item-header">
                             <span className="repair-task-item-code">{task.orderCode || `DSP-${task.dispatchOrderId}`}</span>
@@ -1971,6 +2000,10 @@ export default function RepairTaskStaff() {
                   </>
                 )}
               </div>
+              {listCount > 0 && <div className="repair-task-pagination">
+                <span>Hiển thị {Math.min(pageSize, listCount - pageStart)} / {listCount} {taskCategory === 'ONSITE' ? 'nhiệm vụ' : 'đơn/nhóm'}</span>
+                <Pagination page={activePage} totalPages={listPages} onChange={setTaskPage} label="Phân trang nhiệm vụ" />
+              </div>}
             </aside>
 
             {/* Right Column: Task Detail Workspace */}
@@ -1995,10 +2028,10 @@ export default function RepairTaskStaff() {
                           <dt>Vị trí lưu trữ</dt>
                           <dd>{storageLocation.locationId || storageLocation.locationCode ? (
                             <button type="button" className="repair-storage-map-link" aria-haspopup="dialog"
-                              onClick={() => setStorageMapTarget({ id: storageLocation.locationId, code: storageLocation.locationCode, label: storageLocationLabel })}>
-                              <MapPin size={15} />{storageLocationLabel}
+                              onClick={() => setStorageMapTarget({ id: storageLocation.locationId, code: storageLocation.locationCode, label: currentStorageLocationLabel })}>
+                              <MapPin size={15} />{currentStorageLocationLabel}
                             </button>
-                          ) : <><MapPin size={14} />{storageLocationLabel}</>}</dd>
+                          ) : <><MapPin size={14} />{currentStorageLocationLabel}</>}</dd>
                         </div>
                       </dl>
                       <div className="repair-workshop-dates">
@@ -2562,7 +2595,8 @@ export default function RepairTaskStaff() {
                 /* ON-SITE WORKSPACE */
                 selectedOnSiteTask ? (() => {
                   const repair = selectedOnSiteTask.parsedRepair || {};
-                  const hasIssuedSlip = Boolean(repair.status === 'MaterialsIssued' || repair.status === 'Approved' || repair.issuedParts?.length > 0 || repair.pickingSlipCode || repair.noPartsNeeded);
+                  const hasIssuedSlip = !['Requested', 'Assigned'].includes(repair.status)
+                    && Boolean(repair.status === 'MaterialsIssued' || repair.status === 'Approved' || repair.issuedParts?.length > 0 || repair.pickingSlipCode || repair.noPartsNeeded);
                   const isReported = Boolean(repair.status === 'Approved' || repair.reportedAt);
                   const surplusPartsList = (() => {
                     if (!repair.parts) {
@@ -2655,7 +2689,7 @@ export default function RepairTaskStaff() {
 
                         {/* Action buttons on header */}
                         <div style={{ display: 'flex', gap: '8px', alignItems: 'center', flexWrap: 'wrap' }}>
-                          {(!hasIssuedSlip || (repair.status === 'MaterialsIssued' && !repair.stockIssued)) && (
+                          {!selectedOnSiteTask.isHistorical && (!hasIssuedSlip || (repair.status === 'MaterialsIssued' && !repair.stockIssued)) && (
                             <button
                               type="button"
                               className="repair-task-btn primary"
@@ -2665,7 +2699,7 @@ export default function RepairTaskStaff() {
                               <Package size={16} /> {hasIssuedSlip ? 'Ghi nhận xuất kho linh kiện' : 'Tạo phiếu xuất linh kiện (Tự động duyệt)'}
                             </button>
                           )}
-                          {hasIssuedSlip && !isReported && (repair.stockIssued || repair.noPartsNeeded) && (
+                          {!selectedOnSiteTask.isHistorical && hasIssuedSlip && !isReported && (repair.stockIssued || repair.noPartsNeeded) && (
                             <button
                               type="button"
                               className="repair-task-btn success"
@@ -2675,7 +2709,7 @@ export default function RepairTaskStaff() {
                               <FileText size={16} /> Báo cáo kết quả sửa chữa (Tự động duyệt)
                             </button>
                           )}
-                          {isReported && hasSurplusParts && !isSurplusReturned && (
+                          {!selectedOnSiteTask.isHistorical && isReported && hasSurplusParts && !isSurplusReturned && (
                             <button
                               type="button"
                               className="repair-task-btn warning"
@@ -2901,6 +2935,54 @@ export default function RepairTaskStaff() {
 
                       {/* Danh sách nhạc cụ */}
                       {isReported && <OnSiteInstrumentReports reports={repair.instrumentReports} />}
+                      {!selectedOnSiteTask.isHistorical && isReported && repair.repairResult === 'Unrepairable' && !repair.liquidationStoredAt && (
+                        <form onSubmit={handleStoreOnSiteFailure} className="onsite-liquidation">
+                          <div className="onsite-liquidation__heading">
+                            <span className="onsite-liquidation__icon"><Package size={20} aria-hidden="true" /></span>
+                            <div><h3>Cất đàn vào khu thanh lý</h3>
+                              <p>Chọn vị trí lưu kho cho đàn và phụ kiện đi kèm.</p></div>
+                          </div>
+                          {onSiteFailureItems(selectedOnSiteTask).map(item => {
+                            const accessories = onSiteFailureAccessories(selectedOnSiteTask)
+                              .filter(accessory => String(attachedInstrumentIdFromAccessory(accessory)) === String(item.instrumentId));
+                            return <div key={item.instrumentId} className="onsite-liquidation__field" style={{ marginBottom: 12 }}>
+                              <strong>{[item.brandName, item.modelName].filter(Boolean).join(' ') || 'Đàn'} · Serial: {item.serialNumber || '—'}</strong>
+                              {accessories.length === 0 ? <p>Không có phụ kiện đi kèm cần nhập kho.</p> : accessories.map((accessory, index) =>
+                                <div key={`${accessory.accessoryId}-${index}`} style={{ marginTop: 8 }}>
+                                  <label htmlFor={`onsite-accessory-${item.instrumentId}-${index}`}>
+                                    {accessory.accessoryName} · {accessory.remainingReturnQuantity ?? accessory.quantity} {accessory.unit || 'Cái'} <span aria-hidden="true">*</span>
+                                  </label>
+                                  <select id={`onsite-accessory-${item.instrumentId}-${index}`} required value={onSiteAccessoryLocations[accessory.accessoryId] || ''}
+                                    onChange={event => setOnSiteAccessoryLocations(previous => ({ ...previous, [accessory.accessoryId]: event.target.value }))}>
+                                    <option value="">Chọn vị trí cất phụ kiện</option>
+                                    {warehouseLocations.filter(isAccessoryReturnLocation).map(location =>
+                                      <option key={location.locationId} value={location.locationId}>{storageLocationLabel(location)}</option>)}
+                                  </select>
+                                </div>)}
+                            </div>;
+                          })}
+                          <div className="onsite-liquidation__actions">
+                            <div className="onsite-liquidation__field">
+                              <label htmlFor="onsite-liquidation-location">Vị trí thanh lý <span aria-hidden="true">*</span></label>
+                              <select id="onsite-liquidation-location" required value={onSiteLiquidationLocation} onChange={e => setOnSiteLiquidationLocation(e.target.value)}>
+                                <option value="">Chọn vị trí thanh lý</option>
+                                {warehouseLocations.filter(location => location.isActive !== false && isLiquidationStorageLocation(location)).map(location =>
+                                  <option key={location.locationId} value={location.locationId}>{storageLocationLabel(location)}</option>)}
+                              </select>
+                            </div>
+                            <button type="submit" className="repair-task-btn primary onsite-liquidation__submit" disabled={submitting || !onSiteLiquidationLocation}>
+                              <CheckCircle2 size={16} aria-hidden="true" /> {submitting ? 'Đang xác nhận...' : 'Xác nhận cất hàng'}
+                            </button>
+                          </div>
+                        </form>
+                      )}
+                      {isReported && repair.liquidationStoredAt && (
+                        <div className="onsite-liquidation-complete" role="status">
+                          <span className="onsite-liquidation-complete__icon"><CheckCircle2 size={20} aria-hidden="true" /></span>
+                          <div><strong>Đã cất vào khu thanh lý</strong>
+                            <p>Đàn không thể sửa chữa đã được nhận lại và cất vào kho.</p></div>
+                        </div>
+                      )}
                       {!(isReported && repair.instrumentReports?.length) && <div style={{ marginBottom: '20px' }}>
                         <h4 style={{ fontSize: '14px', margin: '0 0 8px', color: '#0f172a' }}>Nhạc cụ cần kiểm tra trong đơn ({selectedOnSiteTask.items?.length || 0})</h4>
                         <div style={{ overflowX: 'auto', border: '1px solid #e2e8f0', borderRadius: '8px' }}>
@@ -2914,7 +2996,11 @@ export default function RepairTaskStaff() {
                               </tr>
                             </thead>
                             <tbody>
-                              {selectedOnSiteTask.items?.map((item, idx) => (
+                              {selectedOnSiteTask.items?.map((item, idx) => {
+                                const condition = isReported && selectedOnSiteTask.items?.length === 1 && repair.repairResult
+                                  ? repair.repairResult : item.currentCondition || item.condition;
+                                const tone = condition === 'Unrepairable' ? 'unrepairable' : condition === 'Repaired' ? 'repaired' : 'neutral';
+                                return (
                                 <tr key={item.outboundOrderItemId || idx} style={{ borderBottom: '1px solid #f1f5f9' }}>
                                   <td data-label="STT" style={{ padding: '8px 12px' }}><strong>{idx + 1}</strong></td>
                                   <td data-label="Mã đàn / Serial" style={{ padding: '8px 12px' }}><span style={{ fontFamily: 'monospace', fontWeight: 600 }}>{item.serialNumber || `ID #${item.instrumentId}`}</span></td>
@@ -2927,7 +3013,7 @@ export default function RepairTaskStaff() {
                                     </span>
                                   </td>
                                 </tr>
-                              ))}
+                              ); })}
                             </tbody>
                           </table>
                         </div>
@@ -3009,7 +3095,7 @@ export default function RepairTaskStaff() {
                 )
               )}
             </section>
-          </div>
+          </div>}
 
           {/* Modal Tạo phiếu xuất kho linh kiện mang theo */}
           {showIssuePartsModal && selectedOnSiteTask && (

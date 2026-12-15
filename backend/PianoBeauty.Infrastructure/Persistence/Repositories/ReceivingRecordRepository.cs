@@ -144,10 +144,30 @@ public sealed class ReceivingRecordRepository : IReceivingRecordRepository
         ReceivingRecord record,
         CancellationToken cancellationToken = default)
     {
-        record.CreatedAt = DateTime.UtcNow;
-        record.UpdatedAt = DateTime.UtcNow;
-        _context.ReceivingRecords.Add(record);
-        await _context.SaveChangesAsync(cancellationToken);
+        async Task SaveAsync()
+        {
+            record.CreatedAt = DateTime.UtcNow;
+            record.UpdatedAt = DateTime.UtcNow;
+            _context.ReceivingRecords.Add(record);
+            await _context.SaveChangesAsync(cancellationToken);
+            var sequence = record.ReceivingRecordId;
+            var code = $"RCV-{sequence:D4}";
+            while (await _context.ReceivingRecords.AnyAsync(existing => existing.ReceivingRecordId != record.ReceivingRecordId
+                && existing.ReceivingCode == code, cancellationToken))
+                code = $"RCV-{++sequence:D4}";
+            record.ReceivingCode = code;
+            await _context.SaveChangesAsync(cancellationToken);
+        }
+
+        if (!_context.Database.IsRelational() || _context.Database.CurrentTransaction != null)
+            await SaveAsync();
+        else
+            await _context.Database.CreateExecutionStrategy().ExecuteAsync(async () =>
+            {
+                await using var transaction = await _context.Database.BeginTransactionAsync(System.Data.IsolationLevel.Serializable, cancellationToken);
+                await SaveAsync();
+                await transaction.CommitAsync(cancellationToken);
+            });
         return record;
     }
 

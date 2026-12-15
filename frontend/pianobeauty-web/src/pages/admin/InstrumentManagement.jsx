@@ -1,10 +1,12 @@
 import Pagination, { PaginationSummary } from '../../components/common/Pagination';
 import UnifiedLoading from '../../components/common/UnifiedLoading';
+import MobileSelect from '../../components/common/MobileSelect';
 import { useState, useEffect, useMemo, useRef } from "react";
 import { useLocation, useNavigate } from "react-router-dom";
 import { getCurrentUser } from "../../api/authStorage";
 import instrumentService from "../../api/instrumentService";
 import inventoryService from "../../api/inventoryService";
+import inventoryAuditService from "../../api/inventoryAuditService";
 import repairService from "../../api/repairService";
 import { brandService, instrumentModelService, warehouseLocationService } from "../../api/masterDataService";
 import { isEmptyInstrumentLocation, isLiquidationStorageLocation, liquidationZoneLabel } from "../../utils/storageLocations";
@@ -19,6 +21,7 @@ import { getInstrumentStatusLabel, toInstrumentView } from "../../api/instrument
 import CatalogFilterInput from "../../components/common/CatalogFilterInput";
 import SellingPriceEditor from "../../components/instruments/SellingPriceEditor";
 import InstrumentSellingPriceDialog from "../../components/instruments/InstrumentSellingPriceDialog";
+import WarehouseLocationMapDialog from "../../components/admin/WarehouseLocationMapDialog";
 import { Header } from "../../components/header/Header";
 import Sidebar from "../../components/sidebar/Sidebar";
 import {
@@ -353,7 +356,7 @@ export default function InstrumentManagement() {
   const [total, setTotal] = useState(0);
   const [conditionTotals, setConditionTotals] = useState(null);
   const [page, setPage] = useState(1);
-  const [pageSize, setPageSize] = useState(10);
+  const pageSize = 10;
   const [loading, setLoading] = useState(false);
   const hasLoadedDataRef = useRef(false);
   const loadRequestId = useRef(0);
@@ -531,6 +534,7 @@ export default function InstrumentManagement() {
     filterLocation,
   ]);
   const [locationModalItem, setLocationModalItem] = useState(null);
+  const [locationMapTarget, setLocationMapTarget] = useState(null);
   const [locationHistoryModalItem, setLocationHistoryModalItem] = useState(null);
   const [locationHistoryList, setLocationHistoryList] = useState({ apiTransactions: [], localHistory: [] });
   const [locationHistoryLoading, setLocationHistoryLoading] = useState(false);
@@ -557,7 +561,7 @@ export default function InstrumentManagement() {
       } while (hasNextPage && request === locationHistoryRequest.current);
       return transactions;
     };
-    const [transactions, orders] = instId ? await Promise.all([
+    const [loadedTransactions, orders] = instId ? await Promise.all([
       loadTransactions().catch(err => {
         console.warn("Không thể tải inventory transactions từ API:", err);
         return [];
@@ -565,6 +569,20 @@ export default function InstrumentManagement() {
       repairService.getOrders({ instrumentId: instId }).catch(() => []),
     ]) : [[], []];
     if (request !== locationHistoryRequest.current) return;
+
+    let transactions = loadedTransactions;
+    if (loadedTransactions.some(transaction => transaction.referenceType === "InventoryAudit")) {
+      const auditData = await inventoryAuditService.syncWithBackend().catch(() => null);
+      if (request !== locationHistoryRequest.current) return;
+      const reports = auditData?.reports ?? inventoryAuditService.getReports();
+      const reportById = new Map(reports.map(report => [String(report.id), report]));
+      transactions = loadedTransactions.map(transaction => {
+        if (transaction.referenceType !== "InventoryAudit") return transaction;
+        const reportId = transaction.notes?.match(/báo cáo\s+([\w-]+)/i)?.[1];
+        const checkedBy = reportById.get(String(reportId))?.submittedBy?.trim();
+        return checkedBy ? { ...transaction, auditCheckedBy: checkedBy } : transaction;
+      });
+    }
 
     let localHistory = [];
     try {
@@ -1693,7 +1711,7 @@ export default function InstrumentManagement() {
 
               <div className="im-pagination-bar">
                 <PaginationSummary count={data.length} total={total} label="nhạc cụ" />
-                <Pagination page={page} totalPages={totalPages} onChange={(value) => loadData(value, searchRef.current)} pageSize={pageSize} onPageSizeChange={setPageSize} disabled={loading} />
+                <Pagination page={page} totalPages={totalPages} onChange={(value) => loadData(value, searchRef.current)} disabled={loading} />
               </div>
             </div>
           </div>
@@ -1924,7 +1942,7 @@ export default function InstrumentManagement() {
       
       {isFormModalOpen && (
         <div className="im-modal-overlay">
-          <div className="im-modal" role="dialog" aria-modal="true" aria-labelledby="im-instrument-form-title">
+          <div className="im-modal im-instrument-form-modal" role="dialog" aria-modal="true" aria-labelledby="im-instrument-form-title">
             <div className="im-modal-header">
               <h3 id="im-instrument-form-title" className="im-modal-title">
                 <Music size={20} className="im-text-primary" />
@@ -1950,20 +1968,30 @@ export default function InstrumentManagement() {
                 </div>
                 <div className="im-form-group">
                   <label>Thương hiệu</label>
-                  <select className="im-select" value={formData.brand || ""} onChange={(event) => setFormData({ ...formData, brand: event.target.value, modelId: "" })}>
+                  <select className="im-select im-instrument-native-select" aria-label="Thương hiệu" value={formData.brand || ""} onChange={(event) => setFormData({ ...formData, brand: event.target.value, modelId: "" })}>
                     <option value="">Chọn thương hiệu</option>
                     {catalogs.brands.map((brand) => <option key={brand.brandId} value={brand.brandName}>{brand.brandName}</option>)}
                   </select>
+                  <div className="im-instrument-mobile-select"><MobileSelect label="Thương hiệu" value={formData.brand || ""}
+                    placeholder="Chọn thương hiệu" onChange={value => setFormData({ ...formData, brand: value, modelId: "" })}
+                    options={[{ value: "", label: "Chọn thương hiệu" }, ...catalogs.brands.map(brand => ({ value: brand.brandName, label: brand.brandName }))]} /></div>
                 </div>
                 <div className="im-form-group">
                   <label>Model</label>
-                  <select className="im-select" value={formData.modelId || ""} onChange={(event) => {
+                  <select className="im-select im-instrument-native-select" aria-label="Model" value={formData.modelId || ""} onChange={(event) => {
                     const model = catalogs.models.find((item) => item.modelId === Number(event.target.value));
                     setFormData({ ...formData, modelId: event.target.value, model: model?.modelName || "" });
                   }}>
                     <option value="">Chọn model</option>
                     {catalogs.models.filter((model) => !formData.brand || catalogs.brands.find((brand) => brand.brandId === model.brandId)?.brandName === formData.brand).map((model) => <option key={model.modelId} value={model.modelId}>{model.modelName}</option>)}
                   </select>
+                  <div className="im-instrument-mobile-select"><MobileSelect label="Model" value={String(formData.modelId || "")}
+                    placeholder="Chọn model" onChange={value => {
+                      const model = catalogs.models.find(item => item.modelId === Number(value));
+                      setFormData({ ...formData, modelId: value, model: model?.modelName || "" });
+                    }} options={[{ value: "", label: "Chọn model" }, ...catalogs.models
+                      .filter(model => !formData.brand || catalogs.brands.find(brand => brand.brandId === model.brandId)?.brandName === formData.brand)
+                      .map(model => ({ value: String(model.modelId), label: model.modelName }))]} /></div>
                 </div>
                 {!editingItem && (
                   <div className="im-form-group">
@@ -2335,6 +2363,12 @@ export default function InstrumentManagement() {
                     {/* Breadcrumb banner */}
                     <div className="im-loc-breadcrumb-card">
                       <span className="im-loc-breadcrumb-label">Lộ trình vị trí lưu kho:</span>
+                      <button type="button" className="im-loc-map-button" aria-label="Xem vị trí cụ thể trên sơ đồ kho"
+                        title="Xem vị trí cụ thể trên sơ đồ kho" aria-haspopup="dialog"
+                        onClick={() => setLocationMapTarget({ id: loc.locationId || locId, code: loc.locationCode,
+                          label: [zoneLabel, aisleLabel, rackLabel].filter(Boolean).join(' / ') })}>
+                        <MapPin size={19} aria-hidden="true" />
+                      </button>
                       <div className="im-loc-breadcrumb-path">
                         <span className="im-loc-step im-loc-step-zone">
                           <strong>{zoneLabel}</strong>
@@ -2431,6 +2465,9 @@ export default function InstrumentManagement() {
           </div>
         </div>
       )}
+
+      {locationMapTarget && <WarehouseLocationMapDialog target={locationMapTarget} startAtLocation
+        onClose={() => setLocationMapTarget(null)} />}
 
       {locationHistoryModalItem && (
         <div

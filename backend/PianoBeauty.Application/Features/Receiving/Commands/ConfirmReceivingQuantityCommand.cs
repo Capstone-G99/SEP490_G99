@@ -29,9 +29,11 @@ public sealed class ConfirmReceivingQuantityCommandHandler
         if (record is null)
             return Result<ReceivingRecordDto>.Failure("Không tìm thấy phiếu nhập", 404);
 
+        if (!string.IsNullOrWhiteSpace(record.InvoiceNo))
+            return Result<ReceivingRecordDto>.Failure(
+                "Hãy chốt phiếu nhập từ luồng Invoice.", 409);
+
         var comparisons = GetReceivingRecordByIdQueryHandler.BuildQuantityComparisons(record);
-        // Phiếu nhập phát sinh từ hóa đơn thương mại không gắn PO (Batch) nên
-        // không có bảng so sánh số lượng — khi đó chỉ cần đủ sản phẩm thực nhận.
         if (comparisons.Any(item => item.BatchItemId.HasValue && item.Difference < 0))
             return Result<ReceivingRecordDto>.Failure(
                 "Chỉ có thể hoàn tất nhập kho khi mọi sản phẩm trong PO đạt đủ hoặc vượt số lượng", 409);
@@ -39,17 +41,15 @@ public sealed class ConfirmReceivingQuantityCommandHandler
         if (record.Instruments.Count == 0)
             return Result<ReceivingRecordDto>.Failure("Phiếu nhập chưa có sản phẩm thực nhận", 400);
 
-        // Owner đã xác nhận đủ số lượng thực tế → phiếu chuyển sang "Chờ xếp kho"
-        // (PendingPlacement). Đàn CHƯA được ghi vào kho; đàn sẽ vào kho khi nhân
-        // viên kho hoàn thành phiếu xếp kho (CompleteWarehousePlacementTaskCommand)
-        // và Owner xác nhận nhập kho thành công.
+        if (record.Instruments.Any(line => !line.LocationId.HasValue))
+            return Result<ReceivingRecordDto>.Failure("Hãy chọn ô lưu kho cho từng nhạc cụ trước khi hoàn tất.", 409);
+
         return await _sender.Send(new InspectReceivingRecordCommand(
             request.ReceivingRecordId,
             new InspectReceivingRecordDto
             {
                 Result = "Passed",
-                Notes = "Tổng số lượng thực nhận đã đáp ứng đủ số lượng PO (chờ xếp kho).",
-                SkipMaterialisation = true,
+                Notes = "Đã xác nhận số lượng thực nhận và hoàn tất nhập kho.",
                 LineResults = record.Instruments.Select(line => new ReceivingLineInspectionItemDto
                 {
                     ReceivingInstrumentId = line.ReceivingInstrumentId,

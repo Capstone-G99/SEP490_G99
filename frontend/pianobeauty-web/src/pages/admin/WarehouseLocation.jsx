@@ -1211,7 +1211,7 @@ export default function WarehouseLocation() {
       aisle: targetAisle,
       rack: type === 'SPARE_PART' ? rackName : '',
       cellCount: type === 'INSTRUMENT' ? (CATEGORY_CONFIG[resolvedCategory]?.hasCells ? 10 : '') : '',
-      locationCode: intent === 'SP_RACK' ? `LK-${crypto.randomUUID().toUpperCase()}` : spareCellCode,
+      locationCode: intent === 'SP_RACK' ? `AUTO-LK-${crypto.randomUUID()}` : spareCellCode,
       locationName: spareCellCode
         ? `Ô ${String(nextCellNumber).padStart(2, '0')} - Kệ ${rackName}`
         : (type === 'SPARE_PART' ? getSuggestedRackName({ rack: rackName, aisle: targetAisle, zone: zoneName }) : ''),
@@ -1611,7 +1611,7 @@ export default function WarehouseLocation() {
       }
 
       if (!categoryConfig.hasCells) {
-        const locationCode = generateNoCellCode(crypto.randomUUID(), categoryKey);
+        const locationCode = `AUTO-${categoryKey === 'LIQUIDATION' ? 'TL' : 'PK'}-${crypto.randomUUID()}`;
         if (locations.some(loc => loc.isActive !== false && loc.locationType === 'INSTRUMENT'
           && getInstrumentZoneName(loc).localeCompare(openFloorZoneName({ zone: zoneName }, categoryKey), 'vi', { sensitivity: 'base' }) === 0)) {
           setError(`Khu vực "${zoneName}" đã có trong kho.`);

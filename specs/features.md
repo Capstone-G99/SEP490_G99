@@ -229,6 +229,33 @@
 | UC-57 | Create Receiving Record | Create a receiving record for an incoming shipment. |
 | UC-58 | Record Received Instrument | Record individual instruments included in a receiving transaction. |
 
+#### Receiving against a commercial invoice (UC-56–UC-59)
+
+| User action | Document effect | Stock effect |
+|---|---|---|
+| 1. Save the sales contract | Create or update the supplier contract. Review the extracted contract and its source file in the comparison panel described below. | None. The contract records the agreement. |
+| 2. Import the commercial invoice | Save the invoice, its contract reference and declared items. Preview the selected PDF during direct import or contract reconciliation. New imports persist only the structured document. | None. Declared quantities describe the shipment. |
+| 3. Create or open the receipt | From the invoice, **Create receipt** sets the invoice to `AwaitingReceiving` and opens the receiving screen. Staff can look up and open an existing receipt. A standalone receipt creation saves a `Draft` header. | None. Opening the screen or saving a header leaves balances unchanged. |
+| 4. Confirm actual receipt | Finalization creates the invoice receipt, records the actual items and links the receipt to the invoice. It closes the receipt, invoice and linked contract. The operator selects full receipt, shortage deduction or pending compensation. | Stock increases here for the quantities actually received. Each accepted piano gets an inventory record and a receipt transaction. Matching accessories accumulate by location and received spare parts enter stock. Quantities awaiting compensation stay on the document. |
+
+**Source PDF comparison during import**
+
+Contract and Invoice imports support local OCR for one page or all pending pages, side-by-side manual review, cancellation and retries. See [scanned PDF import](inbound-scanned-pdf.md).
+
+1. After a PDF has been parsed, the panel initially shows the processed Sales Contract, or the Commercial Invoice extraction or reconciliation results. The **Mở PDF gốc** button appears in that panel.
+2. Selecting the button splits the same panel into two visible panes. The left pane keeps the processed fields, line items and current edits. The right pane embeds the exact selected PDF in the browser's PDF viewer. The user can scroll the document to compare a serial number or price while keeping the processed row in view.
+3. **Đóng PDF** restores the processed view to the full panel width and preserves the current edits. Opening and closing the viewer leave the URL and the document's save or confirmation status unchanged.
+4. The viewer uses the file in memory for the current import. Replacing the file clears the previous preview. After a reload, the user must select the PDF again. CSV, Excel and sample data use the processed view alone.
+
+**Correct extracted piano details while comparing the PDF**
+
+1. In the split import panel, the operator can click an extracted piano cell in the left pane to edit it, including a populated cell marked as matched or an empty cell. This applies to Sales Contract import, direct Commercial Invoice import and Invoice import from a Contract. Editable values include instrument type, condition, maker, model, serial, year, origin, quantity and unit price where present on the imported document. In Invoice reconciliation, the reference Contract and rows present only on that Contract are read-only.
+2. The active cell shows its current value and takes keyboard focus. Enter or leaving a valid cell applies the edit to the import draft. Escape cancels that cell edit. An invalid value shows an inline explanation and blocks saving until corrected or cancelled. Preserve serial numbers as text, including leading zeros. Editing a cell keeps the PDF open at its current page.
+3. After an applied edit, refresh derived quantities and amounts from the draft. Reconcile Invoice items against the selected Contract again and refresh row matches, warnings, filters and summary before saving. For example, correcting a serial may move a previously matched piano into the discrepancy list.
+4. Only the explicit save action submits the corrected items and their current reconciliation result. Opening or closing the PDF preserves the draft. Cancelling the import discards it. A failed save keeps the edits available for retry. The original PDF stays local to the import session.
+
+For a standalone receipt, completing the receipt uses the existing inspection workflow to post actual stock after the operator selects a location for each piano. For an interrupted Invoice deduction, the detail screen offers recovery when the linked documents and stock evidence pass [the recovery rules](inbound-invoice-deduction-recovery.md#2-điều-kiện-khôi-phục). See [the invoice API contract](api-contracts.md#invoice-receiving-workflow) for the screen actions above.
+
 ### FE6.2 Goods Inspection
 
 | ID | Use case | Description |

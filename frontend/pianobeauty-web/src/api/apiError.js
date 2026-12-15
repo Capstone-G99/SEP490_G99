@@ -1,5 +1,14 @@
 export function apiErrorMessage(error, fallback = 'Không thể tải dữ liệu. Vui lòng thử lại.') {
   const data = error?.response?.data;
+  if (typeof data === 'string' && data.trim()) {
+    try {
+      const parsed = JSON.parse(data);
+      if (typeof parsed === 'string' && parsed.trim()) return parsed;
+      if (parsed?.message || parsed?.title) return parsed.message || parsed.title;
+    } catch {
+      return data.trim();
+    }
+  }
   if (data?.errors && typeof data.errors === 'object') {
     const messages = Object.entries(data.errors)
       .flatMap(([field, msgs]) => Array.isArray(msgs) ? msgs : [msgs])

@@ -41,6 +41,8 @@ public sealed class WarehouseFloorPlanDocument
         }
         if (Areas.Select(a => a.Name.Trim()).Distinct(StringComparer.OrdinalIgnoreCase).Count() != Areas.Count)
             return "Tên khu vực lưu trữ không được trùng nhau.";
+        if (Areas.Count(a => a.Category == "WORK_PICKING") > 1)
+            return "Chỉ được tạo một khu vực soạn hàng trên sơ đồ.";
         for (var i = 0; i < Areas.Count; i++)
             if (Areas.Skip(i + 1).Any(a => FloorGeometry.Overlap(Areas[i], a))) return "Các khu vực lưu trữ không được chồng lên nhau.";
         foreach (var wall in Walls)
@@ -63,7 +65,7 @@ public sealed class WarehouseFloorPlanDocument
                 if (row.AreaId is not null || row.LocationIds.Count == 0) return $"Hãy đặt dãy {row.Name} vào khu vực trước khi lưu.";
                 continue; // Unplacing an existing row only removes it from the drawing.
             }
-            if (area.Category is "WORK_ACOUSTIC" or "WORK_ELECTRIC")
+            if (area.Category is "WORK_ACOUSTIC" or "WORK_ELECTRIC" or "WORK_PICKING")
                 return $"{area.Name} là khoảng trống làm đàn, không được bố trí dãy, ô hoặc kệ.";
             if (!FloorGeometry.ContainsBox(area,row))
                 return $"Dãy {row.Name} phải nằm hoàn toàn trong {area.Name}.";
@@ -73,7 +75,7 @@ public sealed class WarehouseFloorPlanDocument
         return null;
     }
 
-    public static readonly string[] Categories = ["ACOUSTIC", "ELECTRIC", "ACCESSORY", "LIQUIDATION", "SPARE_PART", "WORK_ACOUSTIC", "WORK_ELECTRIC"];
+    public static readonly string[] Categories = ["ACOUSTIC", "ELECTRIC", "ACCESSORY", "LIQUIDATION", "SPARE_PART", "WORK_ACOUSTIC", "WORK_ELECTRIC", "WORK_PICKING"];
     private static bool Label(string? value, int max) => !string.IsNullOrWhiteSpace(value) && value.Trim().Length <= max;
     private bool Point(double x, double y) => double.IsFinite(x) && double.IsFinite(y) && x >= 0 && y >= 0 && x <= Width && y <= Height;
     private bool Box(FloorBox b) => b.Width >= 40 && b.Height >= 40 && Point(b.X, b.Y) && Point(b.X + b.Width, b.Y + b.Height);

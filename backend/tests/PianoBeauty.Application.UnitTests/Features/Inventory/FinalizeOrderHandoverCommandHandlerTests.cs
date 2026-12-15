@@ -106,6 +106,7 @@ public sealed class FinalizeOrderHandoverCommandHandlerTests
             OutboundOrderId = 10,
             OrderCode = "PXK-10",
             Status = outboundStatus,
+            DispatchOrder = outboundStatus == "PendingDispatch" ? new DispatchOrder { Status = "PendingDispatch" } : null,
             Items = [new OutboundOrderItem
             {
                 OutboundOrderItemId = 100, InstrumentId = 20, Status = itemStatus,

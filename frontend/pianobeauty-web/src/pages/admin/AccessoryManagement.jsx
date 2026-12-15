@@ -126,7 +126,7 @@ export default function AccessoryManagement() {
   const [isLocationPopoverOpen, setIsLocationPopoverOpen] = useState(false);
   const locationPopoverRef = useRef(null);
   const [page, setPage] = useState(1);
-  const [PAGE_SIZE, setPageSize] = useState(12);
+  const PAGE_SIZE = 10;
 
   // Modals
   const [isFormOpen, setIsFormOpen] = useState(false);
@@ -257,15 +257,13 @@ export default function AccessoryManagement() {
 
   // Handle Form Open
   const handleOpenCreate = () => {
-    const dateCode = new Date().toISOString().slice(0, 10).replace(/-/g, "");
-    const randSeq = Math.floor(1000 + Math.random() * 9000);
     // Find default accessory location
     const accLoc = accessoryLocations.find(location => floorCategory(location) === "ACCESSORY");
 
     setEditingItem(null);
     setFormData({
       ...EMPTY_FORM,
-      accessoryCode: `ACC-${dateCode}-${randSeq}`,
+      accessoryCode: "",
       locationId: accLoc?.locationId || "",
     });
     setFormError("");
@@ -640,7 +638,7 @@ export default function AccessoryManagement() {
               <div className="am-pagination">
                 <PaginationSummary count={Math.min(PAGE_SIZE, Math.max(0, filteredItems.length - (page - 1) * PAGE_SIZE))} total={filteredItems.length} label="phụ kiện" />
 
-                <Pagination page={page} totalPages={totalPages} onChange={setPage} pageSize={PAGE_SIZE} onPageSizeChange={(size) => { setPageSize(size); setPage(1); }} />
+                <Pagination page={page} totalPages={totalPages} onChange={setPage} />
               </div>
             )}
           </div>
@@ -704,7 +702,7 @@ export default function AccessoryManagement() {
                     <input id="am-code"
                       type="text"
                       className="am-input"
-                      placeholder="ACC-20261022-001 (hoặc để trống tự sinh)"
+                      placeholder="Để trống để tự sinh mã PK-0001"
                       value={formData.accessoryCode}
                       onChange={(e) => setFormData({ ...formData, accessoryCode: e.target.value })}
                     />

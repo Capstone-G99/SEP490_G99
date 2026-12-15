@@ -666,6 +666,26 @@ record leaves `Draft`, so both `/instruments` and `/discrepancy` return `409 Con
 (`TransactionType = Receipt`, `ReferenceType = ReceivingRecord`); the whole operation is
 atomic, so a failure leaves the record in `Draft`.
 
+#### Invoice receiving workflow
+
+Routes below are relative to `/api/v1`. Each row maps a user action to the existing HTTP calls. The import UI submits structured document data. Selecting **Mở PDF gốc** splits the current extraction or reconciliation panel. The processed document stays on the left and the browser PDF viewer displays the selected local file on the right. Opening and closing the viewer are client-side actions and send no API request. The existing original-file endpoints remain available for historical attachments.
+
+| Action | Endpoint and controller | Observable result |
+|---|---|---|
+| Save contract | `POST /sales-contracts` — `SalesContractsController` | Save returns the contract, with `201` for creation and `200` for an update. The selected file stays in the browser session. |
+| Save imported invoice | `POST /invoices`, then `PUT /sales-contracts/{id}/status` for its linked Contract | On explicit save, the client submits the reviewed line items, recalculated totals and current reconciliation summary. Both direct import and import from Contract follow this sequence. If the status update fails, retrying the same draft resumes at the status update. |
+| Create or open receipt | `PUT /invoices/{id}/status` — `InvoicesController`; `GET /receiving/records` and `GET /receiving/records/{id}` — `ReceivingController` | The invoice button sends `status: "AwaitingReceiving"`. Status update and lookup do not create a receipt. The separate standalone `POST /receiving/records` returns a draft header with `201`. |
+| Confirm actual receipt | `POST /receiving/records/finalize-invoice` — `InvoiceReceivingController` | Takes the invoice number, actual piano, accessory and spare-part lines, locations, exchange rate, final amount and shortage resolution (`full`, `deduct` or `compensation`). Returns `200` with `receivingRecordId`, `receivingCode` and `status`. |
+
+**Compatibility requirements for the CQRS refactor**
+
+- Keep routes, verbs, request fields, upload formats, response fields, status codes and authorization policies. Finalization requires inventory read and write permissions, with additional master-data read and write permissions when the request contains spare parts.
+- Keep one transaction for invoice finalization. The receipt, inventory writes, invoice snapshot and linked document statuses commit together. A retry for an already-completed, linked receipt returns its identifiers without posting stock twice. A conflicting active receipt returns `409`; an unknown invoice returns `404`.
+- `POST /receiving/records/finalize-invoice/{recordId}/recover-deduction` closes an eligible interrupted deduction after checking the receipt, linked Invoice, actual received items and the `Receipt` ledger. `GET /receiving/records/{id}` exposes `canRecoverInvoiceDeduction` for the detail action. See [Invoice deduction recovery](inbound-invoice-deduction-recovery.md).
+- `POST /receiving/records/{id}/complete` explicitly posts stock for standalone receipts with adequate quantities and a selected location for every piano. It replaces the retired action that confirmed quantities and waited for placement.
+- Controllers bind HTTP input, enforce endpoint authorization, send MediatR commands or queries and map `Result<T>` to HTTP. Application handlers own the transitions and coordinate persistence through `Application.Common.Interfaces`. Use FluentValidation for request validation. Infrastructure implements the interfaces with EF Core and supplies the transaction. Preserve existing JSON shapes through DTOs so controllers can stop returning EF entities.
+- Check compatibility with handler tests for transitions and failure rules, and HTTP integration tests for create versus update, read-only lookup, rollback and repeated finalization. Verify both the receipt response and the resulting stock quantities.
+
 ### 8.5 `POST /api/v1/stocktakes` (Manager / Staff)
 
 Creates a stocktake session (`UC-61`).

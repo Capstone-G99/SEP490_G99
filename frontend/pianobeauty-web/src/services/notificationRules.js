@@ -4,6 +4,12 @@ export function notificationKey(notification) {
   if (handoverId && ['ORDER_HANDOVER_SUBMITTED', 'HANDOVER_ORDER_CREATED'].includes(notification.type)) {
     return `handover_submitted_${handoverId}`;
   }
+  // The inspected notification is also reconstructed while the order remains inspected.
+  // Use the order and recipient so both paths refer to the same notification.
+  if (notification.type === 'OUTBOUND_ORDER_INSPECTED' && notification.role === 'SALE_STAFF'
+    && notification.data?.outboundOrderId && notification.targetUserId) {
+    return `outbound_picked_sale_${notification.data.outboundOrderId}_${notification.targetUserId}`;
+  }
   return notification.dedupKey || String(notification.id);
 }
 
@@ -33,7 +39,9 @@ export function notificationTimestamp(notification) {
 
 export function visibleNotificationsFor(notifications, user) {
   const unique = new Map();
-  for (const notification of notifications.filter(item => notificationBelongsToUser(item, user))) {
+  for (const item of notifications.filter(item => notificationBelongsToUser(item, user))) {
+    const userId = user?.userId ?? user?.id;
+    const notification = { ...item, isRead: Boolean(item.isRead || (userId != null && item.readBy?.[String(userId)])) };
     const key = notificationKey(notification);
     const previous = unique.get(key);
     // Retain the read state when migrating duplicate notifications.

@@ -4,6 +4,7 @@ using Microsoft.Extensions.Configuration;
 using PianoBeauty.Application.Common.Interfaces;
 using PianoBeauty.Infrastructure.Identity;
 using PianoBeauty.Infrastructure.Identity.Authorization;
+using PianoBeauty.Infrastructure.Persistence;
 using PianoBeauty.Infrastructure.Persistence.Repositories;
 using PianoBeauty.Infrastructure.Email;
 
@@ -28,6 +29,8 @@ public static class DependencyInjection
         services.AddScoped<IRepairOrderRepository, RepairOrderRepository>();
         services.AddScoped<IRepairDetailRepository, RepairDetailRepository>();
         services.AddScoped<IRepairPartRepository, RepairPartRepository>();
+        services.AddScoped<IRepairableReportWorkflow, RepairableReportService>();
+        services.AddScoped<IRepairWorkflow, RepairWorkflowService>();
         services.AddScoped<IRoleRepository, RoleRepository>();
         services.AddScoped<IPermissionRepository, PermissionRepository>();
         services.AddScoped<IPasswordHasher, BCryptPasswordHasher>();
@@ -43,11 +46,13 @@ public static class DependencyInjection
         services.AddScoped<ISupplierRepository, SupplierRepository>();
         services.AddScoped<IWarehouseRepository, WarehouseRepository>();
         services.AddScoped<IBatchRepository, BatchRepository>();
+        services.AddScoped<IInvoiceReceiptRepository, InvoiceReceiptRepository>();
+        services.AddScoped<IInboundDocumentRepository, InboundDocumentRepository>();
+        services.AddScoped<IInvoiceFileStorage, InvoiceFileStorage>();
         services.AddScoped<IReceivingRecordRepository, ReceivingRecordRepository>();
         services.AddScoped<IReceivingInstrumentRepository, ReceivingInstrumentRepository>();
         services.AddScoped<IReceivingQuantityEntryRepository, ReceivingQuantityEntryRepository>();
         services.AddScoped<IReceivingInspectionRepository, ReceivingInspectionRepository>();
-        services.AddScoped<IWarehousePlacementTaskRepository, WarehousePlacementTaskRepository>();
         services.AddScoped<IDiscrepancyReportRepository, DiscrepancyReportRepository>();
         services.AddScoped<IInventoryTransactionRepository, InventoryTransactionRepository>();
         services.AddScoped<IStockAdjustmentRepository, StockAdjustmentRepository>();

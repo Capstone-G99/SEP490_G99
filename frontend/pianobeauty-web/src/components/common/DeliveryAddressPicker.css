@@ -1,5 +1,10 @@
 .delivery-address-picker { min-width: 0; }
 .delivery-address-autocomplete { display: grid; gap: 6px; min-width: 0; }
+.delivery-address-entry { display: flex; align-items: flex-start; gap: 8px; min-width: 0; }
+.delivery-address-entry .delivery-address-autocomplete { flex: 1; }
+.delivery-address-map-button { display: grid; place-items: center; box-sizing: border-box; width: 44px; height: 44px; flex: 0 0 44px; padding: 0; border: 1px solid #ddd6fe; border-radius: 10px; background: #faf5ff; color: #6d28d9; cursor: pointer; }
+.delivery-address-map-button:hover:not(:disabled) { background: #ede9fe; }
+.delivery-address-map-button:disabled { opacity: .5; cursor: not-allowed; }
 .delivery-address-picker > label { margin: 0; font: inherit; }
 .delivery-address-picker > label b { color: #ef4444; }
 .delivery-address-search { display: flex; align-items: center; position: relative; min-width: 0; }

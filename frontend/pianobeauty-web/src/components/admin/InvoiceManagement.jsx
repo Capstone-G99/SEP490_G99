@@ -1,3 +1,12 @@
+import ReconciliationItemCells, { ReconciliationColumnHeaders, reconciliationFields } from "./ReconciliationItemCells.jsx";
+import { stripContainerTotal } from "../../services/containerDescription.js";
+import usePdfPassword from "./usePdfPassword.jsx";
+import { importReviewIssue } from "../../services/pdfImportReview.js";
+import ImportPianoReview, { focusImportReview } from "./ImportPianoReview.jsx";
+import { useInvoiceImportSave } from "./useInvoiceImportSave.js";
+import ImportPdfPanel, { ImportPdfToggle } from "./ImportPdfPanel.jsx";
+import { importImageExtensions, isImportImage, prepareImportPdf } from "../../services/importDocumentFile.js";
+import { isInvoiceImportAllowed } from "../../services/invoiceLifecycle.js";
 import Pagination, { PaginationSummary } from '../common/Pagination';
 import React, { useState, useEffect, useMemo, useRef, Fragment } from "react";
 import { useNavigate, useLocation } from "react-router-dom";
@@ -152,6 +161,7 @@ export function InvoiceManagement({
 }) {
   const navigate = useNavigate();
   const location = useLocation();
+  const pdfPassword = usePdfPassword(location.pathname);
 
   const lastLocationKeyRef = useRef(location.key);
 
@@ -166,7 +176,7 @@ export function InvoiceManagement({
   // Pagination for main table
   const [currentPage, setCurrentPage] = useState(1);
   const [isMobileView, setIsMobileView] = useState(() => typeof window !== "undefined" && window.matchMedia("(max-width: 768px)").matches);
-  const [listPageSize, setListPageSize] = useState(() => isMobileView ? 3 : 10);
+  const listPageSize = 10;
   const InvoiceOverview = isMobileView ? "div" : "table";
   const InvoiceOverviewBody = isMobileView ? "div" : "tbody";
   const InvoiceOverviewRow = isMobileView ? "article" : "tr";
@@ -177,7 +187,7 @@ export function InvoiceManagement({
   const [viewingDocPage, setViewingDocPage] = useState(1);
   const [docSearch, setDocSearch] = useState("");
   const [isExportingOriginal, setIsExportingOriginal] = useState(false);
-  const [docPageSize, setDocPageSize] = useState(() => isMobileView ? 3 : 10);
+  const docPageSize = 10;
 
   useEffect(() => {
     const media = window.matchMedia("(max-width: 768px)");
@@ -586,11 +596,30 @@ export function InvoiceManagement({
   const [isImportModalOpen, setIsImportModalOpen] = useState(false);
   const [targetContract, setTargetContract] = useState(null);
   const [importPreview, setImportPreview] = useState(null);
+  const [invalidItem, setInvalidItem] = useState(false);
+  const invoiceImportSave = useInvoiceImportSave();
   const [importReconciliation, setImportReconciliation] = useState(null);
   const [importLoading, setImportLoading] = useState(false);
   const [isDragging, setIsDragging] = useState(false);
   const fileInputRef = useRef(null);
-  const originalImportFileRef = useRef(null);
+  const invoiceImportVersion = useRef(0);
+  const [pdfProgress, setPdfProgress] = useState("");
+  const [sourcePdf, setSourcePdf] = useState(null);
+  const eligibleContracts = contracts.filter((contract) => isInvoiceImportAllowed(contract.status));
+
+  const resetImportPreview = () => {
+    pdfPassword.dispose();
+    invoiceImportVersion.current++;
+    setSourcePdf(null);
+    setImportPreview(null);
+    setImportReconciliation(null);
+    setImportLoading(false);
+  };
+  const closeInvoiceImport = () => {
+    if (invoiceImportSave.saving) return;
+    resetImportPreview();
+    setIsImportModalOpen(false);
+  };
 
   const notify = (type, text) => {
     if (notificationTimerRef.current) {
@@ -663,9 +692,7 @@ export function InvoiceManagement({
   useEffect(() => {
     if (initialContractForImport) {
       setTargetContract(initialContractForImport);
-      setIsImportModalOpen(false);
-      setImportPreview(null);
-      setImportReconciliation(null);
+      closeInvoiceImport();
       loadData();
     }
   }, [initialContractForImport]);
@@ -962,6 +989,9 @@ export function InvoiceManagement({
   const handleFileSelected = async (file) => {
     if (!file) return;
 
+    resetImportPreview();
+    const version = invoiceImportVersion.current;
+
     // Validate filename format: Commercial Invoice  <Số HĐ> (trong đó <Số HĐ> phải trùng với Sales Contract)
     const validation = validateInvoiceFileName(file.name, targetContract?.contractNo);
     if (!validation.isValid) {
@@ -977,17 +1007,24 @@ export function InvoiceManagement({
 
     setImportLoading(true);
     try {
-      let parsed;
+      let parsed, documentPdf = null;
       const lowerName = file.name.toLowerCase();
-      if (lowerName.endsWith(".pdf") || file.type === "application/pdf") {
-        parsed = await invoiceService.parsePdf(file);
+      if (lowerName.endsWith(".pdf") || file.type === "application/pdf" || isImportImage(file)) {
+        documentPdf = await prepareImportPdf(file);
+        if (version !== invoiceImportVersion.current) return;
+        const session = pdfPassword.create(documentPdf, { autoOcr: true, confirmOnSave: false });
+        parsed = await invoiceService.parsePdf(documentPdf, (page, count) => {
+          if (version !== invoiceImportVersion.current) return false;
+          setSourcePdf(documentPdf);
+          setPdfProgress(`Đang đọc trang ${page}/${count}`);
+        }, session);
       } else if (lowerName.endsWith(".csv") || lowerName.endsWith(".txt")) {
         const text = await file.text();
         parsed = invoiceService.parseCsv(text, file.name);
       } else {
         parsed = await invoiceService.parseExcel(file);
       }
-      originalImportFileRef.current = file;
+      if (version !== invoiceImportVersion.current) return;
 
       // Link to target contract if available
       if (targetContract) {
@@ -995,21 +1032,23 @@ export function InvoiceManagement({
         parsed.contractId = targetContract.contractId;
       }
 
-      setImportPreview(parsed);
       const rec = invoiceService.reconcile(parsed, targetContract || contracts[0]);
+      setSourcePdf(documentPdf);
+      setImportPreview(parsed);
       setImportReconciliation(rec);
       notify("success", `Đã đọc file: ${file.name} với ${parsed.items?.length || 0} sản phẩm. Đối chiếu tự động đã sẵn sàng.`);
     } catch (err) {
+      if (err?.name === "AbortError") return;
       console.error(err);
-      notify("error", "Lỗi đọc file Invoice: " + err.message);
+      if (version === invoiceImportVersion.current) notify("error", "Lỗi đọc file Invoice: " + err.message);
     } finally {
-      setImportLoading(false);
+      if (version === invoiceImportVersion.current) setImportLoading(false);
     }
   };
 
   // Quick Demo: Load Standard 100% Matching Invoice
   const handleLoadSampleEpcoInvoice = () => {
-    originalImportFileRef.current = null;
+    resetImportPreview();
     const sample = JSON.parse(JSON.stringify(EPCO_INVOICE_INITIAL));
     if (targetContract) {
       sample.contractNo = targetContract.contractNo;
@@ -1023,7 +1062,7 @@ export function InvoiceManagement({
 
   // Quick Demo: Load Discrepancy Invoice (demonstrates Thừa / Thiếu / Nhầm lẫn)
   const handleLoadDiscrepancyInvoice = () => {
-    originalImportFileRef.current = null;
+    resetImportPreview();
     const demoDiff = generateDemoDiscrepancyInvoice(targetContract || contracts[0]);
     setImportPreview(demoDiff);
     const rec = invoiceService.reconcile(demoDiff, targetContract || contracts[0]);
@@ -1032,48 +1071,19 @@ export function InvoiceManagement({
   };
 
   // Save imported invoice
-  const handleSaveImportedInvoice = async () => {
+  const handleSaveImportedInvoice = async (event) => {
+    if (importReviewIssue(importPreview)) { focusImportReview(event); return; }
     if (!importPreview) return;
     if (targetContract && targetContract.status === "Cancelled") {
       notify("error", `Hợp đồng ${targetContract.contractNo} đã bị hủy.`);
       return;
     }
     try {
-      const summary = importReconciliation?.summary;
-      const isMatched =
-        summary?.status === "MATCHED" &&
-        (summary?.missingInfoCount || 0) === 0 &&
-        (summary?.shortageCount || 0) === 0 &&
-        (summary?.excessCount || 0) === 0 &&
-        (summary?.mismatchCount || 0) === 0 &&
-        (summary?.priceMismatchCount || 0) === 0;
-      const invoiceToSave = {
-        ...importPreview,
-        reconciliationStatus: isMatched ? "MATCHED" : "DISCREPANCY",
-        status: "PendingConfirmation",
-        reconciliationSummary: importReconciliation?.summary || null,
-      };
-
-      const saved = await invoiceService.save(invoiceToSave);
-      if (originalImportFileRef.current) {
-        await invoiceService.saveOriginalFile(saved.invoiceNo, originalImportFileRef.current);
-      }
-
-      if (targetContract) {
-        const nextStatus = isMatched ? "PendingConfirmation_Matched" : "PendingConfirmation_Discrepancy";
-        await salesContractService.updateStatus(targetContract.contractId, nextStatus, {
-          shortageNotes: isMatched
-            ? `Đối chiếu Invoice [${saved.invoiceNo}]: Trùng khớp hoàn toàn 100%`
-            : `Đối chiếu Invoice [${saved.invoiceNo}]: ${importReconciliation?.summary?.statusText || "Có sai lệch"}`,
-          shortageUnits: importReconciliation?.summary?.shortageCount || 0,
-        });
-      }
-
+      const saved = await invoiceImportSave.save(importPreview, targetContract, importReconciliation?.summary);
+      if (!saved) return;
+      const isMatched = saved.reconciliationStatus === "MATCHED";
       loadData();
-      setIsImportModalOpen(false);
-      setImportPreview(null);
-      setImportReconciliation(null);
-      originalImportFileRef.current = null;
+      closeInvoiceImport();
       setViewingInvoice(saved);
       notify("success", `Đã lưu Commercial Invoice số ${saved.invoiceNo} thành công! Hợp đồng tự động chuyển sang trạng thái "${isMatched ? "Trùng khớp" : "Sai lệch"}".`);
 
@@ -1151,6 +1161,7 @@ export function InvoiceManagement({
 
   return (
     <div className={`inv-container ${viewingInvoice ? "inv-commercial-document-view" : ""}`}>
+      {pdfPassword.panel}
       {/* System toast notification */}
       {message.text && createPortal(
         <div
@@ -1190,6 +1201,14 @@ export function InvoiceManagement({
             Quản lý Commercial Invoice
           </h3>
         </div>
+        <button type="button" className="sbm-btn sc-btn-primary" disabled={!eligibleContracts.length}
+          onClick={() => {
+            resetImportPreview();
+            setTargetContract(eligibleContracts.find((c) => c.contractId === targetContract?.contractId) || eligibleContracts[0]);
+            setIsImportModalOpen(true);
+          }}>
+          <Upload size={16} /> Import Commercial Invoice
+        </button>
       </div>
 
       {/* Toolbar & Filters */}
@@ -1673,7 +1692,7 @@ export function InvoiceManagement({
         {filteredInvoices.length > 0 && (
           <div className="inv-pagination">
             <PaginationSummary count={Math.min(listPageSize, Math.max(0, filteredInvoices.length - (currentPage - 1) * listPageSize))} total={filteredInvoices.length} label="hóa đơn" />
-            <Pagination page={currentPage} totalPages={totalPages} onChange={setCurrentPage} pageSize={listPageSize} onPageSizeChange={(size) => { setListPageSize(size); setCurrentPage(1); }} />
+            <Pagination page={currentPage} totalPages={totalPages} onChange={setCurrentPage} />
           </div>
         )}
       </div>
@@ -1897,7 +1916,7 @@ export function InvoiceManagement({
 
               {/* Reconciliation Comparison Table with 2 Information Columns (A <-> A) */}
               <div style={{ overflowX: "auto", border: "1px solid #cbd5e1", borderRadius: "10px", background: "#ffffff" }}>
-                <table className="inv-table" style={{ fontSize: "12px", borderCollapse: "separate", borderSpacing: 0, width: "100%" }}>
+                <table className="inv-table document-comparison-table" style={{ fontSize: "12px", borderCollapse: "separate", borderSpacing: 0, width: "100%" }}>
                   <thead>
                     <tr style={{ background: "#f8fafc" }}>
                       <th
@@ -1913,7 +1932,7 @@ export function InvoiceManagement({
                         STT
                       </th>
                       <th
-                        colSpan={4}
+                        colSpan={reconciliationFields.length}
                         style={{
                           textAlign: "center",
                           background: "#eef2ff",
@@ -1942,7 +1961,7 @@ export function InvoiceManagement({
                         ⟷
                       </th>
                       <th
-                        colSpan={4}
+                        colSpan={reconciliationFields.length}
                         style={{
                           textAlign: "center",
                           background: "#f0fdf4",
@@ -1957,39 +1976,14 @@ export function InvoiceManagement({
                       </th>
                     </tr>
                     <tr style={{ background: "#f8fafc" }}>
-                      {/* Symmetrical Columns for Contract (A) */}
-                      <th style={{ minWidth: "150px", borderRight: "1px solid #e2e8f0", borderBottom: "1px solid #cbd5e1" }}>
-                        Model &amp; Chủng Loại
-                      </th>
-                      <th style={{ minWidth: "105px", borderRight: "1px solid #e2e8f0", borderBottom: "1px solid #cbd5e1" }}>
-                        Số Serial
-                      </th>
-                      <th style={{ width: "45px", textAlign: "center", borderRight: "1px solid #e2e8f0", borderBottom: "1px solid #cbd5e1" }}>
-                        SL
-                      </th>
-                      <th style={{ width: "95px", textAlign: "right", borderRight: "2px solid #cbd5e1", borderBottom: "1px solid #cbd5e1" }}>
-                        Đơn Giá
-                      </th>
-
-                      {/* Symmetrical Columns for Invoice (A) */}
-                      <th style={{ minWidth: "150px", borderRight: "1px solid #e2e8f0", borderBottom: "1px solid #cbd5e1" }}>
-                        Model &amp; Chủng Loại
-                      </th>
-                      <th style={{ minWidth: "105px", borderRight: "1px solid #e2e8f0", borderBottom: "1px solid #cbd5e1" }}>
-                        Số Serial
-                      </th>
-                      <th style={{ width: "45px", textAlign: "center", borderRight: "1px solid #e2e8f0", borderBottom: "1px solid #cbd5e1" }}>
-                        SL
-                      </th>
-                      <th style={{ width: "95px", textAlign: "right", borderBottom: "1px solid #cbd5e1" }}>
-                        Đơn Giá
-                      </th>
-                    </tr>
+                      <ReconciliationColumnHeaders currency={reconcileData.invoice.currency} />
+                          <ReconciliationColumnHeaders currency={reconcileData.invoice.currency} />
+                        </tr>
                   </thead>
                   <tbody>
                     {paginatedRecRows.length === 0 ? (
                       <tr>
-                        <td colSpan={10} style={{ textAlign: "center", padding: "30px", color: "#64748b" }}>
+                        <td colSpan={reconciliationFields.length * 2 + 2} style={{ textAlign: "center", padding: "30px", color: "#64748b" }}>
                           Không có hạng mục nào thuộc tab này.
                         </td>
                       </tr>
@@ -2042,62 +2036,11 @@ export function InvoiceManagement({
                               {rowIdx}
                             </td>
 
-                            {/* CONTRACT COLUMNS (A) */}
-                            {isExcess && !r.contractItem ? (
-                              <td
-                                colSpan={4}
-                                style={{
-                                  textAlign: "center",
-                                  color: "#991b1b",
-                                  fontStyle: "italic",
-                                  fontWeight: 600,
-                                  background: "#fee2e2",
-                                  borderRight: "2px solid #cbd5e1",
-                                }}
-                              >
+                            {isExcess && !r.contractItem ? <td colSpan={reconciliationFields.length} className="document-missing-item">
                                 — Không có trong Hợp đồng (Hàng thừa trên Invoice) —
-                              </td>
-                            ) : (
-                              <>
-                                <td style={{ borderRight: "1px solid #e2e8f0" }}>
-                                  <div style={{ fontWeight: 600, color: "#1e293b" }}>
-                                    {[r.contractItem?.maker, r.contractItem?.modelNo].filter(Boolean).join(" ")
-                                      || [r.maker, r.modelNo].filter(Boolean).join(" ")
-                                      || r.contractItem?.usedInstrument
-                                      || r.type
-                                      || "—"}
-                                  </div>
-                                  {(() => {
-                                    const main = [r.contractItem?.maker, r.contractItem?.modelNo].filter(Boolean).join(" ")
-                                      || [r.maker, r.modelNo].filter(Boolean).join(" ");
-                                    const sub = r.contractItem?.type || r.contractItem?.usedInstrument || r.type;
-                                    if (!main || !sub || sub === main) return null;
-                                    return (
-                                      <small style={{ color: "#64748b", fontSize: "10.5px" }}>
-                                        {sub}
-                                      </small>
-                                    );
-                                  })()}
-                                </td>
-                                <td style={{ borderRight: "1px solid #e2e8f0", fontFamily: "monospace", fontWeight: 600 }}>
-                                  {isMissingInfo && !r.contractSerial && !r.contractItem?.serialNo ? (
-                                    <span style={{ color: "#0369a1", background: "#e0f2fe", padding: "2px 6px", borderRadius: "4px", fontSize: "11px", fontWeight: 600 }}>
-                                      Chưa có Serial
-                                    </span>
-                                  ) : (
-                                    r.contractSerial || r.contractItem?.serialNo || r.serialNo || "—"
-                                  )}
-                                </td>
-                                <td style={{ textAlign: "center", fontWeight: 600, borderRight: "1px solid #e2e8f0" }}>
-                                  {r.contractQty !== undefined ? r.contractQty : (r.contractItem?.quantity || 1)}
-                                </td>
-                                <td style={{ textAlign: "right", color: "#334155", borderRight: "2px solid #cbd5e1" }}>
-                                  {r.contractPrice > 0 ? `¥${r.contractPrice.toLocaleString()}` : "—"}
-                                </td>
-                              </>
-                            )}
+                              </td> : <ReconciliationItemCells row={r} side="contract" currency={reconcileData.invoice.currency} />}
 
-                            {/* COMPARISON ICON ⟷ */}
+                              {/* COMPARISON ICON ⟷ */}
                             <td
                               style={{
                                 textAlign: "center",
@@ -2117,98 +2060,10 @@ export function InvoiceManagement({
                               )}
                             </td>
 
-                            {/* INVOICE COLUMNS (A) */}
-                            {isShortage && !r.invoiceItem ? (
-                              <td
-                                colSpan={4}
-                                style={{
-                                  textAlign: "center",
-                                  color: "#dc2626",
-                                  fontStyle: "italic",
-                                  fontWeight: 600,
-                                  background: "#fee2e2",
-                                }}
-                              >
+                            {isShortage && !r.invoiceItem ? <td colSpan={reconciliationFields.length} className="document-missing-item">
                                 — Thiếu trong Invoice (Bên bán chưa xuất hàng) —
-                              </td>
-                            ) : (
-                              <>
-                                <td style={{ borderRight: "1px solid #e2e8f0" }}>
-                                  <div
-                                    style={{
-                                      fontWeight: 600,
-                                      color: isModelMismatch ? "#b45309" : "#1e293b",
-                                      background: isModelMismatch ? "#fde68a" : "transparent",
-                                      padding: isModelMismatch ? "1px 4px" : "0",
-                                      borderRadius: "3px",
-                                      display: "inline-block",
-                                    }}
-                                  >
-                                    {[r.invoiceItem?.maker, r.invoiceItem?.modelNo].filter(Boolean).join(" ")
-                                      || [r.maker, r.modelNo].filter(Boolean).join(" ")
-                                      || r.invoiceItem?.usedInstrument
-                                      || r.type
-                                      || "—"}
-                                  </div>
-                                  {(() => {
-                                    const main = [r.invoiceItem?.maker, r.invoiceItem?.modelNo].filter(Boolean).join(" ")
-                                      || [r.maker, r.modelNo].filter(Boolean).join(" ");
-                                    const sub = r.invoiceItem?.type || r.invoiceItem?.usedInstrument || r.type;
-                                    if (!main || !sub || sub === main) return null;
-                                    return (
-                                      <small style={{ color: "#64748b", fontSize: "10.5px", display: "block" }}>
-                                        {sub}
-                                      </small>
-                                    );
-                                  })()}
-                                </td>
-                                <td
-                                  style={{
-                                    borderRight: "1px solid #e2e8f0",
-                                    fontFamily: "monospace",
-                                    fontWeight: 700,
-                                  }}
-                                >
-                                  {isMissingInfo && !r.invoiceSerial && !r.invoiceItem?.serialNo ? (
-                                    <span style={{ color: "#0369a1", background: "#e0f2fe", padding: "2px 6px", borderRadius: "4px", fontSize: "11px", fontWeight: 600 }}>
-                                      Chưa có Serial
-                                    </span>
-                                  ) : (
-                                    <span
-                                      style={{
-                                        color: isSerialMismatch ? "#b45309" : "#0f172a",
-                                        background: isSerialMismatch ? "#fde68a" : "transparent",
-                                        padding: isSerialMismatch ? "2px 5px" : "0",
-                                        borderRadius: "4px",
-                                      }}
-                                    >
-                                      {r.invoiceSerial || r.invoiceItem?.serialNo || r.serialNo || "—"}
-                                    </span>
-                                  )}
-                                </td>
-                                <td style={{ textAlign: "center", fontWeight: 600, borderRight: "1px solid #e2e8f0" }}>
-                                  {r.invoiceQty !== undefined ? r.invoiceQty : (r.invoiceItem?.quantity || 1)}
-                                </td>
-                                <td
-                                  style={{
-                                    textAlign: "right",
-                                    fontWeight: isPriceMismatch ? 700 : 500,
-                                    color: isPriceMismatch ? "#b45309" : "#166534",
-                                  }}
-                                >
-                                  <span
-                                    style={{
-                                      background: isPriceMismatch ? "#fde68a" : "transparent",
-                                      padding: isPriceMismatch ? "2px 5px" : "0",
-                                      borderRadius: "4px",
-                                    }}
-                                  >
-                                    {r.invoicePrice > 0 ? `¥${r.invoicePrice.toLocaleString()}` : "—"}
-                                  </span>
-                                </td>
-                              </>
-                            )}
-                          </tr>
+                              </td> : <ReconciliationItemCells row={r} side="invoice" currency={reconcileData.invoice.currency} />}
+                            </tr>
                         );
                       })
                     )}
@@ -2276,8 +2131,8 @@ export function InvoiceManagement({
 
       {/* ================= MODAL 2: IMPORT INVOICE & REAL-TIME RECONCILIATION PREVIEW ================= */}
       {isImportModalOpen && (
-        <div className="inv-modal-overlay" onClick={() => setIsImportModalOpen(false)}>
-          <div className="inv-modal-container inv-import-modal" style={{ maxWidth: "1050px" }} onClick={(e) => e.stopPropagation()}>
+        <div className="inv-modal-overlay" onClick={closeInvoiceImport}>
+          <div inert={invoiceImportSave.saving ? "" : undefined} aria-busy={invoiceImportSave.saving} className="inv-modal-container inv-import-modal" onClick={(e) => e.stopPropagation()}>
             <div className="inv-modal-header">
               <h4>
                 <Upload size={18} color="#7c3aed" />
@@ -2286,13 +2141,14 @@ export function InvoiceManagement({
               <button
                 type="button"
                 style={{ background: "none", border: "none", cursor: "pointer" }}
-                onClick={() => setIsImportModalOpen(false)}
+                onClick={closeInvoiceImport}
               >
                 <X size={18} color="#64748b" />
               </button>
             </div>
 
-            <div className="inv-modal-body">
+            <ImportPdfPanel file={sourcePdf} bodyClassName="inv-modal-body">
+              {sourcePdf && !importPreview && <div><ImportPdfToggle /> {importLoading && pdfProgress}</div>}
               {/* Target Contract Selector */}
               <div
                 className="inv-import-target"
@@ -2318,45 +2174,17 @@ export function InvoiceManagement({
                       style={{ fontWeight: 700, color: "#1e1b4b" }}
                       value={targetContract?.contractId || ""}
                       onChange={(e) => {
-                        const sel = contracts.find((c) => c.contractId === e.target.value);
-                        setTargetContract(sel);
-                        if (importPreview) {
-                          const rec = invoiceService.reconcile(importPreview, sel);
-                          setImportReconciliation(rec);
-                        }
+                        resetImportPreview();
+                        setTargetContract(eligibleContracts.find((c) => String(c.contractId) === e.target.value));
                       }}
                     >
-                      {contracts.map((c) => {
-                        const isEligible = ["PaidPhase2", "PaidPhase3_Completed", "PaidPhase3_Shortage_NextBatch", "PaidPhase3_Shortage_Deduct"].includes(c.status);
-                        return (
-                          <option key={c.contractId} value={c.contractId}>
-                            {c.contractNo} — {c.sellerName} ({c.totalUnits} cây đàn) {isEligible ? "— [Đã TT Đợt 2: Hợp lệ]" : "— [Chưa TT Đợt 2]"}
-                          </option>
-                        );
-                      })}
+                      {eligibleContracts.map((c) => (
+                        <option key={c.contractId} value={c.contractId}>
+                          {c.contractNo} — {c.sellerName} ({c.totalUnits} cây đàn)
+                        </option>
+                      ))}
                     </select>
                   </div>
-                  {targetContract && !["PaidPhase2", "PaidPhase3_Completed", "PaidPhase3_Shortage_NextBatch", "PaidPhase3_Shortage_Deduct"].includes(targetContract.status) && (
-                    <div
-                      style={{
-                        background: "#fffbeb",
-                        border: "1px solid #fde68a",
-                        color: "#b45309",
-                        padding: "8px 12px",
-                        borderRadius: "8px",
-                        fontSize: "12px",
-                        marginTop: "10px",
-                        display: "flex",
-                        alignItems: "center",
-                        gap: "8px",
-                      }}
-                    >
-                      <AlertTriangle size={16} color="#d97706" style={{ flexShrink: 0 }} />
-                      <span>
-                        Hợp đồng <b>{targetContract.contractNo}</b> hiện chưa thanh toán đợt 2. Theo quy định, chỉ sau khi thanh toán đợt 2 mới được tiếp nhận và đối chiếu Commercial Invoice.
-                      </span>
-                    </div>
-                  )}
                 </div>
 
                 <div style={{ display: "flex", gap: "8px", flexWrap: "wrap" }}>
@@ -2411,19 +2239,20 @@ export function InvoiceManagement({
                   type="file"
                   ref={fileInputRef}
                   style={{ display: "none" }}
-                  accept=".pdf,.xlsx,.xls,.csv,.txt"
+                  accept={`.pdf,${importImageExtensions},.xlsx,.xls,.csv,.txt`}
                   onChange={(e) => {
                     if (e.target.files && e.target.files.length > 0) {
                       handleFileSelected(e.target.files[0]);
+                      e.target.value = "";
                     }
                   }}
                 />
                 <Upload size={32} color="#7c3aed" style={{ margin: "0 auto 8px auto", display: "block" }} />
                 <strong style={{ color: "#4c1d95", fontSize: "14px" }}>
-                  Kéo thả file Commercial Invoice (PDF, Excel, CSV) vào đây hoặc nhấp để chọn file
+                  Kéo thả Commercial Invoice hoặc nhấp để chọn tệp
                 </strong>
                 <p style={{ margin: "6px 0 0 0", fontSize: "12px", color: "#64748b" }}>
-                  Hệ thống hỗ trợ đọc trực tiếp file PDF Hóa đơn gốc của EPCO INC., trích xuất tự động danh sách số Serial, Model, Đơn giá và so khớp tức thì.
+                  PDF, ảnh scan PNG/JPG, Excel, CSV hoặc TXT
                 </p>
                 {importLoading && (
                   <div style={{ marginTop: "10px", color: "#7c3aed", fontWeight: 600, fontSize: "13px" }}>
@@ -2441,6 +2270,7 @@ export function InvoiceManagement({
                       <strong style={{ fontSize: "15px", color: "#0f172a" }}>
                         Kết quả đọc file &amp; Đối chiếu sơ bộ: Invoice [{importPreview.invoiceNo}]
                       </strong>
+                      <ImportPdfToggle disabled={invalidItem} />
                     </div>
 
                     <span
@@ -2500,62 +2330,35 @@ export function InvoiceManagement({
                     </div>
                   </div>
 
-                  {/* First 5 Preview Rows */}
-                  <div className="inv-import-table-scroll">
-                    <table className="inv-table" style={{ fontSize: "12px" }}>
-                      <thead>
-                        <tr style={{ background: "#f8fafc" }}>
-                          <th>STT</th>
-                          <th>Model</th>
-                          <th>Serial No</th>
-                          <th>Số Lượng</th>
-                          <th>Đơn Giá</th>
-                          <th>Trạng Thái Đối Chiếu</th>
-                        </tr>
-                      </thead>
-                      <tbody>
-                        {importReconciliation.rows.slice(0, 10).map((r, i) => (
-                          <tr key={r.key}>
-                            <td>{i + 1}</td>
-                            <td><b>{r.maker} {r.modelNo}</b></td>
-                            <td style={{ fontFamily: "monospace" }}>{r.serialNo || "—"}</td>
-                            <td>{r.invoiceQty}</td>
-                            <td>¥{Number(r.invoicePrice || 0).toLocaleString()}</td>
-                            <td>
-                              <span
-                                className={`inv-badge ${
-                                  r.status === "MATCHED"
-                                    ? "inv-badge-matched"
-                                    : r.status === "SHORTAGE"
-                                    ? "inv-badge-shortage"
-                                    : r.status === "EXCESS"
-                                    ? "inv-badge-excess"
-                                    : "inv-badge-mismatch"
-                                }`}
-                                style={{ fontSize: "11px", padding: "2px 8px" }}
-                              >
-                                {r.statusLabel}
-                              </span>
-                            </td>
-                          </tr>
+                  {!importPreview.pdfReview && importReviewIssue(importPreview) && <p role="status">{importReviewIssue(importPreview)}</p>}
+                  <ImportPianoReview session={pdfPassword.session.current} draft={importPreview} reconciliation={importReconciliation}
+                    onInvalid={setInvalidItem} disabled={invoiceImportSave.saving}
+                    onChange={next => {
+                      setImportPreview(next);
+                      setImportReconciliation(invoiceService.reconcile(next, targetContract || contracts[0]));
+                    }} />
+                  {importReconciliation.rows.some(row => !row.invoiceItem && row.contractItem) && (
+                    <details className="inv-import-missing">
+                      <summary>Dòng hợp đồng chưa có trong Invoice</summary>
+                      <ul>
+                        {importReconciliation.rows.filter(row => !row.invoiceItem && row.contractItem).map(row => (
+                          <li key={row.key}>
+                            {[row.contractItem.maker, row.contractItem.modelNo, row.contractItem.serialNo].filter(Boolean).join(" · ")}
+                            {" — "}{row.contractQty} {row.contractItem.usedInstrument}
+                          </li>
                         ))}
-                      </tbody>
-                    </table>
-                  </div>
-                  {importReconciliation.rows.length > 10 && (
-                    <div style={{ textAlign: "center", fontSize: "11.5px", color: "#64748b", marginTop: "6px" }}>
-                      ... và {importReconciliation.rows.length - 10} hạng mục khác sẽ hiển thị đầy đủ trong Bảng Đối Chiếu sau khi lưu.
-                    </div>
+                      </ul>
+                    </details>
                   )}
                 </div>
               )}
-            </div>
+            </ImportPdfPanel>
 
             <div className="inv-modal-footer">
               <button
                 type="button"
                 className="sbm-btn sbm-btn-outline"
-                onClick={() => setIsImportModalOpen(false)}
+                onClick={closeInvoiceImport}
               >
                 Hủy bỏ
               </button>
@@ -2564,7 +2367,7 @@ export function InvoiceManagement({
                 type="button"
                 className="sbm-btn sc-btn-primary"
                 style={{ background: "#7c3aed", borderColor: "#7c3aed" }}
-                disabled={!importPreview}
+                disabled={!importPreview || invalidItem || invoiceImportSave.saving}
                 onClick={handleSaveImportedInvoice}
               >
                 <Check size={16} /> Lưu Commercial Invoice &amp; Xác Nhận Đối Chiếu
@@ -2826,7 +2629,7 @@ export function InvoiceManagement({
                       ))}
                     </div>
                     <div className="inv-mobile-document-total">
-                      <span>{viewingInvoice.containerDetails || "1 x 40ftHQ CONTAINER"}</span>
+                      <span>{stripContainerTotal(viewingInvoice.containerDetails) || "1 x 40ftHQ CONTAINER"}</span>
                       <span>Tổng số lượng: <b>{viewingInvoice.totalUnits || 0} cây</b></span>
                       <div><span>Tổng trị giá</span><div className="inv-mobile-total-money">{renderInvoiceTotal(viewingInvoice)}</div></div>
                     </div>
@@ -2874,7 +2677,7 @@ export function InvoiceManagement({
                   <tfoot>
                     <tr style={{ fontWeight: 800 }}>
                       <td colSpan={5} style={{ textAlign: "right" }}>
-                        TOTAL: {viewingInvoice.containerDetails || "1 x 40ftHQ CONTAINER"}
+                        TOTAL: {stripContainerTotal(viewingInvoice.containerDetails) || "1 x 40ftHQ CONTAINER"}
                       </td>
                       <td style={{ textAlign: "center" }}>{viewingInvoice.totalUnits} UNITS.</td>
                       <td colSpan={2} style={{ textAlign: "right" }}>C.I.F. TOTAL:</td>
@@ -2891,7 +2694,7 @@ export function InvoiceManagement({
                 {filteredDocItems.length > 0 && (
                   <div className="inv-doc-pagination">
                     <PaginationSummary count={paginatedDocItems.length} total={filteredDocItems.length} label="sản phẩm" />
-                    <Pagination page={viewingDocPage} totalPages={totalDocPages} onChange={setViewingDocPage} pageSize={docPageSize} onPageSizeChange={(size) => { setDocPageSize(size); setViewingDocPage(1); }} />
+                    <Pagination page={viewingDocPage} totalPages={totalDocPages} onChange={setViewingDocPage} />
                   </div>
                 )}
 

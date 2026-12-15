@@ -28,7 +28,7 @@ public partial class BusinessOperationsTests
         db.Add(new CustomerReturn { OutboundOrderItemId = item.OutboundOrderItemId, RequestKey = "received",
             Status = "Inspected", ReceivedAt = DateTime.UtcNow, CreatedBy = 1 });
         await Save(db);
-        var result = await As(new DispatchOrdersController(db, new Actor(1)), "SALE_STAFF")
+        var result = await As(DispatchControllerFactory.Create(db, new Actor(1)), "SALE_STAFF")
             .ConfirmRefundItems(id, new(order.Revision, [item.InstrumentId]), default);
         result.Should().BeOfType<OkObjectResult>();
         (await db.DispatchOrders.AsNoTracking().SingleAsync()).PaymentStatus.Should().Be("Refunded");
@@ -51,7 +51,7 @@ public partial class BusinessOperationsTests
         async Task<IActionResult> Confirm(long instrumentId, string role = "SALE_STAFF")
         {
             var revision = await db.DispatchOrders.AsNoTracking().Select(d => d.Revision).SingleAsync();
-            return await As(new DispatchOrdersController(db, new Actor(1)), role)
+            return await As(DispatchControllerFactory.Create(db, new Actor(1)), role)
                 .ConfirmRefundItems(id, new(revision, [instrumentId]), default);
         }
 

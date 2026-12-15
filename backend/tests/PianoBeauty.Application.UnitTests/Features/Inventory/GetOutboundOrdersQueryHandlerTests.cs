@@ -346,6 +346,7 @@ namespace PianoBeauty.Application.UnitTests.Features.Inventory
             var technician = new User
             {
                 UserId = 20,
+                Role = new Role { RoleCode = "REPAIR_TECHNICIAN" },
                 Username = "technician01",
                 FullName = "Nguyễn Sỹ Hùng"
             };
@@ -478,6 +479,7 @@ namespace PianoBeauty.Application.UnitTests.Features.Inventory
                     Technician = new User
                     {
                         FullName = "Nguyễn Văn Sửa",
+                        Role = new Role { RoleCode = "REPAIR_TECHNICIAN" },
                         Username = "technician03"
                     }
                 }
@@ -497,6 +499,15 @@ namespace PianoBeauty.Application.UnitTests.Features.Inventory
             dto.RepairTechnicianNames.Single()
                 .Should().Be("Nguyễn Văn Sửa");
         }
+        [Fact]
+        public void Map_SumsActiveAccessoryQuantities()
+        {
+            var order = CreateOrder(1, "PXK-0001", "PendingReview");
+            order.WorkflowData = "[ACCESSORY_ITEMS:[{\"accessoryId\":1,\"quantity\":2},{\"accessoryId\":2,\"quantity\":3},{\"accessoryId\":3,\"quantity\":4,\"notes\":\"[REMOVED_FROM_HANDOVER]\"}]:ACCESSORY_ITEMS]";
+
+            GetOutboundOrdersQueryHandler.Map(order).AccessoryCount.Should().Be(5);
+        }
+
         private static OutboundOrder CreateOrder(
         long id,
         string code,

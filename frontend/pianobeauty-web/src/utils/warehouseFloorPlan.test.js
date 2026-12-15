@@ -77,6 +77,15 @@ test('repair workspace locations point to the matching area without creating sto
   assert.deepEqual(findFloorLocationBounds(plan, [], { code: 'WORK_ACOUSTIC' }), acoustic);
 });
 
+test('picking workspace maps to its floor area and is not a storage row', () => {
+  const picking = { id: 'picking', name: 'Khu vực soạn hàng', category: 'WORK_PICKING', x: 20, y: 20, width: 180, height: 100 };
+  const locations = [{ locationId: 9, locationCode: 'WORK_PICKING', locationType: 'PICKING_WORKSPACE' }];
+  const plan = mergeFloorRows({ ...blankFloorPlan(), areas: [picking] }, locations);
+  assert.deepEqual(plan.rows, []);
+  assert.deepEqual(findFloorLocationBounds(plan, locations, { id: 9 }), picking);
+  assert.equal(isStorageFloorArea(picking), false);
+});
+
 test('row placement snaps, clamps, and only accepts the whole row in a compatible area',()=>{
   const plan={...blankFloorPlan(),areas:[{id:'a',category:'ACOUSTIC',x:20,y:20,width:400,height:300}]};
   const row={x:0,y:0,width:160,height:80,locationIds:[1],sourceType:'INSTRUMENT',category:'LEGACY'};

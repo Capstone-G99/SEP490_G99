@@ -25,8 +25,9 @@ public class OutboundInstrumentSelectionTests
         {
             UserId = 10, IsActive = true, Role = new Role { RoleCode = "WAREHOUSE_STAFF" }
         });
-        instruments.Setup(x => x.GetByIdAsync(1)).ReturnsAsync(oldest);
-        instruments.Setup(x => x.GetByIdAsync(2)).ReturnsAsync(newest);
+        instruments.Setup(r => r.GetByIdsAsync(It.IsAny<IReadOnlyCollection<long>>(), default))
+            .ReturnsAsync((IReadOnlyCollection<long> ids, CancellationToken _) =>
+                new[] { oldest, newest }.Where(i => ids.Contains(i.InstrumentId)).ToArray());
         uow.Setup(x => x.ExecuteInTransactionAsync(It.IsAny<Func<CancellationToken, Task>>(), It.IsAny<CancellationToken>()))
             .Returns((Func<CancellationToken, Task> operation, CancellationToken ct) => operation(ct));
     }

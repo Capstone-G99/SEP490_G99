@@ -5,12 +5,13 @@ function cleanHandoverNotes(handover) {
 }
 
 export function getHandoverCancellationReason(handover) {
+  if (handover?.cancellationReason?.trim()) return handover.cancellationReason.trim();
   return cleanHandoverNotes(handover)
-    .match(/(?:^|[\r\n])[ \t]*Lý do hủy:[ \t]*([\s\S]*)/i)?.[1]?.trim() || '';
+    .match(/(?:^|[\r\n])[ \t]*Lý do hủy(?: đơn)?:[ \t]*([\s\S]*)/i)?.[1]?.trim() || '';
 }
 
 export function getHandoverSaleNotes(handover) {
   return cleanHandoverNotes(handover)
-    .replace(/(?:^|[\r\n])[ \t]*Lý do hủy:[\s\S]*/i, '')
+    .replace(/(?:^|[\r\n])[ \t]*Lý do hủy(?: đơn)?:[\s\S]*/i, '')
     .trim();
 }

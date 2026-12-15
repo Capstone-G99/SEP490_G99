@@ -144,6 +144,14 @@ public sealed class RepairOrderRepository : IRepairOrderRepository
                 });
             }
             var parts = await _context.RepairParts.Where(p => p.RepairDetail.RepairOrderId == repairOrder.RepairOrderId).ToListAsync(cancellationToken);
+            if (repairOrder.Status == "APPROVED")
+            {
+                var activeDetailId = await _context.RepairDetails.Where(d => d.RepairOrderId == repairOrder.RepairOrderId)
+                    .OrderByDescending(d => d.Status == "APPROVED").ThenByDescending(d => d.RepairDetailId)
+                    .Select(d => (long?)d.RepairDetailId).FirstOrDefaultAsync(cancellationToken);
+                foreach (var part in parts.Where(p => p.RepairDetailId == activeDetailId && p.SparePartId.HasValue))
+                    await WorkshopSparePartIssues.GetLineAsync(_context, part, _actor?.UserId, cancellationToken);
+            }
             if (repairOrder.Status == "NOT_FOUND")
             {
                 if (oldStatus is not ("PENDING" or "NOT_FOUND") || parts.Count > 0)
@@ -184,7 +192,7 @@ public sealed class RepairOrderRepository : IRepairOrderRepository
                         throw new PianoBeauty.Domain.BusinessRuleException("Hãy xác nhận vị trí và số lượng linh kiện đã lấy trước khi bắt đầu sửa.");
                     foreach (var part in currentParts)
                         if (!await _context.RepairMaterialAllocations.AnyAsync(a => a.RepairPartId == part.RepairPartId, cancellationToken))
-                            await InventoryValuation.ConsumeAsync(_context, part, cancellationToken);
+                            await InventoryValuation.ConsumeAsync(_context, part, cancellationToken, actorId: _actor?.UserId);
                     repairOrder.IsMaterialsIssued = true;
                     repairOrder.MaterialsIssuedAt = DateTime.UtcNow;
                 }
@@ -285,6 +293,15 @@ public sealed class RepairOrderRepository : IRepairOrderRepository
                 instrument.UpdatedAt = DateTime.UtcNow;
                 if (repairOrder.Status == "COMPLETED")
                 {
+                    var detailIds = await _context.RepairDetails.Where(d => d.RepairOrderId == repairOrder.RepairOrderId)
+                        .Select(d => d.RepairDetailId).ToListAsync(cancellationToken);
+                    var issuedSlips = await _context.SparePartIssues.Where(i => i.Status == SparePartIssue.Issued
+                        && i.RepairDetailId.HasValue && detailIds.Contains(i.RepairDetailId.Value)).ToListAsync(cancellationToken);
+                    foreach (var issue in issuedSlips)
+                    {
+                        issue.Status = SparePartIssue.Closed;
+                        issue.Revision++;
+                    }
                     await RepairWorkspaceLocation.LeaveAsync(
                         _context, instrument, repairOrder, _actor?.UserId ?? repairOrder.TechnicianId, cancellationToken);
                     instrument.Condition = "Repaired";

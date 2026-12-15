@@ -22,6 +22,16 @@ test('finding the original piano terminates the chain at its observed location',
   assert.equal(result.locationTrace.steps.length, 3);
 });
 
+test('a Lost piano with no recorded location can be recorded at the audited location as a replacement', () => {
+  const trace = { enabled: true, steps: [{ locationId: 1, locationLabel: 'Ô 1', observation: 'instrument',
+    observedInstrumentId: 30, observedInstrumentName: 'U3', observedInstrumentStatus: 'Lost', expectedLocationId: null }] };
+  assert.deepEqual(getLocationTraceState(trace, 10), {
+    outcome: 'replacement_found', complete: true, foundInstrumentId: 30,
+    foundInstrumentName: 'U3', foundLocationId: 1, foundLocationLabel: 'Ô 1',
+  });
+  assert.equal(isInstrumentInspectionComplete({ conditionStatus: 'wrong_location', locationTrace: trace }, 10), true);
+});
+
 test('incomplete observations and pianos without recorded locations are not completed inspections', () => {
   for (const steps of [[], [first], [first, { locationId: 2, observation: '' }], [{ ...first, expectedLocationId: null }]]) {
     const trace = { enabled: true, steps };

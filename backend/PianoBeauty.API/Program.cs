@@ -17,6 +17,7 @@ using PianoBeauty.API.Services;
 using System.Text;
 using System.Text.Json;
 using System.Text.Json.Serialization;
+using MediatR;
 
 var builder = WebApplication.CreateBuilder(args);
 
@@ -78,6 +79,16 @@ if (!builder.Environment.IsEnvironment("Testing"))
     builder.Services.AddHostedService<NotificationSocketRelay>();
 builder.Services.AddScoped<PianoBeauty.API.Services.WarehouseTransferTaskStore>();
 builder.Services.AddScoped<PianoBeauty.API.Services.InventoryAuditStore>();
+builder.Services.AddScoped<PianoBeauty.API.Services.DispatchOrderOperations>();
+builder.Services.AddScoped<PianoBeauty.Application.Common.Interfaces.IDispatchOrderWorkflow,
+    PianoBeauty.API.Services.DispatchOrderWorkflowService>();
+builder.Services.AddScoped<PianoBeauty.API.Services.BusinessInventoryOperations>();
+builder.Services.AddScoped<PianoBeauty.Application.Common.Interfaces.IBusinessInventoryWorkflow,
+    PianoBeauty.API.Services.BusinessInventoryWorkflowService>();
+builder.Services.AddScoped<PianoBeauty.API.Services.InventoryAuditTaskOperations>();
+builder.Services.AddScoped<PianoBeauty.Application.Common.Interfaces.IInventoryAuditTaskWorkflow,
+    PianoBeauty.API.Services.InventoryAuditTaskWorkflowService>();
+builder.Services.AddScoped<PianoBeauty.Application.Common.Interfaces.IRepairHistoryRepository, PianoBeauty.API.Services.RepairHistoryReader>();
 builder.Services.AddScoped<PianoBeauty.Application.Common.Interfaces.ICurrentUserService, PianoBeauty.API.Services.CurrentUserService>();
 builder.Services.AddApplicationServices();
 builder.Services.AddInfrastructure(builder.Configuration);
@@ -86,6 +97,7 @@ builder.Services.AddHostedService<DispatchOrderAutoCompletionService>();
 // ============================================================
 // MVC / Web API Configuration
 // ============================================================
+builder.Services.AddScoped<PianoBeauty.API.Services.OutboundOrderSelectionService>();
 builder.Services.AddControllers()
     .AddJsonOptions(options =>
     {
@@ -218,12 +230,12 @@ using (var schemaScope = app.Services.CreateScope())
     {
         await schemaDb.Database.ExecuteSqlRawAsync(InventoryAuditTaskSchema.CreateSql);
         await schemaDb.Database.ExecuteSqlRawAsync(WarehouseFloorPlanSchema.CreateSql);
+        await schemaDb.Database.ExecuteSqlRawAsync(SalesContractOriginalPdfSchema.CreateSql);
     }
     await RepairAssignmentSchema.EnsureAsync(schemaDb);
     await InstrumentSellingPriceSchema.EnsureAsync(schemaDb);
     await OutboundOrderWorkflowDataSchema.EnsureAsync(schemaDb);
     await OutboundOrderPaymentSchema.EnsureAsync(schemaDb);
-    await schemaDb.Database.ExecuteSqlRawAsync(SalesContractOriginalPdfSchema.CreateSql);
     var recoveredRepairs = await new DetachedRepairRecovery(schemaDb,
         schemaScope.ServiceProvider.GetRequiredService<PianoBeauty.Application.Common.Interfaces.IRepairPartRepository>())
         .RunAsync();

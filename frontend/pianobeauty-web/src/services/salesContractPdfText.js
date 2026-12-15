@@ -18,6 +18,10 @@ const normalize = (value) => String(value || "")
 // Keep the PDF's column positions until item cells have been separated. A year
 // cell can be empty or contain invalid text without shifting serial/quantity.
 export function extractSalesContractPdfLines(textItems) {
+  return extractSalesContractPdfRows(textItems).map(row => row.line);
+}
+
+export function extractSalesContractPdfRows(textItems) {
   const items = textItems
     .filter((item) => item.str?.trim() && item.transform)
     .map((item) => ({
@@ -25,6 +29,7 @@ export function extractSalesContractPdfLines(textItems) {
       x: item.transform[4],
       y: item.transform[5],
       width: item.width || 0,
+      height: item.height || 0,
     }))
     .sort((a, b) => b.y - a.y || a.x - b.x);
 
@@ -50,7 +55,8 @@ export function extractSalesContractPdfLines(textItems) {
   return rows.map((row) => {
     row.items.sort((a, b) => a.x - b.x);
     const line = row.items.map((item) => item.text).join(" ");
-    if (!boundaries || row.y >= numberHeader.y - 15 || !/^\d+\s/.test(line)) return line;
+    const position = { x: row.items[0].x, y: row.y, height: row.items[0].height };
+    if (!boundaries || row.y >= numberHeader.y - 15 || !/^\d+\s/.test(line)) return { ...position, line };
 
     const cells = Array.from({ length: COLUMN_LABELS.length }, () => []);
     for (const item of row.items) {
@@ -59,9 +65,10 @@ export function extractSalesContractPdfLines(textItems) {
       cells[column < 0 ? cells.length - 1 : column].push(item.text);
     }
     // Only item rows use tabs; metadata remains ordinary text for label parsing.
-    return /^\d+$/.test(cells[0].join(" ")) && cells[1].length
+    const alignedLine = /^\d+$/.test(cells[0].join(" ")) && cells[1].length
       ? cells.map((cell) => cell.join(" ")).join("\t")
       : line;
+    return { ...position, line: alignedLine };
   });
 }
 

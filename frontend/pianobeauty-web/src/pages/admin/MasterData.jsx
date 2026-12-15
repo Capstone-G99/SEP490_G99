@@ -89,7 +89,7 @@ export default function MasterData() {
   const [error, setError] = useState("");
   const [toast, setToast] = useState(null);
   const [currentPage, setCurrentPage] = useState(1);
-  const [itemsPerPage, setPageSize] = useState(12);
+  const itemsPerPage = 10;
 
   // Modal states
   const [isModalOpen, setIsModalOpen] = useState(false);
@@ -801,7 +801,7 @@ export default function MasterData() {
             {currentTotal > 0 && (
               <div className="md-pagination">
                 <PaginationSummary count={endItem - startItem + 1} total={currentTotal} label="danh mục" />
-                <Pagination page={currentPage} totalPages={totalPages} onChange={setCurrentPage} pageSize={itemsPerPage} onPageSizeChange={(size) => { setPageSize(size); setCurrentPage(1); }} />
+                <Pagination page={currentPage} totalPages={totalPages} onChange={setCurrentPage} />
               </div>
             )}
           </div>

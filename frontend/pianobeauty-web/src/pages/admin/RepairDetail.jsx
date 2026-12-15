@@ -1043,13 +1043,10 @@ export default function RepairDetail() {
         .replace(/<!--PICKING_SLIP_JSON:.*?-->/gi, '')
         .trim();
 
-      const slipNote = `<!--PICKING_SLIP_JSON:${JSON.stringify(newSlip)}-->`;
-      const finalNotes = baseNotes ? `${baseNotes}\n\n${slipNote}` : slipNote;
-
       const updatedOrder = await repairService.updateOrder(order.repairOrderId, {
         technicianId: order.technicianId,
         status: "APPROVED",
-        notes: finalNotes
+        notes: baseNotes
       });
       savePickingSlip(order.repairOrderId, newSlip);
       repairOutboundService.createOutbound(order, flattenedItems, newSlip.approvedBy, currentDetail?.repairDetailId, roundNumber);

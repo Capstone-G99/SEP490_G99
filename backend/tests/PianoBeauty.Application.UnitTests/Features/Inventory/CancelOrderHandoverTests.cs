@@ -207,12 +207,12 @@ public class CancelOrderHandoverTests
     }
 
     [Fact]
-    public async Task LegacyDeleteCannotHideAHandover()
+    public async Task DeleteUnissuedOrderWithLegacyHandoverMarksItDeleted()
     {
         handovers.Setup(x => x.GetByOutboundOrderIdAsync(2, It.IsAny<CancellationToken>())).ReturnsAsync(handover);
         var result = await new DeleteOutboundOrderCommandHandler(uow.Object).Handle(new(2), default);
-        result.StatusCode.Should().Be(409);
-        order.Status.Should().Be("PendingReview");
+        result.StatusCode.Should().Be(200);
+        order.Status.Should().Be("Deleted");
     }
 
     [Fact]

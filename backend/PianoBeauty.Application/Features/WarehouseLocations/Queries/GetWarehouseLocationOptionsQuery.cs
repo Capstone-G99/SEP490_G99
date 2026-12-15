@@ -29,7 +29,8 @@ public class GetWarehouseLocationOptionsQueryHandler : IRequestHandler<GetWareho
         var rows = await _repository.GetWithCountAsync();
         var holds = await _repository.GetInstrumentHoldsAsync(cancellationToken);
 
-        var query = rows.Where(r => r.Location.IsActive && r.Location.LocationType != WarehouseLocation.RepairWorkspaceType);
+        var query = rows.Where(r => r.Location.IsActive && r.Location.LocationType != WarehouseLocation.RepairWorkspaceType
+            && r.Location.LocationType != WarehouseLocation.PickingWorkspaceType);
         if (request.EmptyOnly)
             query = query.Where(r => string.Equals(r.Location.LocationType, "INSTRUMENT", StringComparison.OrdinalIgnoreCase)
                 && r.InstrumentCount == 0 && holds?.ContainsKey(r.Location.LocationId) != true);

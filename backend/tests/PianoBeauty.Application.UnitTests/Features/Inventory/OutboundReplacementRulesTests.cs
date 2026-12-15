@@ -25,8 +25,8 @@ public class OutboundReplacementRulesTests
     [InlineData("Đã sửa chữa", "Repaired", "Repaired", true)]
     [InlineData("Không thể sửa chữa", "Unrepairable", "Chờ thanh lý", true)]
     [InlineData("New", "New", "Reserved", false)]
-    [InlineData("Repaired", "Repaired", "Out-for-repair", false)]
-    public async Task OnlyAvailableInstrumentsInTheSameGroupCanReplaceAnIncident(
+    [InlineData("Repaired", "Repaired", "Out-for-repair", true)]
+    public async Task ReplacementEligibilityDependsOnConditionGroupAndStatus(
         string originalCondition, string replacementCondition, string replacementStatus, bool allowed)
     {
         var uow = new Mock<IUnitOfWork>();

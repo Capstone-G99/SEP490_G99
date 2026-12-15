@@ -1,3 +1,15 @@
+import ReconciliationItemCells, { ReconciliationColumnHeaders, reconciliationFields } from "./ReconciliationItemCells.jsx";
+import { shortageReminderKey, readAcknowledgedShortages, acknowledgeShortage } from "../../services/shortageReminder.js";
+import { getCurrentUser } from "../../api/authStorage.js";
+import { changeInvoiceDraftRow } from "../../services/invoiceDraftRows.js";
+import InvoiceReconciliationCells from "./InvoiceReconciliationCells.jsx";
+import { stripContainerTotal } from "../../services/containerDescription.js";
+import usePdfPassword from "./usePdfPassword.jsx";
+import { importReviewIssue, withoutPdfReview } from "../../services/pdfImportReview.js";
+import ImportPianoReview, { focusImportReview, ImportHeaderField } from "./ImportPianoReview.jsx";
+import { useInvoiceImportSave } from "./useInvoiceImportSave.js";
+import ImportPdfPanel, { ImportPdfSummary, ImportPdfToggle } from "./ImportPdfPanel.jsx";
+import { importImageExtensions, prepareImportPdf } from "../../services/importDocumentFile.js";
 import Pagination, { PaginationSummary } from '../common/Pagination';
 import { useState, useEffect, useMemo, useRef, Fragment } from "react";
 import { useNavigate, useLocation } from "react-router-dom";
@@ -46,7 +58,7 @@ import { invoiceService, EPCO_INVOICE_INITIAL, generateDemoDiscrepancyInvoice, v
 import { batchService, supplierService } from "../../api/supplyService";
 import modal from "../../services/modalService";
 import { formatCalendarDate } from "../../utils/dateUtils";
-import { findActiveInvoice, getInvoiceReconciliationKind, hasPendingInvoiceCompensation, isActiveInvoice } from "../../services/invoiceLifecycle.js";
+import { isInvoiceImportAllowed, findActiveInvoice, getInvoiceReconciliationKind, hasPendingInvoiceCompensation, isActiveInvoice } from "../../services/invoiceLifecycle.js";
 import InvoiceCompensationBadge from "./InvoiceCompensationBadge.jsx";
 import InvoiceOverviewAmount from "./InvoiceOverviewAmount.jsx";
 import { findInvoiceReceivingRecord } from "../../services/invoiceReceivingLifecycle.js";
@@ -342,23 +354,7 @@ const SALES_CONTRACT_FILTER_STATUSES = [...SALES_CONTRACT_STATUSES.filter(({ val
   ["Confirmed", "InProgress", "Completed", "Cancelled"].includes(value)
 ), COMPENSATION_FILTER];
 
-export const isInvoiceImportAllowed = (status) => {
-  return [
-    "Confirmed",
-    "InvoiceConfirmed",
-    "WaitingDelivery",
-    "ApproachingPort",
-    "Departed",
-    "ArrivedAtPort",
-    "ContainerAtWarehouse",
-    "PendingConfirmation_Discrepancy",
-    "PendingConfirmation_Matched",
-    "Matched",
-    "Discrepancy",
-    "InProgress",
-    "Completed",
-  ].includes(status);
-};
+export { isInvoiceImportAllowed };
 
 export const isContractPaidPhase2OrLater = isInvoiceImportAllowed;
 
@@ -449,7 +445,7 @@ export const getStatusMeta = (status, reconciliation = null) => {
   };
 };
 
-function ReconciliationMobileCard({ row, index }) {
+function ReconciliationMobileCard({ row, index, invoiceEditing }) {
   const status = {
     MATCHED: ["matched", "Trùng khớp"],
     MISSING_INFO: ["info", "Thiếu thông tin Serial"],
@@ -474,7 +470,7 @@ function ReconciliationMobileCard({ row, index }) {
         return (
           <section key={side} className={`sc-rec-item-side ${side}`} aria-label={side === "contract" ? "Sales Contract" : "Commercial Invoice"}>
             <h5>{side === "contract" ? "Sales Contract" : "Commercial Invoice"}</h5>
-            {missing ? <p className="sc-rec-item-missing">{side === "contract" ? "Không có trong hợp đồng (hàng thừa trên Invoice)" : "Thiếu trong Invoice (bên bán chưa xuất hàng)"}</p> : (
+            {missing ? <p className="sc-rec-item-missing">{side === "contract" ? "Không có trong hợp đồng (hàng thừa trên Invoice)" : "Thiếu trong Invoice (bên bán chưa xuất hàng)"}</p> : side === "invoice" && invoiceEditing ? <InvoiceReconciliationCells {...invoiceEditing} row={row} mobile /> : (
               <dl>
                 <div className={row.status === "MISMATCH_MODEL" ? "difference" : ""}><dt>Sản phẩm</dt><dd>{model}{description && description !== model && <small>{description}</small>}</dd></div>
                 <div className={row.status === "MISMATCH_SERIAL" || row.status === "MISSING_INFO" ? "difference" : ""}><dt>Serial</dt><dd className="serial">{serial}</dd></div>
@@ -509,12 +505,27 @@ export default function SalesContractManagement({
 }) {
   const navigate = useNavigate();
   const location = useLocation();
+  const pdfPassword = usePdfPassword(location.pathname);
   const [contracts, setContracts] = useState([]);
   const [invoicesList, setInvoicesList] = useState([]);
   const [searchQuery, setSearchQuery] = useState("");
   const [statusFilter, setStatusFilter] = useState("");
   const [message, setMessage] = useState({ type: "", text: "", title: "", id: null });
   const messageTimeoutRef = useRef(null);
+  const [acknowledgedShortages, setAcknowledgedShortages] = useState(readAcknowledgedShortages);
+  const shownShortageReminders = useRef(new Set());
+  useEffect(() => {
+    const synchronize = () => setAcknowledgedShortages(readAcknowledgedShortages());
+    window.addEventListener("storage", synchronize);
+    return () => window.removeEventListener("storage", synchronize);
+  }, []);
+  const reminderKeyFor = info => shortageReminderKey(info, getCurrentUser()?.userId || getCurrentUser()?.username);
+  const dismissShortageReminder = key => {
+    const saved = acknowledgeShortage(key);
+    setAcknowledgedShortages(previous => new Set([...previous, key]));
+    if (message.reminderKey === key) closeMessage();
+    if (!saved) notify("warning", "Đã ẩn nhắc nhở trong phiên này. Trình duyệt chưa lưu được lựa chọn cho lần sau.");
+  };
 
   const closeMessage = () => {
     if (messageTimeoutRef.current) {
@@ -550,6 +561,35 @@ export default function SalesContractManagement({
   // Modal View Reconciliation / Comparison Details between Contract & Invoice
   const [invoiceModalContract, setInvoiceModalContract] = useState(null);
   const [invoiceModalPreview, setInvoiceModalPreview] = useState(null);
+  const [invoiceSource, setInvoiceSource] = useState(null);
+  const [invoiceCellErrors, setInvoiceCellErrors] = useState(() => new Set());
+  useEffect(() => { setInvoiceCellErrors(new Set()); }, [invoiceSource]);
+  const reportInvoiceCellError = (id, invalid) => setInvoiceCellErrors(previous => {
+    if (previous.has(id) === invalid) return previous;
+    const next = new Set(previous);
+    if (invalid) next.add(id);
+    else next.delete(id);
+    return next;
+  });
+  const updateInvoiceDraft = next => {
+    const reconciliation = invoiceService.reconcile(next, invoiceModalContract);
+    setInvoiceModalPreview(next);
+    setInvoiceModalReconcile(reconciliation);
+    return reconciliation;
+  };
+  const addInvoiceRow = () => {
+    const next = changeInvoiceDraftRow(invoiceModalPreview);
+    const reconciliation = updateInvoiceDraft(next);
+    const position = reconciliation.rows.findIndex(row => row.invoiceItem?._origIdx === next.items.length - 1);
+    setInvoiceModalRecTab("all");
+    setInvoiceModalRecSearch("");
+    setInvoiceModalRecPage(Math.floor(Math.max(0, position) / invoiceRecPageSize) + 1);
+  };
+  const removeInvoiceRow = index => {
+    updateInvoiceDraft(changeInvoiceDraftRow(invoiceModalPreview, index));
+  };
+  const invoiceImportVersion = useRef(0);
+  useEffect(() => () => { invoiceImportVersion.current++; }, [location.pathname]);
   const [invoiceModalReconcile, setInvoiceModalReconcile] = useState(null);
   const [invoiceModalLoading, setInvoiceModalLoading] = useState(false);
   const [invoiceModalRecTab, setInvoiceModalRecTab] = useState("all");
@@ -559,7 +599,7 @@ export default function SalesContractManagement({
     typeof window !== "undefined" && window.matchMedia("(max-width: 768px)").matches
   );
   const [isConfirmingWarehouseArrival, setIsConfirmingWarehouseArrival] = useState(false);
-  const [invoiceRecPageSize, setInvoiceRecPageSize] = useState(() => isMobileProductView ? 3 : 10);
+  const invoiceRecPageSize = 10;
   const invoiceModalFileInputRef = useRef(null);
 
   const invoiceModalFilteredRows = useMemo(() => {
@@ -593,6 +633,7 @@ export default function SalesContractManagement({
   }, [invoiceModalReconcile, invoiceModalRecTab, invoiceModalRecSearch]);
 
   const totalInvoiceModalRecPages = Math.ceil((invoiceModalFilteredRows?.length || 0) / invoiceRecPageSize) || 1;
+  useEffect(() => { setInvoiceModalRecPage(current => Math.min(current, totalInvoiceModalRecPages)); }, [totalInvoiceModalRecPages]);
   const invoiceRecPageNumbers = Array.from({ length: totalInvoiceModalRecPages }, (_, i) => i + 1)
     .filter(page => !isMobileProductView || totalInvoiceModalRecPages <= 5 || page === 1 || page === totalInvoiceModalRecPages || Math.abs(page - invoiceModalRecPage) <= 1);
 
@@ -704,17 +745,8 @@ export default function SalesContractManagement({
   };
 
   const handleProcessInvoiceImport = async (contract, file) => {
-    if (!contract || !file) return;
-
-    const isPdfExtension = /\.pdf$/i.test(file.name || "");
-    const pdfSignature = await file.slice(0, 5).text().catch(() => "");
-    if (!isPdfExtension || pdfSignature !== "%PDF-") {
-      if (invoiceFileInputRef.current) invoiceFileInputRef.current.value = "";
-      const errorMessage = "Chỉ cho phép upload Commercial Invoice định dạng PDF hợp lệ (.pdf).";
-      notify("error", errorMessage, "Sai định dạng file Invoice");
-      await modal.alert(errorMessage, "Từ chối import Commercial Invoice", { variant: "error" });
-      return;
-    }
+    if (!contract || !file || invoiceImportSave.saving) return;
+    const version = ++invoiceImportVersion.current;
 
     // Validate format tên file Commercial Invoice bắt buộc: Commercial Invoice  <Số HĐ> (ví dụ: Commercial Invoice  EP-260925.pdf)
     // trong đó <Số HĐ> phải trùng với số hợp đồng của Sales Contract (contract.contractNo)
@@ -734,69 +766,39 @@ export default function SalesContractManagement({
 
     setImportingContractId(contract.contractId);
     try {
-      const parsed = await invoiceService.parsePdf(file);
+      const documentPdf = await prepareImportPdf(file);
+      if (version !== invoiceImportVersion.current) return;
+      const invoiceSession = pdfPassword.create(documentPdf, { autoOcr: true, confirmOnSave: false });
+      const parsed = await invoiceService.parsePdf(documentPdf, (page, count) => {
+        if (version !== invoiceImportVersion.current) return false;
+        setInvoiceModalContract(contract);
+        setInvoiceModalPreview(null);
+        setInvoiceSource(documentPdf);
+        setPdfProgress(`Đang đọc trang ${page}/${count}`);
+      }, invoiceSession);
+      if (version !== invoiceImportVersion.current) return;
 
       parsed.contractNo = contract.contractNo;
       parsed.contractId = contract.contractId;
 
       // Reconcile immediately with contract to evaluate pure match vs discrepancy / missing info
       const recResult = invoiceService.reconcile(parsed, contract);
-      const summary = recResult?.summary;
-      const isPureMatch = getInvoiceReconciliationKind(summary) === "matched";
-
-      const nextContractStatus = isPureMatch ? "PendingConfirmation_Matched" : "PendingConfirmation_Discrepancy";
-
-      const invoiceToSave = {
-        ...parsed,
-        contractNo: contract.contractNo,
-        contractId: contract.contractId,
-        reconciliationStatus: isPureMatch ? "MATCHED" : "DISCREPANCY",
-        status: "PendingConfirmation",
-        reconciliationSummary: summary || null,
-      };
-
-      const saved = await invoiceService.save(invoiceToSave);
-      await invoiceService.saveOriginalFile(saved.invoiceNo, file);
-
-      await salesContractService.updateStatus(contract.contractId, nextContractStatus, {
-        shortageNotes: isPureMatch
-          ? `Đối chiếu Invoice [${saved.invoiceNo || file.name}]: Trùng khớp hoàn toàn 100%`
-          : `Đối chiếu Invoice [${saved.invoiceNo || file.name}]: ${summary?.statusText || "Có sai lệch hoặc thiếu sót thông tin"}`,
-        shortageUnits: summary?.shortageCount || 0,
-      });
-
-      // Synchronize modal preview & reconciliation state if open
-      if (invoiceModalContract && (String(invoiceModalContract.contractId) === String(contract.contractId) || invoiceModalContract.contractNo === contract.contractNo)) {
-        setInvoiceModalContract((prev) => (prev ? { ...prev, status: nextContractStatus } : prev));
-        setInvoiceModalPreview(saved);
-        setInvoiceModalReconcile(recResult);
-      }
-      setSelectedContract((current) => current
-        && (current.contractNo === contract.contractNo || (current.contractId != null && String(current.contractId) === String(contract.contractId)))
-        ? salesContractService.syncContractWithLinkedInvoice({ ...current, status: nextContractStatus }, saved)
-        : current);
-
-      setContracts(salesContractService.getAll());
-      setInvoicesList(invoiceService.getAll());
-      await loadContracts();
-      onInvoiceImported?.(saved);
-
-      if (isPureMatch) {
-        notify(
-          "success",
-          `Đã import Commercial Invoice [${saved.invoiceNo || file.name}] thành công. Dữ liệu trùng khớp hoàn toàn 100%! Hợp đồng đã chuyển sang trạng thái "Trùng khớp".`
-        );
-      } else {
-        notify(
-          "warning",
-          `Đã import Commercial Invoice [${saved.invoiceNo || file.name}] thành công. Kết quả đối chiếu: ${getStatusMeta(nextContractStatus, recResult).label}.`
-        );
-      }
+      setIsDocViewerOpen(false);
+      setInvoiceModalContract(contract);
+      setInvoiceModalPreview(parsed);
+      setInvoiceModalReconcile(recResult);
+      setInvoiceSource(documentPdf);
+      setInvoiceModalRecTab("all");
+      setInvoiceModalRecPage(1);
+      setInvoiceModalRecSearch("");
+      onOpenReconciliation?.(contract);
     } catch (err) {
+      if (err?.name === "AbortError") return;
+      if (version !== invoiceImportVersion.current) return;
       console.error("Lỗi khi import file Invoice:", err);
       notify("error", "Lỗi đọc / import file Invoice: " + (err.message || err));
     } finally {
-      setImportingContractId(null);
+      if (version === invoiceImportVersion.current) setImportingContractId(null);
     }
   };
 
@@ -838,20 +840,28 @@ export default function SalesContractManagement({
 
   useEffect(() => {
     if (!reconciliationContractNo) {
+      if (!onOpenReconciliation) return;
+      pdfPassword.dispose();
+      setInvoiceSource(null);
       setInvoiceModalContract(null);
       setInvoiceModalPreview(null);
       setInvoiceModalReconcile(null);
       setInvoiceModalRecTab("all");
       setInvoiceModalRecPage(1);
       setInvoiceModalRecSearch("");
-      return;
     }
+  }, [reconciliationContractNo]);
+
+  useEffect(() => {
+    if (!reconciliationContractNo) return;
     if (contracts.length === 0) return;
     const requestedContract = contracts.find((contract) =>
       String(contract.contractNo) === String(reconciliationContractNo) ||
       String(contract.contractId) === String(reconciliationContractNo)
     );
     if (requestedContract && String(invoiceModalContract?.contractId) !== String(requestedContract.contractId)) {
+      pdfPassword.dispose();
+      setInvoiceSource(null);
       setInvoiceModalContract(requestedContract);
       setInvoiceModalRecTab("all");
       setInvoiceModalRecPage(1);
@@ -868,6 +878,11 @@ export default function SalesContractManagement({
   }, [contracts, reconciliationContractNo, invoiceModalContract?.contractId]);
 
   const closeReconciliationDetail = () => {
+    if (invoiceImportSave.saving) return;
+    invoiceImportVersion.current++;
+    setImportingContractId(null);
+    pdfPassword.dispose();
+    setInvoiceSource(null);
     setInvoiceModalRecSearch("");
     if (reconciliationContractNo) {
       onCloseReconciliation?.();
@@ -903,53 +918,27 @@ export default function SalesContractManagement({
     notify("success", "Đã nạp Invoice thử nghiệm có sai lệch (1 thiếu, 1 thừa, 1 nhầm Serial, 1 lệch giá, thiếu 10 ghế).");
   };
 
-  const handleSaveInvoiceFromModal = async (confirmToInProgress = false) => {
-    if (!invoiceModalPreview || !invoiceModalContract) return;
+  const handleSaveInvoiceFromModal = async (event) => {
+    if (invoiceCellErrors.size) {
+      const input = document.querySelector('.invoice-edit-value input[aria-invalid="true"]');
+      input?.scrollIntoView({block: "center", inline: "center"});
+      input?.focus();
+      return;
+    }
+    if (importReviewIssue(invoiceModalPreview)) { focusImportReview(event); return; }
+    if (!invoiceSource || !invoiceModalPreview || !invoiceModalContract) return;
     try {
-      const summary = invoiceModalReconcile?.summary;
-      const isPureMatch = getInvoiceReconciliationKind(summary) === "matched";
-
-      const invoiceToSave = {
-        ...invoiceModalPreview,
-        reconciliationStatus: isPureMatch ? "MATCHED" : "DISCREPANCY",
-        status: "PendingConfirmation",
-        reconciliationSummary: summary || null,
-      };
-
-      const saved = await invoiceService.save(invoiceToSave);
-
-      let nextStatus;
-      if (confirmToInProgress) {
-        nextStatus = "InvoiceConfirmed";
-      } else {
-        nextStatus = isPureMatch ? "PendingConfirmation_Matched" : "PendingConfirmation_Discrepancy";
-      }
-
-      const contractId = invoiceModalContract.contractId;
-      setInvoiceModalContract(null);
-      setInvoiceModalPreview(null);
-      setInvoiceModalReconcile(null);
-      if (reconciliationContractNo) onCloseReconciliation?.();
-
-      await salesContractService.updateStatus(contractId, nextStatus, {
-        shortageNotes: isPureMatch
-          ? `Đối chiếu Invoice [${saved.invoiceNo}]: Trùng khớp hoàn toàn 100%`
-          : `Đối chiếu Invoice [${saved.invoiceNo}]: ${summary?.statusText || "Có sai lệch hoặc thiếu sót thông tin"}`,
-        shortageUnits: summary?.shortageCount || 0,
-      });
-
+      const saved = await invoiceImportSave.save(invoiceModalPreview, invoiceModalContract, invoiceModalReconcile?.summary);
+      if (!saved) return;
+      const contract = salesContractService.getAll().find(c => String(c.contractId) === String(invoiceModalContract.contractId));
+      setInvoiceModalContract(contract || invoiceModalContract);
+      setInvoiceModalPreview(saved);
+      setInvoiceSource(null);
       setContracts(salesContractService.getAll());
       setInvoicesList(invoiceService.getAll());
+      onInvoiceImported?.(saved);
       await loadContracts();
-
-      if (nextStatus === "InvoiceConfirmed") {
-        await invoiceService.updateStatus(saved.invoiceId || saved.invoiceNo, "WaitingDelivery");
-        notify("success", `Đã lưu Commercial Invoice số ${saved.invoiceNo}! Hợp đồng đã sang trạng thái "Đã xác nhận Invoice" và Hóa đơn sang trạng thái "Chờ giao hàng".`);
-      } else if (isPureMatch) {
-        notify("success", `Commercial Invoice khớp hoàn toàn 100%! Trạng thái hợp đồng đã chuyển sang "Trùng khớp".`);
-      } else {
-        notify("warning", `Đã lưu Commercial Invoice ${saved.invoiceNo}. Kết quả đối chiếu: ${getStatusMeta(nextStatus, invoiceModalReconcile).label}.`);
-      }
+      notify("success", `Đã lưu Commercial Invoice ${saved.invoiceNo}.`);
     } catch (err) {
       notify("error", "Lỗi lưu Invoice: " + err.message);
     }
@@ -970,7 +959,7 @@ export default function SalesContractManagement({
   const docPageRef = useRef(null);
   const pdfWindowRef = useRef(null);
   const [pdfContractPending, setPdfContractPending] = useState(null);
-  const [DOC_PAGE_SIZE, setDocPageSize] = useState(10);
+  const DOC_PAGE_SIZE = 10;
 
   useEffect(() => {
     const media = window.matchMedia("(max-width: 768px)");
@@ -983,11 +972,11 @@ export default function SalesContractManagement({
   const [isImportModalOpen, setIsImportModalOpen] = useState(false);
   const [previewPage, setPreviewPage] = useState(1);
   const [previewSearch, setPreviewSearch] = useState("");
-  const [PREVIEW_PAGE_SIZE, setPreviewPageSize] = useState(() => isMobileProductView ? 3 : 10);
+  const [previewPageSize, setPreviewPageSize] = useState(10);
 
   const [isManualModalOpen, setIsManualModalOpen] = useState(false);
   const [editItemsPage, setEditItemsPage] = useState(1);
-  const [EDIT_PAGE_SIZE, setEditPageSize] = useState(10);
+  const EDIT_PAGE_SIZE = 10;
 
   const [isPoModalOpen, setIsPoModalOpen] = useState(false);
 
@@ -995,8 +984,20 @@ export default function SalesContractManagement({
   const [isDragging, setIsDragging] = useState(false);
   const [importLoading, setImportLoading] = useState(false);
   const [importPreview, setImportPreview] = useState(null);
+  const [pdfProgress, setPdfProgress] = useState("");
+  const [invalidItem, setInvalidItem] = useState(false);
+  const invoiceImportSave = useInvoiceImportSave();
   const [importError, setImportError] = useState("");
   const [selectedSupplierModal, setSelectedSupplierModal] = useState(null);
+  const contractImportVersion = useRef(0);
+  const pdfSession = useRef(null);
+  useEffect(() => () => { contractImportVersion.current++; pdfSession.current?.dispose(); }, []);
+  useEffect(() => {
+    if (!isImportModalOpen) {
+      pdfSession.current?.dispose();
+      pdfSession.current = null;
+    }
+  }, [isImportModalOpen]);
   const [originalContractPdf, setOriginalContractPdf] = useState(null);
   const fileInputRef = useRef(null);
 
@@ -1042,7 +1043,9 @@ export default function SalesContractManagement({
   // Filtered & Paginated items in Import Preview Modal by Category & Search
   const filteredPreviewItems = useMemo(() => {
     let list = [];
-    if (importCategoryTab === "PIANO") {
+    if (importPreview?.pdfReview) {
+      list = importPreview.items || [];
+    } else if (importCategoryTab === "PIANO") {
       list = previewItemsByCategory.pianos;
     } else if (importCategoryTab === "ACCESSORY") {
       list = previewItemsByCategory.accessories;
@@ -1063,18 +1066,18 @@ export default function SalesContractManagement({
     });
   }, [importCategoryTab, previewItemsByCategory, importPreview, previewSearch]);
 
-  const totalPreviewPages = Math.max(1, Math.ceil(filteredPreviewItems.length / PREVIEW_PAGE_SIZE));
+  const totalPreviewPages = Math.max(1, Math.ceil(filteredPreviewItems.length / previewPageSize));
 
   const paginatedPreviewItems = useMemo(() => {
     return filteredPreviewItems.slice(
-      (previewPage - 1) * PREVIEW_PAGE_SIZE,
-      previewPage * PREVIEW_PAGE_SIZE
+      (previewPage - 1) * previewPageSize,
+      previewPage * previewPageSize
     );
-  }, [filteredPreviewItems, previewPage, PREVIEW_PAGE_SIZE]);
+  }, [filteredPreviewItems, previewPage, previewPageSize]);
 
   useEffect(() => {
     setPreviewPage(1);
-  }, [previewSearch, importCategoryTab, importPreview, isMobileProductView]);
+  }, [previewSearch, importCategoryTab, originalContractPdf, isMobileProductView, previewPageSize]);
 
   // Check if contractNo in importPreview already exists in system
   const existingContractForImport = useMemo(() => {
@@ -1170,7 +1173,7 @@ export default function SalesContractManagement({
   }, [detailProductTab, detailCategorizedItems]);
 
   const showProductCards = isMobileProductView;
-  const [detailPageSize, setDetailPageSize] = useState(() => showProductCards ? 3 : 10);
+  const detailPageSize = 10;
   const totalDetailProductPages = Math.max(1, Math.ceil(detailVisibleItems.length / detailPageSize));
   const paginatedDetailItems = detailVisibleItems.slice(
     (detailProductPage - 1) * detailPageSize,
@@ -1454,12 +1457,12 @@ export default function SalesContractManagement({
     };
   }, []);
 
-  const notify = (type, text, title = "") => {
+  const notify = (type, text, title = "", reminderKey = "") => {
     if (messageTimeoutRef.current) {
       clearTimeout(messageTimeoutRef.current);
     }
     const newId = Date.now();
-    setMessage({ type, text, title, id: newId });
+    setMessage({ type, text, title, id: newId, reminderKey });
     messageTimeoutRef.current = setTimeout(() => {
       setMessage({ type: "", text: "", title: "", id: null });
     }, 5500);
@@ -1486,7 +1489,7 @@ export default function SalesContractManagement({
     });
   }, [contracts, invoicesList, searchQuery, statusFilter]);
 
-  const [contractPageSize, setContractPageSize] = useState(() => isMobileProductView ? 3 : 10);
+  const contractPageSize = 10;
   const ContractOverview = isMobileProductView ? "div" : "table";
   const ContractOverviewBody = isMobileProductView ? "div" : "tbody";
   const ContractOverviewRow = isMobileProductView ? "article" : "tr";
@@ -1671,7 +1674,7 @@ export default function SalesContractManagement({
   // Shortage items pagination & search in Import Preview Modal (Page size = 6: 2 cột x 3 dòng)
   const [shortagePage, setShortagePage] = useState(1);
   const [shortageSearch, setShortageSearch] = useState("");
-  const SHORTAGE_PAGE_SIZE = 6;
+  const SHORTAGE_PAGE_SIZE = 10;
 
   useEffect(() => {
     setShortagePage(1);
@@ -1752,18 +1755,22 @@ export default function SalesContractManagement({
   const shortageCompensationStats = shortageMatchInfo;
 
   // ================= IMPORT HANDLING =================
+  const closeContractImport = () => {
+    contractImportVersion.current++;
+    setImportLoading(false);
+    setImportPreview(null);
+    setOriginalContractPdf(null);
+    setIsImportModalOpen(false);
+  };
+
   const handleFileSelected = async (file) => {
     if (!file) return;
-
-    const isPdfExtension = /\.pdf$/i.test(file.name || "");
-    const pdfSignature = await file.slice(0, 5).text().catch(() => "");
-    if (!isPdfExtension || pdfSignature !== "%PDF-") {
-      const errorMessage = "Chỉ cho phép upload file Sales Contract định dạng PDF hợp lệ (.pdf).";
-      setImportError(errorMessage);
-      notify("error", errorMessage, "Sai định dạng file");
-      if (fileInputRef.current) fileInputRef.current.value = "";
-      return;
-    }
+    const version = ++contractImportVersion.current;
+    pdfSession.current?.dispose();
+    pdfSession.current = null;
+    setImportPreview(null);
+    setOriginalContractPdf(null);
+    setImportLoading(false);
 
     // Validate format tên file hợp đồng bắt buộc: SALES CONTRACT  <Số HĐ> (ví dụ: SALES CONTRACT  EP-260707)
     const validation = validateContractFileName(file.name);
@@ -1779,8 +1786,16 @@ export default function SalesContractManagement({
 
     setImportLoading(true);
     try {
-      const parsed = await salesContractService.parsePdf(file);
-      setOriginalContractPdf(file);
+      const documentPdf = await prepareImportPdf(file);
+      if (version !== contractImportVersion.current) return;
+      const session = pdfPassword.create(documentPdf);
+      pdfSession.current = session;
+      const parsed = await salesContractService.parsePdf(documentPdf, (page, count) => {
+        if (version !== contractImportVersion.current) return false;
+        setOriginalContractPdf(documentPdf);
+        setPdfProgress(`Đang đọc trang ${page}/${count}`);
+      }, session);
+      if (version !== contractImportVersion.current) return;
 
       // Tự động đồng bộ số hợp đồng trích xuất từ tên file nếu nội dung thiếu hoặc chưa có
       if (validation.contractNo && (!parsed.contractNo || parsed.contractNo.trim() === "")) {
@@ -1812,26 +1827,33 @@ export default function SalesContractManagement({
         }
       }
 
+      setOriginalContractPdf(documentPdf);
       setImportPreview(parsed);
 
       const shortageAlert = getPreviousShortageForSupplier(parsed.sellerName);
-      if (shortageAlert) {
+      const reminderKey = reminderKeyFor(shortageAlert);
+      if (shortageAlert && !acknowledgedShortages.has(reminderKey) && !shownShortageReminders.current.has(reminderKey)) {
+        shownShortageReminders.current.add(reminderKey);
         const contractPart = shortageAlert.contractNo
           ? `số HĐ ${shortageAlert.contractNo} `
           : "";
         notify(
           "warning",
           `⚠️ LƯU Ý: Đợt trước, ${contractPart}NCC "${parsed.sellerName}" đã giao thiếu ${shortageAlert.totalMissingCount} sản phẩm (đang chờ giao bù)! Vui lòng kiểm tra chi tiết trên màn hình xem trước.`,
-          "Thông báo nhắc nhở"
+          "Thông báo nhắc nhở",
+          reminderKey
         );
       } else {
         notify("success", `Đã đọc thành công file: ${file.name} với ${parsed.items?.length || 0} sản phẩm.`);
       }
     } catch (err) {
+      if (err?.name === "AbortError") return;
+      if (version !== contractImportVersion.current) return;
+      setImportError(err.message);
       console.error(err);
       notify("error", "Lỗi đọc file: " + (err.message || "Định dạng file không hợp lệ."));
     } finally {
-      setImportLoading(false);
+      if (version === contractImportVersion.current) setImportLoading(false);
     }
   };
 
@@ -1927,8 +1949,11 @@ export default function SalesContractManagement({
     }
   };
 
-  const handleSaveImportedContract = async () => {
+  const handleSaveImportedContract = async (event) => {
+    if (importReviewIssue(importPreview)) { focusImportReview(event); return; }
     if (!importPreview) return;
+    const issue = importReviewIssue(importPreview);
+    if (issue) return notify("error", issue);
     const cleanNo = (importPreview.contractNo || "").trim();
     if (!cleanNo) {
       return notify("error", "Vui lòng nhập Số hợp đồng (Contract No).");
@@ -1954,9 +1979,10 @@ export default function SalesContractManagement({
       if (!ok) return;
     }
 
+    let saved;
     try {
       const contractToSave = {
-        ...importPreview,
+        ...withoutPdfReview(importPreview),
         contractNo: cleanNo,
         status: "Confirmed",
         shortageNotes: "",
@@ -1966,7 +1992,7 @@ export default function SalesContractManagement({
         await ensureSupplierExists(contractToSave);
       }
 
-      const saved = await salesContractService.save(contractToSave);
+      saved = await salesContractService.save(contractToSave);
       if (originalContractPdf) {
         await salesContractService.saveOriginalPdf(saved.contractId, originalContractPdf);
       }
@@ -1978,7 +2004,9 @@ export default function SalesContractManagement({
 
       notify("success", `Đã lưu hợp đồng số ${saved.contractNo} thành công!`);
     } catch (err) {
-      notify("error", "Không thể lưu hợp đồng: " + err.message);
+      notify("error", saved
+        ? `Hợp đồng số ${saved.contractNo} đã được lưu nhưng không thể lưu file PDF gốc. Vui lòng thử lại: ${err.message}`
+        : "Không thể lưu hợp đồng: " + err.message);
     }
   };
 
@@ -2297,12 +2325,13 @@ export default function SalesContractManagement({
 
   return (
     <div className={`sc-container ${reconciliationContractNo ? "sc-reconciliation-view" : ""} ${isDocViewerOpen ? "sc-contract-document-view" : ""}`}>
+      {pdfPassword.panel}
       {/* Hidden File Input for Direct Invoice Import */}
       <input
         type="file"
         ref={invoiceFileInputRef}
         style={{ display: "none" }}
-        accept="application/pdf,.pdf"
+        accept={`application/pdf,.pdf,${importImageExtensions}`}
         onChange={async (e) => {
           const file = e.target.files?.[0];
           if (file && importTargetContract) {
@@ -2539,6 +2568,9 @@ export default function SalesContractManagement({
                 )}
               </div>
               <div className="sc-alert-body">{message.text}</div>
+              {message.reminderKey && <button type="button" className="ocr-action" onClick={() => dismissShortageReminder(message.reminderKey)}>
+                <Check size={16} aria-hidden="true" /> Không nhắc lại
+              </button>}
             </div>
 
             {/* Close Button */}
@@ -2577,7 +2609,7 @@ export default function SalesContractManagement({
               setOriginalContractPdf(null);
               setIsImportModalOpen(true);
             }}
-            title="Tải lên file PDF Sales Contract"
+            title="Tải lên Sales Contract dạng PDF hoặc ảnh scan"
           >
             <Upload size={16} /> Import File Sales Contract
           </button>
@@ -2944,14 +2976,14 @@ export default function SalesContractManagement({
         {filteredContracts.length > 0 && (
           <div className="sc-pagination">
             <PaginationSummary count={Math.min(contractPageSize, Math.max(0, filteredContracts.length - (contractPage - 1) * contractPageSize))} total={filteredContracts.length} label="hợp đồng" />
-            <Pagination page={contractPage} totalPages={totalContractPages} onChange={setContractPage} pageSize={contractPageSize} onPageSizeChange={(size) => { setContractPageSize(size); setContractPage(1); }} />
+            <Pagination page={contractPage} totalPages={totalContractPages} onChange={setContractPage} />
           </div>
         )}
       </div>
 
       {/* ================= MODAL 1: IMPORT FILE HỢP ĐỒNG (ƯU TIÊN) ================= */}
       {isImportModalOpen && createPortal(
-        <div className="sc-modal-backdrop sc-import-modal-backdrop" onClick={() => !importLoading && setIsImportModalOpen(false)}>
+        <div className="sc-modal-backdrop sc-import-modal-backdrop" onClick={() => !importLoading && closeContractImport()}>
           <div className="sc-modal-container sc-import-modal-container" role="dialog" aria-modal="true" aria-labelledby="sc-import-modal-title" onClick={(e) => e.stopPropagation()}>
             <div className="sc-modal-header">
               <h2 id="sc-import-modal-title">
@@ -2962,13 +2994,14 @@ export default function SalesContractManagement({
                 type="button"
                 className="sc-modal-close"
                 aria-label="Đóng cửa sổ import Sales Contract"
-                onClick={() => setIsImportModalOpen(false)}
+                onClick={closeContractImport}
               >
                 <X size={20} />
               </button>
             </div>
 
-            <div className="sc-modal-body">
+            <ImportPdfPanel file={originalContractPdf} bodyClassName="sc-modal-body">
+              {originalContractPdf && !importPreview && <div><ImportPdfToggle /> {importLoading && pdfProgress}</div>}
               {importError && (
                 <div style={{
                   marginBottom: "16px",
@@ -2985,7 +3018,7 @@ export default function SalesContractManagement({
                 }}>
                   <AlertCircle size={18} color="#dc2626" style={{ minWidth: "18px", marginTop: "2px" }} />
                   <div>
-                    <strong>Lỗi định dạng tên file:</strong>
+                    <strong>Lỗi nhập chứng từ</strong>
                     <div>{importError}</div>
                   </div>
                 </div>
@@ -2997,7 +3030,7 @@ export default function SalesContractManagement({
                     type="file"
                     ref={fileInputRef}
                     style={{ display: "none" }}
-                    accept="application/pdf,.pdf"
+                    accept={`application/pdf,.pdf,${importImageExtensions}`}
                     onChange={(e) => {
                       if (e.target.files && e.target.files[0]) {
                         handleFileSelected(e.target.files[0]);
@@ -3020,7 +3053,7 @@ export default function SalesContractManagement({
                       <Upload size={28} />
                     </div>
                     <h4>Kéo thả file hợp đồng vào đây, hoặc click để chọn file</h4>
-                    <p>Chỉ hỗ trợ định dạng: <b style={{ color: "#dc2626" }}>.pdf (PDF Hợp đồng gốc)</b></p>
+                    <p>PDF hoặc ảnh scan PNG/JPG</p>
                     
                     <div style={{
                       margin: "8px 0 10px",
@@ -3054,6 +3087,7 @@ export default function SalesContractManagement({
                       <h4 style={{ margin: 0, color: "#0f172a", fontSize: "15px", display: "flex", alignItems: "center", gap: "6px" }}>
                         <CheckCircle2 size={18} color="#16a34a" /> Xem Trước Dữ Liệu Trích Xuất
                       </h4>
+                      <ImportPdfToggle disabled={invalidItem} />
                       <button
                         type="button"
                         className="sbm-btn sbm-btn-outline sbm-btn-sm"
@@ -3067,48 +3101,15 @@ export default function SalesContractManagement({
                       </button>
                     </div>
 
+                    <ImportPdfSummary comparisonAvailable={Boolean(importPreview.pdfReview)}>
                     <div className="sc-import-preview-summary-grid">
-                      {/* Cột 1: Thông tin Hợp đồng */}
                       <div className="sc-preview-col">
-                        <div className="sc-preview-item">
-                          <b>Số HĐ:</b>
-                          <span
-                            style={{
-                              display: "inline-flex",
-                              alignItems: "center",
-                              padding: "2px 8px",
-                              borderRadius: "6px",
-                              fontWeight: 700,
-                              lineHeight: "18px",
-                              color: isDuplicateContractNo
-                                ? existingContractHasInvoice
-                                  ? "#b91c1c"
-                                  : "#b45309"
-                                : "#4f46e5",
-                              background: isDuplicateContractNo
-                                ? existingContractHasInvoice
-                                  ? "#fef2f2"
-                                  : "#fffbeb"
-                                : "#f1f5f9",
-                              border: isDuplicateContractNo
-                                ? existingContractHasInvoice
-                                  ? "1px solid #fecaca"
-                                  : "1px solid #fde68a"
-                                : "1px solid #e2e8f0",
-                              fontSize: "13px",
-                            }}
-                            title="Số hợp đồng cố định trích xuất từ file hợp đồng"
-                          >
-                            {importPreview.contractNo || "Chưa xác định"}
-                          </span>
-                        </div>
-                        <div className="sc-preview-item"><b>Ngày ký:</b> <span>{formatCalendarDate(importPreview.contractDate)}</span></div>
-                        <div className="sc-preview-item"><b>Bên bán:</b> <span>{importPreview.sellerName || "—"}</span></div>
+                        {[["contractNo", "Số hợp đồng"], ["contractDate", "Ngày ký"], ["sellerName", "Bên bán"]].map(([field, label]) =>
+                          <ImportHeaderField key={field} draft={importPreview} onChange={setImportPreview} field={field} label={label} required />)}
                       </div>
-
-                      {/* Cột 2: Vận chuyển & Giá trị */}
                       <div className="sc-preview-col">
-                        <div className="sc-preview-item"><b>Hành trình cảng:</b> <span>{importPreview.portOfLoading} → {importPreview.portOfDischarge}</span></div>
+                        {[["portOfLoading", "Cảng đi"], ["portOfDischarge", "Cảng đến"], ["currency", "Tiền tệ"]].map(([field, label]) =>
+                          <ImportHeaderField key={field} draft={importPreview} onChange={setImportPreview} field={field} label={label} required={field === "currency"} />)}
                         <div className="sc-preview-item">
                           <b>Tổng số sản phẩm:</b>{" "}
                           <span style={{ color: "#166534", fontWeight: 700 }}>
@@ -3120,33 +3121,13 @@ export default function SalesContractManagement({
                         </div>
                         <div className="sc-preview-item"><b>Tổng giá trị CIF:</b> <span style={{ color: "#166534", fontWeight: 700 }}>{importPreview.currency === "JPY" ? "¥" : "$"}{importPreview.totalAmount?.toLocaleString()}</span></div>
                       </div>
-
-                      {/* Cột 3: Cột riêng Bên Mua */}
                       <div className="sc-preview-col sc-preview-col-buyer">
-                        <div className="sc-preview-item" style={{ flexDirection: "column", alignItems: "flex-start", gap: "3px" }}>
-                          <div>
-                            <b>Bên mua:</b>{" "}
-                            <span style={{ fontWeight: 600, color: "#0f172a" }}>{importPreview.buyerName || "Chưa xác định"}</span>
-                            {importPreview.buyerTaxCode && (
-                              <span style={{ color: "#64748b", marginLeft: "6px", fontSize: "12px", fontWeight: 500 }}>
-                                (MST: {importPreview.buyerTaxCode})
-                              </span>
-                            )}
-                          </div>
-                          {importPreview.buyerAddress && (
-                            <div style={{ color: "#475569", fontSize: "12px", lineHeight: "1.45", marginTop: "2px" }}>
-                              <b>Đ/C:</b> {importPreview.buyerAddress}
-                            </div>
-                          )}
-                          {importPreview.buyerTel && (
-                            <div style={{ color: "#64748b", fontSize: "12px", marginTop: "1px" }}>
-                              <b>TEL:</b> {importPreview.buyerTel}
-                            </div>
-                          )}
-                        </div>
+                        {[["buyerName", "Bên mua"], ["buyerTaxCode", "Mã số thuế"], ["buyerAddress", "Địa chỉ bên mua"], ["buyerTel", "Điện thoại bên mua"]]
+                          .map(([field, label]) => <ImportHeaderField key={field} draft={importPreview} onChange={setImportPreview} field={field} label={label} />)}
                       </div>
                     </div>
 
+                    </ImportPdfSummary>
                     {/* Cảnh báo trùng mã hợp đồng */}
                     {isDuplicateContractNo && existingContractHasInvoice && (
                       <div
@@ -3194,7 +3175,7 @@ export default function SalesContractManagement({
                   </div>
 
                   {/* Thông báo nhắc nhở đợt trước NCC giao thiếu hàng */}
-                  {previousShortageInfo && (
+                  {previousShortageInfo && !acknowledgedShortages.has(reminderKeyFor(previousShortageInfo)) && (
                     <div className="sc-shortage-alert-card">
                       <div style={{ display: "flex", alignItems: "flex-start", gap: "12px" }}>
                         <div
@@ -3466,10 +3447,16 @@ export default function SalesContractManagement({
                           )}
                         </div>
                       </div>
+                      <div className="sc-shortage-reminder-actions">
+                        <button type="button" className="ocr-action" onClick={() => dismissShortageReminder(reminderKeyFor(previousShortageInfo))}>
+                          <Check size={16} aria-hidden="true" /> Không nhắc lại
+                        </button>
+                      </div>
                     </div>
                   )}
 
                   {/* Category Switcher Tabs: Piano | Phụ Kiện (Tách rõ như làm phiếu nhập kho) */}
+                  {!importPreview.pdfReview && <>
                   <div
                     className="sc-import-preview-category-tabs"
                     style={{
@@ -3619,8 +3606,11 @@ export default function SalesContractManagement({
                     </div>
                   </div>
 
+                  </>}
                   {/* Items Preview Table */}
                   <div className="sc-import-preview-table-shell">
+                    <ImportPianoReview session={pdfSession.current} draft={importPreview} showHeader={false} items={importCategoryTab === "PIANO" ? paginatedPreviewItems : []}
+                      onInvalid={setInvalidItem} onChange={setImportPreview}>
                     <div className="sc-import-preview-table-scroll">
                       <table className="sc-table" style={{ fontSize: "12px" }}>
                         <thead>
@@ -3660,7 +3650,7 @@ export default function SalesContractManagement({
                             </tr>
                           ) : (
                             paginatedPreviewItems.map((it, idx) => {
-                              const actualIdx = (previewPage - 1) * PREVIEW_PAGE_SIZE + idx + 1;
+                              const actualIdx = (previewPage - 1) * previewPageSize + idx + 1;
                               const isNew = it.condition === "New";
 
                               const matchedShortageItem = shortageMatchInfo.newToMissingMap.get(it);
@@ -3844,20 +3834,25 @@ export default function SalesContractManagement({
                     {/* Import preview pagination */}
                     {filteredPreviewItems.length > 0 && (
                       <div className="sc-pagination" style={{ borderTop: "1px solid #e2e8f0" }}>
-                        <PaginationSummary count={Math.min(PREVIEW_PAGE_SIZE, Math.max(0, filteredPreviewItems.length - (previewPage - 1) * PREVIEW_PAGE_SIZE))} total={filteredPreviewItems.length} label="sản phẩm" />
-                        <Pagination page={previewPage} totalPages={totalPreviewPages} onChange={setPreviewPage} pageSize={PREVIEW_PAGE_SIZE} onPageSizeChange={(size) => { setPreviewPageSize(size); setPreviewPage(1); }} />
+                        <label className="sc-preview-page-size">Số dòng <select value={previewPageSize} onChange={event => setPreviewPageSize(Number(event.target.value))}>
+                          {[10, 20, 50].map(size => <option key={size} value={size}>{size}</option>)}
+                        </select></label>
+                        <PaginationSummary count={Math.min(previewPageSize, Math.max(0, filteredPreviewItems.length - (previewPage - 1) * previewPageSize))} total={filteredPreviewItems.length} label="sản phẩm" />
+                        <Pagination page={previewPage} totalPages={totalPreviewPages} onChange={setPreviewPage} />
                       </div>
                     )}
+                    </ImportPianoReview>
+
                   </div>
                 </div>
               )}
-            </div>
+            </ImportPdfPanel>
 
             <div className="sc-modal-footer">
               <button
                 type="button"
                 className="sbm-btn sbm-btn-outline"
-                onClick={() => setIsImportModalOpen(false)}
+                onClick={closeContractImport}
               >
                 Hủy
               </button>
@@ -3866,7 +3861,7 @@ export default function SalesContractManagement({
                   type="button"
                   className="sbm-btn sc-btn-primary"
                   onClick={handleSaveImportedContract}
-                  disabled={isDuplicateContractNo && existingContractHasInvoice}
+                  disabled={invalidItem || (isDuplicateContractNo && existingContractHasInvoice)}
                   style={
                     isDuplicateContractNo && existingContractHasInvoice
                       ? { opacity: 0.5, cursor: "not-allowed", backgroundColor: "#94a3b8", borderColor: "#94a3b8" }
@@ -4292,7 +4287,7 @@ export default function SalesContractManagement({
               {(editingContract.items?.length || 0) > 0 && (
                 <div className="sc-pagination" style={{ border: "1px solid #e2e8f0", borderTop: "none", borderRadius: "0 0 10px 10px", marginBottom: "10px" }}>
                   <PaginationSummary count={Math.min(EDIT_PAGE_SIZE, Math.max(0, editingContract.items.length - (editItemsPage - 1) * EDIT_PAGE_SIZE))} total={editingContract.items.length} label="sản phẩm" />
-                  <Pagination page={editItemsPage} totalPages={Math.ceil(editingContract.items.length / EDIT_PAGE_SIZE)} onChange={setEditItemsPage} pageSize={EDIT_PAGE_SIZE} onPageSizeChange={(size) => { setEditPageSize(size); setEditItemsPage(1); }} />
+                  <Pagination page={editItemsPage} totalPages={Math.ceil(editingContract.items.length / EDIT_PAGE_SIZE)} onChange={setEditItemsPage} />
                 </div>
               )}
             </div>
@@ -4582,7 +4577,7 @@ export default function SalesContractManagement({
                     )}
                     <div className="sc-contract-detail-pagination">
                       <PaginationSummary count={Math.min(detailPageSize, Math.max(0, detailVisibleItems.length - (detailProductPage - 1) * detailPageSize))} total={detailVisibleItems.length} label="sản phẩm" />
-                      <Pagination page={detailProductPage} totalPages={totalDetailProductPages} onChange={setDetailProductPage} pageSize={detailPageSize} onPageSizeChange={(size) => { setDetailPageSize(size); setDetailProductPage(1); }} />
+                      <Pagination page={detailProductPage} totalPages={totalDetailProductPages} onChange={setDetailProductPage} />
                     </div>
                   </section>
                 </div>
@@ -4717,7 +4712,7 @@ export default function SalesContractManagement({
                   <tfoot>
                     <tr>
                       <td colSpan={6} style={{ fontWeight: "bold" }}>
-                        TOTAL: {selectedContract.containerDetails || "1 x 40ftHQ CONTAINER"} {selectedContract.totalUnits}UNITS.
+                        TOTAL: {stripContainerTotal(selectedContract.containerDetails) || "1 x 40ftHQ CONTAINER"} {selectedContract.totalUnits}UNITS.
                       </td>
                       <td colSpan={2} style={{ fontWeight: "bold", textAlign: "right" }}>C.I.F. TOTAL:</td>
                       <td colSpan={2} style={{ fontWeight: "bold", textAlign: "right", fontSize: "13px" }}>
@@ -4731,7 +4726,7 @@ export default function SalesContractManagement({
                 {!pdfContractPending && filteredDocItems.length > 0 && (
                   <div className="sc-pagination" style={{ margin: "12px 0 16px 0", border: "1px solid #cbd5e1", borderRadius: "8px" }}>
                     <PaginationSummary count={docViewAll ? filteredDocItems.length : Math.min(DOC_PAGE_SIZE, Math.max(0, filteredDocItems.length - (docPage - 1) * DOC_PAGE_SIZE))} total={filteredDocItems.length} label="sản phẩm" />
-                    <Pagination page={docPage} totalPages={totalDocPages} onChange={setDocPage} pageSize={DOC_PAGE_SIZE} onPageSizeChange={(size) => { setDocPageSize(size); setDocPage(1); }} disabled={docViewAll} />
+                    <Pagination page={docPage} totalPages={totalDocPages} onChange={setDocPage} disabled={docViewAll} />
                   </div>
                 )}
 
@@ -5063,7 +5058,7 @@ export default function SalesContractManagement({
       {/* ================= MODAL 6: IMPORT COMMERCIAL INVOICE & RECONCILIATION AFTER PAID PHASE 2 ================= */}
       {invoiceModalContract && (
         <div className={`sc-rec-modal-backdrop ${reconciliationContractNo ? "sc-rec-detail-page" : ""}`} onClick={() => !reconciliationContractNo && closeReconciliationDetail()}>
-          <div className="sc-rec-modal-container" onClick={(e) => e.stopPropagation()}>
+          <div inert={invoiceImportSave.saving ? "" : undefined} aria-busy={invoiceImportSave.saving} className="sc-rec-modal-container" onClick={(e) => e.stopPropagation()}>
             <div className="sc-rec-modal-header">
               <div className="sc-rec-modal-title">
                 <div className="sc-rec-icon-badge">
@@ -5081,9 +5076,10 @@ export default function SalesContractManagement({
               </button>
             </div>
 
-            <div className="sc-rec-modal-body">
+            <ImportPdfPanel file={invoiceSource} bodyClassName="sc-rec-modal-body">
               {/* Contract Meta Strip */}
               <div className="sc-rec-contract-strip">
+                <ImportPdfToggle disabled={invalidItem} />
                 <div className="sc-rec-meta-item">
                   <span className="sc-rec-meta-k">HỢP ĐỒNG:</span>
                   <span className="sc-rec-meta-v" style={{ fontFamily: "monospace", fontSize: "13.5px", fontWeight: 700 }}>
@@ -5114,6 +5110,16 @@ export default function SalesContractManagement({
                   <span className="sc-rec-meta-v" style={{ color: "#166534", fontWeight: 700, fontSize: "13.5px" }}>¥{Number(invoiceModalContract.totalAmount || 0).toLocaleString()} JPY</span>
                 </div>
               </div>
+              {invoiceSource && !invoiceModalPreview && <p role="status">{pdfProgress}</p>}
+
+
+
+              {invoiceSource && invoiceModalPreview && <ImportPianoReview session={pdfPassword.session.current} key={invoiceImportVersion.current} draft={invoiceModalPreview} reconciliation={invoiceModalReconcile}
+                onInvalid={setInvalidItem} disabled={invoiceImportSave.saving}
+                onChange={next => {
+                  setInvoiceModalPreview(next);
+                  setInvoiceModalReconcile(invoiceService.reconcile(next, invoiceModalContract));
+                }} />}
 
               {/* Instant Reconciliation View */}
               {invoiceModalPreview && invoiceModalReconcile ? (
@@ -5324,11 +5330,12 @@ export default function SalesContractManagement({
                       {paginatedInvoiceModalRows.length === 0 ? (
                         <p className="sc-rec-mobile-empty">{invoiceModalRecSearch ? `Không tìm thấy dòng đối chiếu nào khớp với "${invoiceModalRecSearch}"` : "Không có dòng đối chiếu nào trong danh mục này."}</p>
                       ) : paginatedInvoiceModalRows.map((row, index) => (
-                        <ReconciliationMobileCard key={row.key || index} row={row} index={(invoiceModalRecPage - 1) * invoiceRecPageSize + index + 1} />
+                        <ReconciliationMobileCard key={row.key || index} row={row} index={(invoiceModalRecPage - 1) * invoiceRecPageSize + index + 1}
+                          invoiceEditing={invoiceSource && invoiceModalPreview ? {draft: invoiceModalPreview, onChange: updateInvoiceDraft, onInvalid: reportInvoiceCellError, onRemove: removeInvoiceRow, rowActionsDisabled: invoiceCellErrors.size > 0, disabled: invoiceImportSave.saving || invalidItem} : null} />
                       ))}
                     </div>
                   ) : <div className="sc-rec-table-wrapper">
-                    <table className="sc-rec-table">
+                    <table className="sc-rec-table document-comparison-table">
                       <thead>
                         <tr style={{ position: "sticky", top: 0, zIndex: 2, background: "#f8fafc" }}>
                           <th
@@ -5344,7 +5351,7 @@ export default function SalesContractManagement({
                             STT
                           </th>
                           <th
-                            colSpan={4}
+                            colSpan={reconciliationFields.length}
                             style={{
                               textAlign: "center",
                               background: "#eef2ff",
@@ -5374,7 +5381,7 @@ export default function SalesContractManagement({
                             ⟷
                           </th>
                           <th
-                            colSpan={4}
+                            colSpan={reconciliationFields.length}
                             style={{
                               textAlign: "center",
                               background: "#f0fdf4",
@@ -5390,40 +5397,15 @@ export default function SalesContractManagement({
                           </th>
                         </tr>
                         <tr style={{ position: "sticky", top: "33px", zIndex: 1, background: "#f8fafc" }}>
-                          {/* Symmetrical Columns for Contract (A) */}
-                          <th style={{ minWidth: "150px", borderRight: "1px solid #e2e8f0", borderBottom: "1px solid #cbd5e1" }}>
-                            Sản phẩm
-                          </th>
-                          <th style={{ minWidth: "105px", borderRight: "1px solid #e2e8f0", borderBottom: "1px solid #cbd5e1" }}>
-                            Số Serial
-                          </th>
-                          <th style={{ width: "45px", textAlign: "center", borderRight: "1px solid #e2e8f0", borderBottom: "1px solid #cbd5e1" }}>
-                            SL
-                          </th>
-                          <th style={{ width: "95px", textAlign: "right", borderRight: "2px solid #cbd5e1", borderBottom: "1px solid #cbd5e1" }}>
-                            Đơn Giá
-                          </th>
-
-                          {/* Symmetrical Columns for Invoice (A) */}
-                          <th style={{ minWidth: "150px", borderRight: "1px solid #e2e8f0", borderBottom: "1px solid #cbd5e1" }}>
-                            Sản phẩm
-                          </th>
-                          <th style={{ minWidth: "105px", borderRight: "1px solid #e2e8f0", borderBottom: "1px solid #cbd5e1" }}>
-                            Số Serial
-                          </th>
-                          <th style={{ width: "45px", textAlign: "center", borderRight: "1px solid #e2e8f0", borderBottom: "1px solid #cbd5e1" }}>
-                            SL
-                          </th>
-                          <th style={{ width: "95px", textAlign: "right", borderBottom: "1px solid #cbd5e1" }}>
-                            Đơn Giá
-                          </th>
+                          <ReconciliationColumnHeaders currency={invoiceModalPreview.currency} />
+                          <ReconciliationColumnHeaders currency={invoiceModalPreview.currency} />
                         </tr>
                       </thead>
                       <tbody>
                         {paginatedInvoiceModalRows.length === 0 ? (
                           <tr>
                             <td
-                              colSpan={10}
+                              colSpan={reconciliationFields.length * 2 + 2}
                               style={{
                                 textAlign: "center",
                                 padding: "36px 16px",
@@ -5485,60 +5467,9 @@ export default function SalesContractManagement({
                                 {realIdx}
                               </td>
 
-                              {/* CONTRACT COLUMNS (A) */}
-                              {isExcess && !r.contractItem ? (
-                                <td
-                                  colSpan={4}
-                                  style={{
-                                    textAlign: "center",
-                                    color: "#991b1b",
-                                    fontStyle: "italic",
-                                    fontWeight: 600,
-                                    background: "#fee2e2",
-                                    borderRight: "2px solid #cbd5e1",
-                                  }}
-                                >
-                                  — Không có trong Hợp đồng (Hàng thừa trên Invoice) —
-                                </td>
-                              ) : (
-                                <>
-                                  <td style={{ borderRight: "1px solid #e2e8f0" }}>
-                                    <div style={{ fontWeight: 600, color: "#1e293b" }}>
-                                      {[r.contractItem?.maker, r.contractItem?.modelNo].filter(Boolean).join(" ")
-                                        || [r.maker, r.modelNo].filter(Boolean).join(" ")
-                                        || r.contractItem?.usedInstrument
-                                        || r.type
-                                        || "—"}
-                                    </div>
-                                    {(() => {
-                                      const main = [r.contractItem?.maker, r.contractItem?.modelNo].filter(Boolean).join(" ")
-                                        || [r.maker, r.modelNo].filter(Boolean).join(" ");
-                                      const sub = r.contractItem?.type || r.contractItem?.usedInstrument || r.type;
-                                      if (!main || !sub || sub === main) return null;
-                                      return (
-                                        <small style={{ color: "#64748b", fontSize: "10.5px" }}>
-                                          {sub}
-                                        </small>
-                                      );
-                                    })()}
-                                  </td>
-                                  <td style={{ borderRight: "1px solid #e2e8f0", fontFamily: "monospace", fontWeight: 600 }}>
-                                    {isMissingInfo && !r.contractSerial && !r.contractItem?.serialNo ? (
-                                      <span style={{ color: "#0369a1", background: "#e0f2fe", padding: "2px 6px", borderRadius: "4px", fontSize: "11px", fontWeight: 600 }}>
-                                        Chưa có Serial
-                                      </span>
-                                    ) : (
-                                      r.contractSerial || r.contractItem?.serialNo || r.serialNo || "—"
-                                    )}
-                                  </td>
-                                  <td style={{ textAlign: "center", fontWeight: 600, borderRight: "1px solid #e2e8f0" }}>
-                                    {r.contractQty !== undefined ? r.contractQty : (r.contractItem?.quantity || 1)}
-                                  </td>
-                                  <td style={{ textAlign: "right", color: "#334155", borderRight: "2px solid #cbd5e1" }}>
-                                    {r.contractPrice > 0 ? `¥${r.contractPrice.toLocaleString()}` : "—"}
-                                  </td>
-                                </>
-                              )}
+                              {isExcess && !r.contractItem ? <td colSpan={reconciliationFields.length} className="document-missing-item">
+                                — Không có trong Hợp đồng (Hàng thừa trên Invoice) —
+                              </td> : <ReconciliationItemCells row={r} side="contract" currency={invoiceModalPreview.currency} />}
 
                               {/* COMPARISON ICON ⟷ */}
                               <td
@@ -5560,97 +5491,12 @@ export default function SalesContractManagement({
                                 )}
                               </td>
 
-                              {/* INVOICE COLUMNS (A) */}
-                              {isShortage && !r.invoiceItem ? (
-                                <td
-                                  colSpan={4}
-                                  style={{
-                                    textAlign: "center",
-                                    color: "#dc2626",
-                                    fontStyle: "italic",
-                                    fontWeight: 600,
-                                    background: "#fee2e2",
-                                  }}
-                                >
-                                  — Thiếu trong Invoice (Bên bán chưa xuất hàng) —
-                                </td>
-                              ) : (
-                                <>
-                                  <td style={{ borderRight: "1px solid #e2e8f0" }}>
-                                    <div
-                                      style={{
-                                        fontWeight: 600,
-                                        color: isModelMismatch ? "#b45309" : "#1e293b",
-                                        background: isModelMismatch ? "#fde68a" : "transparent",
-                                        padding: isModelMismatch ? "1px 4px" : "0",
-                                        borderRadius: "3px",
-                                        display: "inline-block",
-                                      }}
-                                    >
-                                      {[r.invoiceItem?.maker, r.invoiceItem?.modelNo].filter(Boolean).join(" ")
-                                        || [r.maker, r.modelNo].filter(Boolean).join(" ")
-                                        || r.invoiceItem?.usedInstrument
-                                        || r.type
-                                        || "—"}
-                                    </div>
-                                    {(() => {
-                                      const main = [r.invoiceItem?.maker, r.invoiceItem?.modelNo].filter(Boolean).join(" ")
-                                        || [r.maker, r.modelNo].filter(Boolean).join(" ");
-                                      const sub = r.invoiceItem?.type || r.invoiceItem?.usedInstrument || r.type;
-                                      if (!main || !sub || sub === main) return null;
-                                      return (
-                                        <small style={{ color: "#64748b", fontSize: "10.5px", display: "block" }}>
-                                          {sub}
-                                        </small>
-                                      );
-                                    })()}
-                                  </td>
-                                  <td
-                                    style={{
-                                      borderRight: "1px solid #e2e8f0",
-                                      fontFamily: "monospace",
-                                      fontWeight: 700,
-                                    }}
-                                  >
-                                    {isMissingInfo && !r.invoiceSerial && !r.invoiceItem?.serialNo ? (
-                                      <span style={{ color: "#0369a1", background: "#e0f2fe", padding: "2px 6px", borderRadius: "4px", fontSize: "11px", fontWeight: 600 }}>
-                                        Chưa có Serial
-                                      </span>
-                                    ) : (
-                                      <span
-                                        style={{
-                                          color: isSerialMismatch ? "#b45309" : "#0f172a",
-                                          background: isSerialMismatch ? "#fde68a" : "transparent",
-                                          padding: isSerialMismatch ? "2px 5px" : "0",
-                                          borderRadius: "4px",
-                                        }}
-                                      >
-                                        {r.invoiceSerial || r.invoiceItem?.serialNo || r.serialNo || "—"}
-                                      </span>
-                                    )}
-                                  </td>
-                                  <td style={{ textAlign: "center", fontWeight: 600, borderRight: "1px solid #e2e8f0" }}>
-                                    {r.invoiceQty !== undefined ? r.invoiceQty : (r.invoiceItem?.quantity || 1)}
-                                  </td>
-                                  <td
-                                    style={{
-                                      textAlign: "right",
-                                      fontWeight: isPriceMismatch ? 700 : 500,
-                                      color: isPriceMismatch ? "#b45309" : "#166534",
-                                    }}
-                                  >
-                                    <span
-                                      style={{
-                                        background: isPriceMismatch ? "#fde68a" : "transparent",
-                                        padding: isPriceMismatch ? "2px 5px" : "0",
-                                        borderRadius: "4px",
-                                      }}
-                                    >
-                                      {r.invoicePrice > 0 ? `¥${r.invoicePrice.toLocaleString()}` : "—"}
-                                    </span>
-                                  </td>
-                                </>
-                              )}
+                              {isShortage && !r.invoiceItem ? <td colSpan={reconciliationFields.length} className="document-missing-item">
+                                — Thiếu trong Invoice (Bên bán chưa xuất hàng) —
+                              </td> : invoiceSource && invoiceModalPreview ? <InvoiceReconciliationCells draft={invoiceModalPreview} row={r}
+                                  onChange={updateInvoiceDraft} onInvalid={reportInvoiceCellError}
+                                  onRemove={removeInvoiceRow} rowActionsDisabled={invoiceCellErrors.size > 0}
+                                  disabled={invoiceImportSave.saving || invalidItem} /> : <ReconciliationItemCells row={r} side="invoice" currency={invoiceModalPreview.currency} />}
                             </tr>
                           );
                         })
@@ -5659,11 +5505,18 @@ export default function SalesContractManagement({
                     </table>
                   </div>}
 
+                  {invoiceSource && invoiceModalPreview && <div className="invoice-comparison-footer">
+                    <button type="button" className="ocr-action" onClick={addInvoiceRow}
+                      disabled={invoiceImportSave.saving || invalidItem || invoiceCellErrors.size > 0}>
+                      <PlusCircle size={16} aria-hidden="true" /> Thêm dòng Invoice
+                    </button>
+                  </div>}
+
                   {/* Pagination for Reconciliation Table */}
                   {invoiceModalFilteredRows.length > 0 && (
                     <div className="sc-rec-pagination">
                       <PaginationSummary count={Math.min(invoiceRecPageSize, Math.max(0, invoiceModalFilteredRows.length - (invoiceModalRecPage - 1) * invoiceRecPageSize))} total={invoiceModalFilteredRows.length} label="mục đối chiếu" />
-                      <Pagination page={invoiceModalRecPage} totalPages={totalInvoiceModalRecPages} onChange={setInvoiceModalRecPage} pageSize={invoiceRecPageSize} onPageSizeChange={(size) => { setInvoiceRecPageSize(size); setInvoiceModalRecPage(1); }} />
+                      <Pagination page={invoiceModalRecPage} totalPages={totalInvoiceModalRecPages} onChange={setInvoiceModalRecPage} />
                     </div>
                   )}
                 </>
@@ -5684,7 +5537,7 @@ export default function SalesContractManagement({
                   </button>
                 </div>
               )}
-            </div>
+            </ImportPdfPanel>
 
             <div className="sc-rec-modal-footer">
               <div className="sc-rec-footer-navigation">
@@ -5704,7 +5557,7 @@ export default function SalesContractManagement({
                   <FileText size={14} /> Chi Tiết Sales Contract
                 </button>
 
-                {onNavigateToInvoices && invoiceModalPreview && (
+                {!invoiceSource && onNavigateToInvoices && invoiceModalPreview && (
                   <button
                     type="button"
                     className="sbm-btn sbm-btn-outline"
@@ -5725,7 +5578,7 @@ export default function SalesContractManagement({
 
               <div className="sc-rec-footer-actions">
                 {/* Sau trạng thái Đơn hàng đã đến cảng [] thì MỚI ĐẾN Tạo phiếu nhập kho */}
-                {invoiceModalPreview && onCreateReceiving && (invoiceModalContract.status === "ArrivedAtPort" || invoiceModalPreview?.status === "ArrivedAtPort" || isInvoiceModalAtWarehouse) && (
+                {!invoiceSource && invoiceModalPreview && onCreateReceiving && (invoiceModalContract.status === "ArrivedAtPort" || invoiceModalPreview?.status === "ArrivedAtPort" || isInvoiceModalAtWarehouse) && (
                   <button
                     type="button"
                     className="sbm-btn sc-btn-primary"
@@ -5778,7 +5631,11 @@ export default function SalesContractManagement({
                   {reconciliationContractNo && <ChevronLeft size={16} />} {reconciliationContractNo ? "Quay lại" : "Đóng"}
                 </button>
 
-                {isActiveInvoice(invoiceModalPreview) && (invoiceModalContract.status === "PendingConfirmation_Discrepancy" ||
+                {invoiceSource && invoiceModalPreview && <button type="button" className="sbm-btn sc-btn-primary"
+                  disabled={invalidItem || invoiceImportSave.saving || Boolean(importingContractId)} onClick={handleSaveInvoiceFromModal}>
+                  <Check size={16} /> Lưu Commercial Invoice
+                </button>}
+                {!invoiceSource && isActiveInvoice(invoiceModalPreview) && (invoiceModalContract.status === "PendingConfirmation_Discrepancy" ||
                   invoiceModalContract.status === "PendingConfirmation_Matched" ||
                   invoiceModalContract.status === "Matched" ||
                   invoiceModalContract.status === "Discrepancy" ||

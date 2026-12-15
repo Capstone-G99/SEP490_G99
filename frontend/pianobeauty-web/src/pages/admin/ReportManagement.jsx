@@ -223,7 +223,7 @@ export default function ReportManagement() {
       ...activityStatus(item.status),
     }));
   }, [inventorySummary]);
-  const [activityPageSize, setActivityPageSize] = useState(() => isMobile ? 3 : 10);
+  const activityPageSize = 10;
   const activityPageCount = Math.max(1, Math.ceil(filteredActivityRows.length / activityPageSize));
   const currentActivityPage = Math.min(activityPage, activityPageCount);
   const activityStart = (currentActivityPage - 1) * activityPageSize;
@@ -396,7 +396,7 @@ export default function ReportManagement() {
             </table></div>
             <nav className="report-pagination" aria-label="Phân trang hoạt động gần đây">
               <PaginationSummary count={activityRows.length} total={filteredActivityRows.length} label="hoạt động" />
-              {filteredActivityRows.length > 0 && <Pagination page={currentActivityPage} totalPages={activityPageCount} onChange={changeActivityPage} pageSize={activityPageSize} onPageSizeChange={(size) => { setActivityPageSize(size); changeActivityPage(1); }} />}
+              {filteredActivityRows.length > 0 && <Pagination page={currentActivityPage} totalPages={activityPageCount} onChange={changeActivityPage} />}
             </nav>
           </article>
         </section>

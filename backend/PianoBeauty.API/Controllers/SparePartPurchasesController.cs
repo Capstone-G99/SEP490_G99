@@ -90,7 +90,8 @@ public sealed class SparePartPurchasesController(PianoBeautyDbContext db, ICurre
         if (!Guid.TryParse(input.RequestId, out _) || string.IsNullOrWhiteSpace(input.SourceName) || input.SourceName.Length > 255
             || input.OrderReference?.Length > 255 || input.Notes?.Length > 2000 || input.ReceivedAt == default)
             return Error(400, "Cần mã yêu cầu hợp lệ, nguồn mua và ngày nhận hàng.");
-        if (input.ReceivedAt.Date > DateTime.UtcNow.Date)
+        // Receipt dates are entered in Vietnam time, even when the API runs in UTC.
+        if (input.ReceivedAt.ToUniversalTime().AddHours(7).Date > DateTime.UtcNow.AddHours(7).Date)
             return Error(400, "Ngày nhập kho không được nằm trong tương lai.");
         if (input.ShippingCost < 0 || input.ShippingCost > 1_000_000_000_000m || decimal.Round(input.ShippingCost, 2) != input.ShippingCost)
             return Error(400, "Phí ship không hợp lệ.");
@@ -176,10 +177,12 @@ public sealed class SparePartPurchasesController(PianoBeautyDbContext db, ICurre
                             && Key(item.Unit) == Key(line.Unit) && Key(item.Category) == Key(line.Category));
                         if (accessory is null)
                         {
-                            accessory = new Accessory { AccessoryCode = "PK" + Guid.NewGuid().ToString("N")[..12].ToUpperInvariant(),
+                            accessory = new Accessory { AccessoryCode = AccessoryCodeAllocator.TemporaryPrefix + Guid.NewGuid().ToString("N"),
                                 AccessoryName = line.PartName.Trim(), Category = line.Category?.Trim(), Unit = line.Unit.Trim(),
                                 StockQuantity = 0, PurchasePrice = 0, UnitPrice = 0, CreatedAt = DateTime.UtcNow, UpdatedAt = DateTime.UtcNow };
-                            db.Accessories.Add(accessory); await db.SaveChangesAsync(ct); accessories.Add(accessory);
+                            db.Accessories.Add(accessory); await db.SaveChangesAsync(ct);
+                            await AccessoryCodeAllocator.AssignAsync(db, accessory, ct);
+                            await db.SaveChangesAsync(ct); accessories.Add(accessory);
                         }
                     }
                     var group = resolvedAccessories.FindIndex(item => item.Accessory.AccessoryId == accessory.AccessoryId);
@@ -187,7 +190,18 @@ public sealed class SparePartPurchasesController(PianoBeautyDbContext db, ICurre
                     else resolvedAccessories.Add((accessory, [.. line.Boxes]));
                 }
                 var shipping = SparePartPurchaseCosting.AllocateShipping(input.ShippingCost, resolved.Count + resolvedAccessories.Count);
-                var code = "PN-LK-" + DateTime.UtcNow.ToString("yyyyMMdd") + "-" + Guid.NewGuid().ToString("N")[..8].ToUpperInvariant();
+                var receipt = new SparePartPurchaseReceipt { RequestId = input.RequestId, RequestHash = hash,
+                    ReceiptCode = Guid.NewGuid().ToString("N"), SourceName = input.SourceName.Trim(),
+                    OrderReference = input.OrderReference?.Trim(), ReceivedAt = input.ReceivedAt,
+                    CreatedAt = DateTime.UtcNow, CreatedBy = actor.UserId.Value, ShippingCost = input.ShippingCost };
+                db.SparePartPurchaseReceipts.Add(receipt);
+                await db.SaveChangesAsync(ct);
+                var sequence = receipt.Id;
+                var prefix = resolved.Count == 0 ? "PN-PK" : "PN-LK";
+                var code = $"{prefix}-{sequence:D4}";
+                while (await db.SparePartPurchaseReceipts.AnyAsync(existing => existing.Id != receipt.Id && existing.ReceiptCode == code, ct))
+                    code = $"{prefix}-{++sequence:D4}";
+                receipt.ReceiptCode = code;
                 var snapshots = new List<LineSnapshot>();
                 for (var index = 0; index < resolved.Count; index++)
                 {
@@ -257,12 +271,10 @@ public sealed class SparePartPurchasesController(PianoBeautyDbContext db, ICurre
                         Math.Round((goods + shipping[shippingIndex]) / quantity, 2, MidpointRounding.AwayFromZero), average,
                         previousQuantity + quantity, entrySnapshots, "ACCESSORY", accessory.AccessoryId));
                 }
-                var receipt = new SparePartPurchaseReceipt { RequestId = input.RequestId, RequestHash = hash, ReceiptCode = code,
-                    SourceName = input.SourceName.Trim(), OrderReference = input.OrderReference?.Trim(), ReceivedAt = input.ReceivedAt,
-                    CreatedAt = DateTime.UtcNow, CreatedBy = actor.UserId.Value, ShippingCost = input.ShippingCost,
-                    GoodsTotal = snapshots.Sum(l => l.GoodsAmount), TotalCost = snapshots.Sum(l => l.GoodsAmount) + input.ShippingCost,
-                    DetailsJson = JsonSerializer.Serialize(new ReceiptDetails(input.Notes, snapshots), Json) };
-                db.SparePartPurchaseReceipts.Add(receipt); await db.SaveChangesAsync(ct);
+                receipt.GoodsTotal = snapshots.Sum(line => line.GoodsAmount);
+                receipt.TotalCost = receipt.GoodsTotal + input.ShippingCost;
+                receipt.DetailsJson = JsonSerializer.Serialize(new ReceiptDetails(input.Notes, snapshots), Json);
+                await db.SaveChangesAsync(ct);
                 if (tx is not null) await tx.CommitAsync(ct);
                 response = Ok(View(receipt));
             });

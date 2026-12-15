@@ -1,9 +1,12 @@
+import { stripContainerTotal } from "./containerDescription.js";
+import { readImportPdf } from "./pdfImportReview.js";
+import { getImportItemTotals } from "./importItemDraft.js";
 import * as XLSX from "xlsx";
 import * as pdfjsLib from "pdfjs-dist";
 import pdfWorker from "pdfjs-dist/build/pdf.worker.min.mjs?url";
 import { EPCO_SALES_CONTRACT_INITIAL } from "./salesContractSampleData.js";
 import axiosClient from "../api/axiosClient.js";
-import { extractSalesContractPdfLines, parseSalesContractPdfRow } from "./salesContractPdfText.js";
+import { parseSalesContractPdfRow } from "./salesContractPdfText.js";
 import { findActiveInvoice, isActiveInvoice, clearContractInvoiceLink } from "./invoiceLifecycle.js";
 
 if (typeof window !== "undefined" && pdfjsLib && pdfjsLib.GlobalWorkerOptions) {
@@ -37,7 +40,7 @@ export const toHalfWidth = (str) => {
 };
 
 export const cleanContainerName = (val) => {
-  const raw = String(val || "").trim();
+  const raw = stripContainerTotal(val);
   if (!raw) return "40ftHQ CONTAINER";
   // Bỏ phần quy cách số lượng container ở đầu: "1 x ", "1X ", "\d+ x "
   let cleaned = raw.replace(/^\s*\d+\s*[xX*]\s*/, "");
@@ -110,39 +113,15 @@ export const syncContractWithLinkedInvoice = (contract, invoice) => {
 export const salesContractService = {
   validateContractFileName,
   syncContractWithLinkedInvoice,
-  async saveOriginalPdf(contractNo, file) {
-    if (!contractNo || !file || (file.type !== "application/pdf" && !/\.pdf$/i.test(file.name || ""))) return false;
-    // Save locally first so a temporarily unavailable/outdated backend never
-    // makes an otherwise successful contract import fail.
-    const db = await openOriginalPdfDb();
-    try {
-      await new Promise((resolve, reject) => {
-        const transaction = db.transaction(ORIGINAL_PDF_STORE, "readwrite");
-        transaction.objectStore(ORIGINAL_PDF_STORE).put({
-          contractNo: String(contractNo).trim().toLowerCase(),
-          fileName: file.name || `${contractNo}.pdf`,
-          mimeType: file.type || "application/pdf",
-          blob: file,
-          savedAt: new Date().toISOString(),
-        });
-        transaction.oncomplete = resolve;
-        transaction.onerror = () => reject(transaction.error);
-      });
-    } finally {
-      db.close();
-    }
-
-    try {
-      const formData = new FormData();
-      formData.append("file", file, file.name || `${contractNo}.pdf`);
-      await axiosClient.post(`/api/v1/sales-contracts/${encodeURIComponent(contractNo)}/original-pdf`, formData, {
-        headers: { "Content-Type": "multipart/form-data" },
-      });
-    } catch (error) {
-      console.warn("Original PDF was saved locally but could not be uploaded to the server:", error?.message);
-    }
-
-    return true;
+  async saveOriginalPdf(contractId, file) {
+    const formData = new FormData();
+    formData.append("file", file);
+    const response = await axiosClient.post(
+      `/api/v1/sales-contracts/${encodeURIComponent(contractId)}/original-pdf`,
+      formData,
+      { headers: { "Content-Type": undefined } }
+    );
+    return response.data;
   },
 
   async getOriginalPdf(contractNo) {
@@ -176,15 +155,6 @@ export const salesContractService = {
         request.onsuccess = () => resolve(request.result || null);
         request.onerror = () => reject(request.error);
       });
-      if (localPdf?.blob) {
-        // Best-effort migration for PDFs imported before server-side storage
-        // was available. Do not delay opening the local file.
-        const formData = new FormData();
-        formData.append("file", localPdf.blob, localPdf.fileName || `${contractNo}.pdf`);
-        axiosClient.post(`/api/v1/sales-contracts/${encodeURIComponent(contractNo)}/original-pdf`, formData, {
-          headers: { "Content-Type": "multipart/form-data" },
-        }).catch(() => {});
-      }
       return localPdf;
     } finally {
       db.close();
@@ -220,6 +190,7 @@ export const salesContractService = {
         }
 
         const items = (c.items || []).map((it) => {
+          if (it.manuallyReviewed) return it;
           let modelNo = toHalfWidth(it.modelNo || "").trim();
           let serialNo = toHalfWidth(it.serialNo || "").trim();
           if (/^HP245D\b/i.test(modelNo) && (/(ZL|Z\s*L|ＺＬ)/i.test(modelNo) || !serialNo || serialNo === "52413")) {
@@ -292,6 +263,7 @@ export const salesContractService = {
           }
 
           items = (items || []).map((it) => {
+            if (it.manuallyReviewed) return it;
             let maker = toHalfWidth(it.maker || "").trim();
             let modelNo = toHalfWidth(it.modelNo || "").trim();
             let serialNo = toHalfWidth(it.serialNo || "").trim();
@@ -345,8 +317,8 @@ export const salesContractService = {
             originalTotalAmount: originalAmount,
             originalTotalUnits: originalUnits,
             currency: c.currency || "JPY",
-            containerDetails: c.containerInfo || "Container 1",
-            containerName: c.containerInfo || "Container 1",
+            containerDetails: stripContainerTotal(c.containerInfo) || "Container 1",
+            containerName: stripContainerTotal(c.containerInfo) || "Container 1",
             status,
             shortageNotes: c.shortageNotes || "",
             bankDetails,
@@ -400,14 +372,11 @@ export const salesContractService = {
     
     // Auto-calculate totals
     const items = contract.items || [];
-    const totalAmount = items.reduce((sum, item) => sum + (Number(item.price || 0) * Number(item.quantity || 1)), 0);
-    const totalUnits = items.reduce((sum, item) => {
-      const isBenchOrAccessory = /bench|ghế|phụ kiện|accessory/i.test(item.usedInstrument || "");
-      return isBenchOrAccessory ? sum : sum + Number(item.quantity || 1);
-    }, 0);
+    const { totalAmount, totalUnits } = getImportItemTotals(items);
 
     const mappedItems = items.map((it, idx) => ({
       no: idx + 1,
+      ...(it.manuallyReviewed && { manuallyReviewed: true }),
       usedInstrument: it.usedInstrument || "UPRIGHT PIANO",
       condition: it.condition || (/new|mới/i.test(it.usedInstrument || "") ? "New" : "Used"),
       maker: (it.maker || "").trim(),
@@ -429,9 +398,9 @@ export const salesContractService = {
       contractId: contract.contractId || `SC-${Date.now()}`,
       contractNo: (contract.contractNo || "").trim(),
       totalAmount,
-      totalUnits: totalUnits || items.reduce((s, i) => s + Number(i.quantity || 1), 0),
+      totalUnits,
       originalTotalAmount: totalAmount,
-      originalTotalUnits: totalUnits || items.reduce((s, i) => s + Number(i.quantity || 1), 0),
+      originalTotalUnits: totalUnits,
       status: contract.status || "Confirmed",
       updatedAt: now,
       items: mappedItems,
@@ -511,18 +480,10 @@ export const salesContractService = {
     return filtered;
   },
 
-  async updateStatus(id, newStatus, extraData = {}) {
+  async updateStatus(id, newStatus, extraData = {}, { requireSync = false } = {}) {
     const list = this.getAll();
     const idx = list.findIndex((c) => String(c.contractId) === String(id) || String(c.contractNo) === String(id));
     if (idx >= 0) {
-      list[idx] = {
-        ...list[idx],
-        status: newStatus,
-        ...extraData,
-        updatedAt: new Date().toISOString(),
-      };
-      localStorage.setItem(STORAGE_KEY, JSON.stringify(list));
-
       try {
         const payload = {
           status: newStatus,
@@ -537,11 +498,18 @@ export const salesContractService = {
 
         await axiosClient.put(`/api/v1/sales-contracts/${encodeURIComponent(id)}/status`, payload);
       } catch (err) {
+        if (requireSync) throw err;
         console.warn("Backend update status failed:", err?.message);
       }
 
-      return list[idx];
+      const current = this.getAll();
+      const index = current.findIndex(c => String(c.contractId) === String(list[idx].contractId));
+      if (index < 0) return null;
+      current[index] = { ...current[index], ...extraData, status: newStatus, updatedAt: new Date().toISOString() };
+      localStorage.setItem(STORAGE_KEY, JSON.stringify(current));
+      return current[index];
     }
+    if (requireSync) throw new Error("Không tìm thấy hợp đồng để cập nhật trạng thái.");
     return null;
   },
 
@@ -552,65 +520,39 @@ export const salesContractService = {
   },
 
   // Parse PDF file (.pdf)
-  async parsePdf(file) {
-    try {
-      const arrayBuffer = await file.arrayBuffer();
-      const data = new Uint8Array(arrayBuffer);
-      const loadingTask = pdfjsLib.getDocument({
-        data,
-        useWorkerFetch: true,
-        isEvalSupported: false,
-        useSystemFonts: true,
-      });
-      const doc = await loadingTask.promise;
-      const allLines = [];
-
-      for (let pageNum = 1; pageNum <= doc.numPages; pageNum++) {
-        const page = await doc.getPage(pageNum);
-        const textContent = await page.getTextContent();
-
-        allLines.push(...extractSalesContractPdfLines(textContent.items));
-      }
-
-      if (allLines.length === 0) {
-        throw new Error("Không thể trích xuất văn bản từ file PDF (file có thể là bản scan dạng hình ảnh).");
-      }
-
-      return this.parseExtractedPdfLines(allLines, file.name);
-    } catch (err) {
-      console.error("PDF Parsing Error:", err);
-      throw new Error(`Lỗi đọc file PDF: ${err.message || err}`);
-    }
+  async parsePdf(file, onProgress, session) {
+    return readImportPdf(pdfjsLib, file, (lines, options) => this.parseExtractedPdfLines(lines, file.name, options), onProgress, session);
   },
 
   // Parse extracted PDF text lines into structured Contract object
-  parseExtractedPdfLines(allLines, fileName = "") {
+  parseExtractedPdfLines(allLines, fileName = "", { onItem, manualHeader = false } = {}) {
+    const fallback = value => manualHeader ? "" : value;
     let contractNo = "";
     let contractDate = "";
-    let sellerName = "EPCO INC.";
-    let sellerAddress = "1-21-10, CHUO, YASHIO-CITY, SAITAMA, 340-0816 JAPAN";
-    let sellerTel = "81-48-954-7577";
-    let sellerFax = "81-48-954-7584";
-    let sellerPresident = "RYOTA NAKAMURA";
+    let sellerName = fallback("EPCO INC.");
+    let sellerAddress = fallback("1-21-10, CHUO, YASHIO-CITY, SAITAMA, 340-0816 JAPAN");
+    let sellerTel = fallback("81-48-954-7577");
+    let sellerFax = fallback("81-48-954-7584");
+    let sellerPresident = fallback("RYOTA NAKAMURA");
     let buyerName = "";
     let buyerAddress = "";
     let buyerTel = "";
     let buyerEmail = "";
     let buyerTaxCode = "";
-    let portOfLoading = "YOKOHAMA";
-    let portOfDischarge = "CAT LAI";
-    let shipmentDate = "August ,2026";
-    let termsOfPayment = "100 % TT ADVANCED PAYMENT";
-    let containerDetails = "Container 1";
-    let currency = "JPY";
+    let portOfLoading = fallback("YOKOHAMA");
+    let portOfDischarge = fallback("CAT LAI");
+    let shipmentDate = fallback("August ,2026");
+    let termsOfPayment = fallback("100 % TT ADVANCED PAYMENT");
+    let containerDetails = fallback("Container 1");
+    let currency = fallback("JPY");
 
-    let payingBank = "MUFG BANK, LTD.";
-    let bankBranch = "SOKA BRANCH";
-    let bankAddress = "2-7-1, TAKASAGO, SOKA-SHI, SAITAMA, 340-0015 JAPAN";
-    let swiftCode = "BOTKJPJT";
-    let accountNumber = "291-1496330";
-    let beneficiaryName = "EPCO Inc.";
-    let beneficiaryAddress = "1-21-10, CHUO, YASHIO-CITY, SAITAMA, 340-0816 JAPAN";
+    let payingBank = fallback("MUFG BANK, LTD.");
+    let bankBranch = fallback("SOKA BRANCH");
+    let bankAddress = fallback("2-7-1, TAKASAGO, SOKA-SHI, SAITAMA, 340-0015 JAPAN");
+    let swiftCode = fallback("BOTKJPJT");
+    let accountNumber = fallback("291-1496330");
+    let beneficiaryName = fallback("EPCO Inc.");
+    let beneficiaryAddress = fallback("1-21-10, CHUO, YASHIO-CITY, SAITAMA, 340-0816 JAPAN");
 
     // 1. Scan Metadata
     let inBuyerSection = false;
@@ -662,7 +604,7 @@ export const salesContractService = {
       }
       if (/TOTAL:\s*(.*)/i.test(line) && /CONTAINER/i.test(line)) {
         const m = line.match(/TOTAL:\s*(.*)/i);
-        if (m) containerDetails = cleanContainerName(m[1].trim());
+        if (m) containerDetails = cleanContainerName(stripContainerTotal(m[1]));
       }
       if (/Paying Bank\s+(.*)/i.test(line)) {
         const m = line.match(/Paying Bank\s+(.*)/i);
@@ -698,10 +640,10 @@ export const salesContractService = {
     if (!contractNo) {
       contractNo = validateContractFileName(fileName).contractNo || `SC-${Date.now()}`;
     }
-    if (!buyerName) {
+    if (!buyerName && !manualHeader) {
       buyerName = "SUNRISE IMPORT EXPORT TRADING DEVELOPMENT LIMITED COMPANY";
     }
-    if (!buyerAddress) {
+    if (!buyerAddress && !manualHeader) {
       buyerAddress = "Lot GH 17, Tan Vien Resettlement Area, An Thang Commune, An Lao District, Hai Phong City, Vietnam";
     }
 
@@ -731,10 +673,14 @@ export const salesContractService = {
       "KORG",
     ];
 
-    for (const line of allLines) {
+    for (const [lineIndex, line] of allLines.entries()) {
+      const addItem = item => {
+        items.push(item);
+        onItem?.(lineIndex, item);
+      };
       const columnItem = parseSalesContractPdfRow(line);
       if (columnItem) {
-        items.push(columnItem);
+        addItem(columnItem);
         continue;
       }
       const itemMatch = line.match(/^(\d+)\s+(.*)$/);
@@ -758,7 +704,7 @@ export const salesContractService = {
       if (/PIANO BENCH|BENCH/i.test(rest)) {
         const qtyMatch = rest.match(/(\d+)\s*$/);
         const qty = qtyMatch ? parseInt(qtyMatch[1], 10) : 60;
-        items.push({
+        addItem({
           no,
           usedInstrument: "PIANO BENCH",
           condition: "Used",
@@ -867,7 +813,7 @@ export const salesContractService = {
         serialNo = "ZL 52413";
       }
 
-      items.push({
+      addItem({
         no,
         usedInstrument,
         condition: "Used",
@@ -881,7 +827,7 @@ export const salesContractService = {
       });
     }
 
-    if (items.length === 0) {
+    if (!onItem && items.length === 0) {
       throw new Error("Không tìm thấy dòng sản phẩm trong file PDF. Vui lòng kiểm tra nội dung file.");
     }
     const totalAmount = items.reduce((sum, it) => sum + (it.price * it.quantity), 0);
@@ -890,7 +836,7 @@ export const salesContractService = {
     return {
       contractId: `SC-${Date.now()}`,
       contractNo,
-      contractDate: contractDate || new Date().toISOString().split("T")[0],
+      contractDate: contractDate || fallback(new Date().toISOString().split("T")[0]),
       sellerName,
       sellerAddress,
       sellerTel,
@@ -905,9 +851,9 @@ export const salesContractService = {
       portOfDischarge,
       shipmentDate,
       termsOfPayment,
-      priceTerm: `C.I.F ${portOfDischarge || "CAT LAI"}`,
-      containerName: containerDetails || "Container 1",
-          containerDetails: containerDetails || "Container 1",
+      priceTerm: portOfDischarge ? `C.I.F ${portOfDischarge}` : "",
+      containerName: containerDetails || fallback("Container 1"),
+          containerDetails: containerDetails || fallback("Container 1"),
       totalUnits: totalUnits || items.length,
       currency,
       totalAmount,
@@ -1104,7 +1050,7 @@ export const salesContractService = {
       if (rowStr.includes("TOTAL:") || rowStr.includes("C.I.F. TOTAL") || rowStr.includes("BANK DETAILS") || rowStr.includes("THE BUYER")) {
         if (rowStr.includes("TOTAL:") && rowStr.includes("CONTAINER")) {
           const m = rowStr.match(/(?:TOTAL:)\s*(.*)/i);
-          if (m) containerDetails = cleanContainerName(m[1].trim());
+          if (m) containerDetails = cleanContainerName(stripContainerTotal(m[1]));
         }
         continue;
       }

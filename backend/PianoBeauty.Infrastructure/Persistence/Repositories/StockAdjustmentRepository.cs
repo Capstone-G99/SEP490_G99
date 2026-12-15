@@ -115,8 +115,19 @@ public sealed class StockAdjustmentRepository : IStockAdjustmentRepository
         var now = DateTime.UtcNow;
         adjustment.CreatedAt = now;
         adjustment.UpdatedAt = now;
-        _context.StockAdjustments.Add(adjustment);
-        await _context.SaveChangesAsync(cancellationToken);
+        await SequentialDocumentCode.SaveAsync(_context, () =>
+        {
+            _context.StockAdjustments.Add(adjustment);
+            return Task.CompletedTask;
+        }, async () =>
+        {
+            var sequence = adjustment.StockAdjustmentId;
+            var code = $"ADJ-{sequence:D4}";
+            while (await _context.StockAdjustments.AnyAsync(existing => existing.StockAdjustmentId != adjustment.StockAdjustmentId
+                && existing.AdjustmentCode == code, cancellationToken))
+                code = $"ADJ-{++sequence:D4}";
+            adjustment.AdjustmentCode = code;
+        }, cancellationToken);
         return adjustment;
     }
 

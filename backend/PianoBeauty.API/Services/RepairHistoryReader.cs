@@ -1,25 +1,20 @@
 using System.Text.Json.Nodes;
 using System.Text.RegularExpressions;
 using Microsoft.EntityFrameworkCore;
+using PianoBeauty.Application.Common.Interfaces;
+using PianoBeauty.Application.Features.Repairs.DTOs;
 using PianoBeauty.Domain.Entities;
 using PianoBeauty.Infrastructure.Persistence;
+using AssignmentResult = PianoBeauty.Application.Features.Repairs.DTOs.RepairAssignmentHistoryDto;
+using HistoryEvent = PianoBeauty.Application.Features.Repairs.DTOs.RepairHistoryEventDto;
+using InstrumentSnapshot = PianoBeauty.Application.Features.Repairs.DTOs.RepairInstrumentSnapshotDto;
+using RelatedOrder = PianoBeauty.Application.Features.Repairs.DTOs.RepairRelatedOrderDto;
+using RepairHistoryResult = PianoBeauty.Application.Features.Repairs.DTOs.RepairHistoryDto;
 
 namespace PianoBeauty.API.Services;
 
-public sealed class RepairHistoryReader(PianoBeautyDbContext db)
+public sealed class RepairHistoryReader(PianoBeautyDbContext db) : IRepairHistoryRepository
 {
-    public sealed record InstrumentSnapshot(long InstrumentId, string SerialNumber, string? ModelName,
-        string? MakerName, string? Condition, string? Status, string? Location);
-    public sealed record HistoryEvent(string Id, DateTime? At, string Action, string? Actor,
-        string? Reference, string? Note, string? FromLocation = null, string? ToLocation = null,
-        string? InstrumentLabel = null);
-    public sealed record RelatedOrder(long OutboundOrderId, string OrderCode, string Status,
-        string? HandoverCode, string? CreatedBy, string? AssignedStaff);
-    public sealed record Result(long RepairOrderId, string Status, InstrumentSnapshot Instrument,
-        List<HistoryEvent> Events, List<RelatedOrder> RelatedOrders, string? Notes);
-    public sealed record AssignmentResult(long RepairAssignmentId, int InstrumentCount, List<HistoryEvent> Events,
-        List<RelatedOrder> RelatedOrders);
-
     private static bool IsAssignmentEvent(HistoryEvent entry) => entry.Id.StartsWith("repair-deadline-", StringComparison.Ordinal);
 
     public async Task<AssignmentResult?> ReadAssignment(long assignmentId, CancellationToken ct)
@@ -82,7 +77,7 @@ public sealed class RepairHistoryReader(PianoBeautyDbContext db)
         return string.IsNullOrWhiteSpace(label) ? location.LocationName ?? location.LocationCode : label;
     }
 
-    public async Task<Result?> Read(long repairOrderId, CancellationToken ct)
+    public async Task<RepairHistoryResult?> Read(long repairOrderId, CancellationToken ct)
     {
         var order = await db.RepairOrders.AsNoTracking()
             .Include(r => r.Technician)
@@ -166,6 +161,7 @@ public sealed class RepairHistoryReader(PianoBeautyDbContext db)
                     "RepairDeadlineUnassigned" => "Owner hủy phân công KTV",
                     "RepairDeadlineAssigned" => "Owner phân công KTV",
                     "RepairDeadlineCancelled" => "Owner hủy đơn sửa chữa quá hạn",
+                    "RepairDeadlineOwnerCancelled" => "Owner hủy sửa chữa",
                     _ => "Cập nhật hạn sửa chữa"
                 };
                 events.Add(new($"repair-deadline-{log.BusinessAuditEntryId}", DateTime.SpecifyKind(log.OccurredAt, DateTimeKind.Utc),
@@ -217,4 +213,12 @@ public sealed class RepairHistoryReader(PianoBeautyDbContext db)
                 instrument.Condition, instrument.Status, LocationName(instrument.Location)),
             events.OrderByDescending(e => e.At).ThenBy(e => e.Id).ToList(), relatedOrders, order.Notes);
     }
+
+    public Task<RepairHistoryDto?> GetByRepairOrderIdAsync(
+        long repairOrderId,
+        CancellationToken cancellationToken = default) => Read(repairOrderId, cancellationToken);
+
+    public Task<RepairAssignmentHistoryDto?> GetByAssignmentIdAsync(
+        long repairAssignmentId,
+        CancellationToken cancellationToken = default) => ReadAssignment(repairAssignmentId, cancellationToken);
 }

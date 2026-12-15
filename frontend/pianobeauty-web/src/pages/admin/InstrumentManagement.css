@@ -863,6 +863,13 @@
   padding: 24px;
   overflow-y: auto;
 }
+.im-instrument-mobile-select { display: none; }
+@media (max-width: 768px) {
+  .im-instrument-form-modal .im-instrument-native-select { display: none; }
+  .im-instrument-mobile-select { display: block; min-width: 0; }
+  .im-instrument-mobile-select .sc-mobile-status-menu { position: static; margin-top: 6px; max-height: min(220px, 30dvh); }
+  .im-instrument-form-modal .im-modal-body { min-height: 0; overscroll-behavior: contain; }
+}
 .im-location-picker-trigger { width: 100%; min-height: 42px; display: flex; align-items: center; gap: 9px; padding: 9px 12px; border: 1px solid #cbd5e1; border-radius: 8px; background: #fff; color: #334155; cursor: pointer; text-align: left; }
 .im-location-picker-trigger:hover { border-color: #2563eb; }
 .im-location-picker-trigger span { flex: 1; }
@@ -2399,12 +2406,30 @@
   font-weight: 500;
 }
 .im-loc-breadcrumb-card {
+  position: relative;
   background: linear-gradient(135deg, #f5f3ff 0%, #faf5ff 100%);
   border: 1px solid #ddd6fe;
   border-radius: 8px;
-  padding: 12px 16px;
+  padding: 12px 62px 12px 16px;
   margin-bottom: 16px;
 }
+.im-loc-map-button {
+  position: absolute;
+  right: 12px;
+  top: 50%;
+  transform: translateY(-50%);
+  display: grid;
+  place-items: center;
+  width: 40px;
+  height: 40px;
+  border: 1px solid #c4b5fd;
+  border-radius: 9px;
+  background: #fff;
+  color: #6d28d9;
+  cursor: pointer;
+}
+.im-loc-map-button:hover { background: #ede9fe; }
+.im-loc-map-button:focus-visible { outline: 2px solid #6d28d9; outline-offset: 2px; }
 .im-loc-breadcrumb-label {
   display: block;
   font-size: 11px;

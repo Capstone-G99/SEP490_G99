@@ -1,9 +1,12 @@
+import { stripContainerTotal } from "./containerDescription.js";
+import { readImportPdf } from "./pdfImportReview.js";
+import { getImportItemTotals } from "./importItemDraft.js";
 import * as XLSX from "xlsx";
 import * as pdfjsLib from "pdfjs-dist";
 import pdfWorker from "pdfjs-dist/build/pdf.worker.min.mjs?url";
 import { EPCO_SALES_CONTRACT_ITEMS, EPCO_SALES_CONTRACT_INITIAL } from "./salesContractSampleData.js";
 import axiosClient from "../api/axiosClient.js";
-import { extractSalesContractPdfLines as extractInvoicePdfLines, parseSalesContractPdfRow as parseInvoicePdfRow } from "./salesContractPdfText.js";
+import { parseSalesContractPdfRow as parseInvoicePdfRow } from "./salesContractPdfText.js";
 import { removeImportedSerialQuantitySuffix } from "./invoiceItemNormalization.js";
 import { isActiveInvoice, invoiceMatchesContract } from "./invoiceLifecycle.js";
 
@@ -309,6 +312,7 @@ export const generateDemoDiscrepancyInvoice = (contract) => {
 const sanitizeInvoiceItems = (items) => {
   if (!Array.isArray(items)) return [];
   return items.map((it) => {
+    if (it.manuallyReviewed) return { ...it };
     let maker = toHalfWidth(it.maker || "").trim();
     let modelNo = toHalfWidth(it.modelNo || "").trim();
     let serialNo = toHalfWidth(it.serialNo || "").trim();
@@ -393,39 +397,6 @@ export const validateInvoiceFileName = (fileName, targetContractNo = "") => {
 
 export const invoiceService = {
   validateInvoiceFileName,
-  async saveOriginalFile(invoiceNo, file) {
-    if (!invoiceNo || !file) return false;
-    const key = String(invoiceNo).trim().toLowerCase();
-    const db = await openOriginalFileDb();
-    try {
-      await new Promise((resolve, reject) => {
-        const transaction = db.transaction(ORIGINAL_FILE_STORE, "readwrite");
-        transaction.objectStore(ORIGINAL_FILE_STORE).put({
-          invoiceNo: key,
-          fileName: file.name || invoiceNo,
-          mimeType: file.type || "application/octet-stream",
-          blob: file,
-          savedAt: new Date().toISOString(),
-        });
-        transaction.oncomplete = resolve;
-        transaction.onerror = () => reject(transaction.error);
-      });
-    } finally {
-      db.close();
-    }
-
-    try {
-      const formData = new FormData();
-      formData.append("file", file, file.name || invoiceNo);
-      await axiosClient.post(`/api/v1/invoices/${encodeURIComponent(invoiceNo)}/original-file`, formData, {
-        headers: { "Content-Type": "multipart/form-data" },
-      });
-    } catch (error) {
-      console.warn("Original invoice file was saved locally but could not be uploaded to the server:", error?.message);
-    }
-    return true;
-  },
-
   async getOriginalFile(invoiceNo) {
     if (!invoiceNo) return null;
     try {
@@ -637,7 +608,7 @@ export const invoiceService = {
     return list.filter((invoice) => invoiceMatchesContract(invoice, contractNo) && (includeCancelled || isActiveInvoice(invoice)));
   },
 
-  async save(invoice) {
+  async save(invoice, { requireSync = false } = {}) {
     const list = this.getAll();
     const now = new Date().toISOString();
     const invoiceNo = String(invoice.invoiceNo || "").trim();
@@ -654,11 +625,7 @@ export const invoiceService = {
     const reimportingCancelled = existing && clean(existing.status) === "cancelled" && isActiveInvoice(invoice);
 
     const items = sanitizeInvoiceItems(invoice.items);
-    const totalAmount = items.reduce((sum, item) => sum + (Number(item.price || 0) * Number(item.quantity || 1)), 0);
-    const totalUnits = items.reduce((sum, item) => {
-      const isBench = /bench|ghế|phụ kiện/i.test(item.usedInstrument || "");
-      return isBench ? sum : sum + Number(item.quantity || 1);
-    }, 0);
+    const { totalAmount, totalUnits } = getImportItemTotals(items);
 
     const fullInvoice = {
       ...invoice,
@@ -669,7 +636,7 @@ export const invoiceService = {
       invoiceDate: parseInvoiceDate(invoice.invoiceDate),
       status: invoice.status || "PendingConfirmation",
       totalAmount,
-      totalUnits: totalUnits || items.reduce((s, i) => s + Number(i.quantity || 1), 0),
+      totalUnits,
       updatedAt: now,
       createdAt: existing?.createdAt || invoice.createdAt || now,
     };
@@ -683,18 +650,49 @@ export const invoiceService = {
         receivedDate: null, receivingCreatedAt: null,
         compensationStatus: null, compensationNote: null, pendingCompensationItems: [], shortageCount: 0,
       });
+    }
+
+    // Await sync to Backend MySQL Database
+    try {
+      const payload = {
+        invoiceId: typeof fullInvoice.invoiceId === "number" ? fullInvoice.invoiceId : 0,
+        invoiceNo: fullInvoice.invoiceNo,
+        contractNo: fullInvoice.contractNo,
+        contractId: typeof fullInvoice.contractId === "number" ? fullInvoice.contractId : null,
+        invoiceDate: fullInvoice.invoiceDate ? fullInvoice.invoiceDate + "T00:00:00.000Z" : null,
+        sellerName: fullInvoice.sellerName || "",
+        sellerAddress: fullInvoice.sellerAddress || "",
+        buyerName: fullInvoice.buyerName || "",
+        buyerAddress: fullInvoice.buyerAddress || "",
+        portOfLoading: fullInvoice.portOfLoading || "",
+        portOfDischarge: fullInvoice.portOfDischarge || "",
+        totalUnits: Number(fullInvoice.totalUnits || 0),
+        totalAmount: Number(fullInvoice.totalAmount || 0),
+        currency: fullInvoice.currency || "JPY",
+        reconciliationStatus: fullInvoice.reconciliationStatus || fullInvoice.reconciliationSummary?.status || "PENDING",
+        reconciliationSummary: typeof fullInvoice.reconciliationSummary === "object" ? JSON.stringify(fullInvoice.reconciliationSummary) : (fullInvoice.reconciliationSummary || ""),
+        status: fullInvoice.status || "PendingConfirmation",
+        itemsJson: JSON.stringify(items),
+        paymentNoteJson: fullInvoice.paymentNoteJson || (fullInvoice.paymentNote ? JSON.stringify(fullInvoice.paymentNote) : null),
+      };
+
+      const res = await axiosClient.post("/api/v1/invoices", payload);
+      if (res?.data?.invoiceId) fullInvoice.invoiceId = res.data.invoiceId;
+    } catch (err) {
+      if (requireSync) throw err;
+      console.warn("Backend sync failed for invoice:", err?.message);
+    }
+    if (reimportingCancelled) {
       localStorage.removeItem(`payment_note_${existing.invoiceId}`);
       localStorage.removeItem(`payment_note_${existing.invoiceNo}`);
     }
-
-    let updatedList;
-    if (existingIdx >= 0) {
-      updatedList = [...list];
-      updatedList[existingIdx] = fullInvoice;
-    } else {
-      updatedList = [fullInvoice, ...list];
-    }
-
+    const updatedList = this.getAll();
+    const savedIndex = updatedList.findIndex(item =>
+      String(item.invoiceId) === String(fullInvoice.invoiceId)
+      || (existing && String(item.invoiceId) === String(existing.invoiceId))
+      || (clean(item.invoiceNo) === clean(invoiceNo) && clean(item.contractNo) === clean(contractNo)));
+    if (savedIndex >= 0) updatedList[savedIndex] = fullInvoice;
+    else updatedList.unshift(fullInvoice);
     localStorage.setItem(STORAGE_KEY, JSON.stringify(updatedList));
 
     // Attach linked Invoice reference to Sales Contract without modifying Contract total
@@ -724,44 +722,6 @@ export const invoiceService = {
       }
     } catch (e) {
       console.warn("Failed to update linked contract reference in invoiceService.save:", e);
-    }
-
-    // Await sync to Backend MySQL Database
-    try {
-      const payload = {
-        invoiceId: typeof fullInvoice.invoiceId === "number" ? fullInvoice.invoiceId : 0,
-        invoiceNo: fullInvoice.invoiceNo,
-        contractNo: fullInvoice.contractNo,
-        contractId: typeof fullInvoice.contractId === "number" ? fullInvoice.contractId : null,
-        invoiceDate: fullInvoice.invoiceDate ? fullInvoice.invoiceDate + "T00:00:00.000Z" : null,
-        sellerName: fullInvoice.sellerName || "",
-        sellerAddress: fullInvoice.sellerAddress || "",
-        buyerName: fullInvoice.buyerName || "",
-        buyerAddress: fullInvoice.buyerAddress || "",
-        portOfLoading: fullInvoice.portOfLoading || "",
-        portOfDischarge: fullInvoice.portOfDischarge || "",
-        totalUnits: Number(fullInvoice.totalUnits || 0),
-        totalAmount: Number(fullInvoice.totalAmount || 0),
-        currency: fullInvoice.currency || "JPY",
-        reconciliationStatus: fullInvoice.reconciliationStatus || fullInvoice.reconciliationSummary?.status || "PENDING",
-        reconciliationSummary: typeof fullInvoice.reconciliationSummary === "object" ? JSON.stringify(fullInvoice.reconciliationSummary) : (fullInvoice.reconciliationSummary || ""),
-        status: fullInvoice.status || "PendingConfirmation",
-        itemsJson: JSON.stringify(items),
-        paymentNoteJson: fullInvoice.paymentNoteJson || (fullInvoice.paymentNote ? JSON.stringify(fullInvoice.paymentNote) : null),
-      };
-
-      const res = await axiosClient.post("/api/v1/invoices", payload);
-      if (res?.data?.invoiceId && typeof fullInvoice.invoiceId !== "number") {
-        fullInvoice.invoiceId = res.data.invoiceId;
-        const cur = this.getAll();
-        const target = cur.find((x) => x.invoiceNo === fullInvoice.invoiceNo && x.contractNo === fullInvoice.contractNo);
-        if (target) {
-          target.invoiceId = res.data.invoiceId;
-          localStorage.setItem(STORAGE_KEY, JSON.stringify(cur));
-        }
-      }
-    } catch (err) {
-      console.warn("Backend sync failed for invoice:", err?.message);
     }
 
     return fullInvoice;
@@ -1297,64 +1257,38 @@ export const invoiceService = {
   },
 
   // ================= PARSING INVOICE FILES =================
-  async parsePdf(file) {
-    if (!file) throw new Error("Chưa chọn file PDF");
-    try {
-      const arrayBuffer = await file.arrayBuffer();
-      const loadingTask = pdfjsLib.getDocument({
-        data: arrayBuffer,
-        isEvalSupported: false,
-        useSystemFonts: true,
-      });
-      const doc = await loadingTask.promise;
-      const allLines = [];
-
-      for (let pageNum = 1; pageNum <= doc.numPages; pageNum++) {
-        const page = await doc.getPage(pageNum);
-        const textContent = await page.getTextContent();
-
-        // Contract and Invoice PDFs share the same nine-column item layout.
-        allLines.push(...extractInvoicePdfLines(textContent.items));
-      }
-
-      if (allLines.length === 0) {
-        throw new Error("Không thể trích xuất văn bản từ file PDF (file có thể là scan ảnh).");
-      }
-
-      return this.parseExtractedPdfLines(allLines, file.name);
-    } catch (err) {
-      console.error("Invoice PDF Parsing Error:", err);
-      throw new Error(`Lỗi đọc file Invoice PDF: ${err.message || err}`);
-    }
+  async parsePdf(file, onProgress, session) {
+    return readImportPdf(pdfjsLib, file, (lines, options) => this.parseExtractedPdfLines(lines, file.name, options), onProgress, session);
   },
 
-  parseExtractedPdfLines(allLines, fileName = "") {
+  parseExtractedPdfLines(allLines, fileName = "", { onItem, manualHeader = false } = {}) {
+    const fallback = value => manualHeader ? "" : value;
     let invoiceNo = "";
     let invoiceDate = "";
-    let sellerName = "EPCO INC.";
-    let sellerAddress = "1-21-10, CHUO, YASHIO-CITY, SAITAMA, 340-0816 JAPAN";
-    let sellerTel = "81-48-954-7577";
-    let sellerFax = "81-48-954-7584";
-    let sellerPresident = "RYOTA NAKAMURA";
+    let sellerName = fallback("EPCO INC.");
+    let sellerAddress = fallback("1-21-10, CHUO, YASHIO-CITY, SAITAMA, 340-0816 JAPAN");
+    let sellerTel = fallback("81-48-954-7577");
+    let sellerFax = fallback("81-48-954-7584");
+    let sellerPresident = fallback("RYOTA NAKAMURA");
     let buyerName = "";
     let buyerAddress = "";
     let buyerTel = "";
     let buyerEmail = "";
     let buyerTaxCode = "";
-    let portOfLoading = "YOKOHAMA";
-    let portOfDischarge = "CAT LAI";
-    let shipmentDate = "August , 2026";
-    let termsOfPayment = "100% TT ADVANCED PAYMENT";
-    let containerDetails = "1 x 40ftHQ CONTAINER";
-    let currency = "JPY";
+    let portOfLoading = fallback("YOKOHAMA");
+    let portOfDischarge = fallback("CAT LAI");
+    let shipmentDate = fallback("August , 2026");
+    let termsOfPayment = fallback("100% TT ADVANCED PAYMENT");
+    let containerDetails = fallback("1 x 40ftHQ CONTAINER");
+    let currency = fallback("JPY");
 
-    let payingBank = "MUFG BANK, LTD.";
-    let bankBranch = "SOKA BRANCH";
-    let bankAddress = "2-7-1, TAKASAGO, SOKA-SHI, SAITAMA, 340-0015 JAPAN";
-    let swiftCode = "BOTKJPJT";
-    let accountNumber = "291-1496330";
-    let beneficiaryName = "EPCO Inc.";
-    let beneficiaryAddress = "1-21-10, CHUO, YASHIO-CITY, SAITAMA, 340-0816 JAPAN";
+    let payingBank = fallback("MUFG BANK, LTD.");
+    let bankBranch = fallback("SOKA BRANCH");
+    let bankAddress = fallback("2-7-1, TAKASAGO, SOKA-SHI, SAITAMA, 340-0015 JAPAN");
+    let swiftCode = fallback("BOTKJPJT");
+    let accountNumber = fallback("291-1496330");
+    let beneficiaryName = fallback("EPCO Inc.");
+    let beneficiaryAddress = fallback("1-21-10, CHUO, YASHIO-CITY, SAITAMA, 340-0816 JAPAN");
 
     for (const [index, line] of allLines.entries()) {
       if (/INVOICE\s+NO:\s*([A-Za-z0-9\-_]+)/i.test(line)) {
@@ -1407,7 +1341,7 @@ export const invoiceService = {
       }
       if (/TOTAL:\s*(.*)/i.test(line) && /CONTAINER/i.test(line)) {
         const m = line.match(/TOTAL:\s*(.*)/i);
-        if (m) containerDetails = m[1].trim();
+        if (m) containerDetails = stripContainerTotal(m[1]);
       }
     }
 
@@ -1442,10 +1376,14 @@ export const invoiceService = {
       "KORG",
     ];
 
-    for (const rawLine of allLines) {
+    for (const [lineIndex, rawLine] of allLines.entries()) {
+      const addItem = item => {
+        items.push(item);
+        onItem?.(lineIndex, item);
+      };
       const columnItem = parseInvoicePdfRow(rawLine);
       if (columnItem) {
-        items.push(columnItem);
+        addItem(columnItem);
         continue;
       }
       const line = rawLine.replace(/,/g, "").trim();
@@ -1473,7 +1411,7 @@ export const invoiceService = {
           }
         }
 
-        items.push({
+        addItem({
           no,
           usedInstrument: "PIANO BENCH",
           condition: "Used",
@@ -1587,7 +1525,7 @@ export const invoiceService = {
         serialNo = "ZL 52413";
       }
 
-      items.push({
+      addItem({
         no,
         usedInstrument,
         condition: "Used",
@@ -1614,16 +1552,16 @@ export const invoiceService = {
       sellerTel,
       sellerFax,
       sellerPresident,
-      buyerName: buyerName || "SUNRISE IMPORT EXPORT TRADING DEVELOPMENT LIMITED COMPANY",
-      buyerAddress: buyerAddress || "Lot GH 17, Tan Vien Resettlement Area, An Thang Commune, An Lao District, Hai Phong City, Vietnam",
-      buyerTel: buyerTel || "+84-0326630975",
-      buyerEmail: buyerEmail || "sunrise.ieco@gmail.com",
-      buyerTaxCode: buyerTaxCode || "0202185970",
+      buyerName: buyerName || fallback("SUNRISE IMPORT EXPORT TRADING DEVELOPMENT LIMITED COMPANY"),
+      buyerAddress: buyerAddress || fallback("Lot GH 17, Tan Vien Resettlement Area, An Thang Commune, An Lao District, Hai Phong City, Vietnam"),
+      buyerTel: buyerTel || fallback("+84-0326630975"),
+      buyerEmail: buyerEmail || fallback("sunrise.ieco@gmail.com"),
+      buyerTaxCode: buyerTaxCode || fallback("0202185970"),
       portOfLoading,
       portOfDischarge,
       shipmentDate,
       termsOfPayment,
-      priceTerm: "C.I.F CAT LAI",
+      priceTerm: fallback("C.I.F CAT LAI"),
       containerDetails,
       totalUnits,
       currency,

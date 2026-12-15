@@ -30,6 +30,31 @@ public sealed class SparePartPurchaseTests : IDisposable
     private Task<SparePart> Part(long id = 1) => db.SpareParts.AsNoTracking().SingleAsync(p => p.SparePartId == id);
 
     [Fact]
+    public async Task ReceiptAllowsTodayInVietnamAndRejectsTomorrow()
+    {
+        await Seed(0, 0);
+        var vietnamToday = DateTime.UtcNow.AddHours(7).Date;
+        var noonTodayUtc = DateTime.SpecifyKind(vietnamToday.AddHours(5), DateTimeKind.Utc);
+        var today = Input(0, Line(1, 1, 1000)) with { ReceivedAt = noonTodayUtc };
+        Assert.IsType<OkObjectResult>(await Controller.Receive(today, default));
+        var tomorrow = Input(0, Line(1, 1, 1000)) with { ReceivedAt = noonTodayUtc.AddDays(1) };
+        Assert.Equal(400, Assert.IsType<ObjectResult>(await Controller.Receive(tomorrow, default)).StatusCode);
+    }
+
+    [Fact]
+    public async Task NewReceiptsUseSequentialCodesAndMatchingBoxCodes()
+    {
+        await Seed(0, 0);
+        var first = Result(await Controller.Receive(Input(0, Line(1, 1, 1000)), default));
+        var second = Result(await Controller.Receive(Input(0, Line(1, 1, 1000)), default));
+
+        first.GetProperty("receiptCode").GetString().Should().Be("PN-LK-0001");
+        second.GetProperty("receiptCode").GetString().Should().Be("PN-LK-0002");
+        var boxes = await db.SparePartLots.Select(lot => lot.ContainerName).ToListAsync();
+        boxes.Should().Contain("PN-LK-0001-1-B1").And.Contain("PN-LK-0002-1-B1");
+    }
+
+    [Fact]
     public async Task ReceiptCountIncludesAllReceiptsBeyondTheListLimit()
     {
         db.SparePartPurchaseReceipts.AddRange(Enumerable.Range(1, 203).Select(id => new SparePartPurchaseReceipt
@@ -192,6 +217,8 @@ public sealed class SparePartPurchaseTests : IDisposable
         var result = Result(await Controller.Receive(Input(0, line), default));
 
         var accessory = await db.Accessories.AsNoTracking().SingleAsync();
+        result.GetProperty("receiptCode").GetString().Should().Be("PN-PK-0001");
+        accessory.AccessoryCode.Should().Be("PK-0001");
         accessory.AccessoryName.Should().Be("Khăn phủ đàn");
         accessory.StockQuantity.Should().Be(5);
         accessory.PurchasePrice.Should().Be(10000);

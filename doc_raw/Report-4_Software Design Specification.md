@@ -22,7 +22,7 @@ Report 4 – Software Design Specification
 
 ## 3.2 users
 
-## 3.3 table_name3
+## 3.3 Warehouse Floor Plan and Stock Locations
 
 # II. Detailed Code Design
 
@@ -178,13 +178,30 @@ Report 4 – Software Design Specification
 | email | VARCHAR(100) | NOT NULL, UNIQUE |  |
 | … |  |  |  |
 
-# 3.3 table_name3
+# 3.3 Warehouse Floor Plan and Stock Locations
 
-…
+`warehouse_floor_plans` stores the shared drawing, including its areas, walls, labels and rows. The API reads and saves the document under `id = 1`.
+
+![Warehouse floor plan location references and instrument foreign key](report-4-database/warehouse-floor-plan-relationships.png)
+
+*Warehouse floor plan and stock locations.*
+
+| Column | Type | Constraints | Notes |
+| --- | --- | --- | --- |
+| id | int | PK, NOT NULL | Identifier for the shared plan. |
+| revision | varchar(32) | NOT NULL | Token used to detect concurrent edits. |
+| document_json | longtext | NOT NULL | Drawing document. `rows[].locationIds` references physical storage locations by ID. |
+| updated_at | datetime(6) | NOT NULL | Last update time in UTC. |
+
+The dashed line represents the reference from `document_json.rows[].locationIds` to `WarehouseLocations.LocationId`. The API validates the referenced locations and saves location changes and the drawing in the same transaction. MySQL enforces the solid-line foreign key from the nullable `Instruments.LocationId` to `WarehouseLocations.LocationId`. The warehouse view uses that key to show which slots contain instruments.
+
+[Database Design in Draw.io](https://app.diagrams.net/#G1sneTfvE7Wd0JeN-25GQrft2P5CrM21zm#%7B%22pageId%22%3A%22wfP4q6Teje2SGNptNaq5%22%7D)
 
 # II. Detailed Code Design
 
-The following sequence diagrams show interactions between users, the web application, API endpoints and inventory or purchasing records. API paths are shown relative to `/api/v1` unless the resource is already identified in the diagram.
+The following sequence diagrams depict the primary workflows in the source at commit `c915c74`. API paths are relative to `/api/v1`.
+
+Each diagram names the frontend screen or tab used in the workflow. The first message leaves the actor's activation bar and enters the screen's activation bar. Controller, MediatR, repository and EF Core interactions lead to the rightmost lifeline, Database, which represents MySQL. The task name and feature code appear below each diagram. [Editable Draw.io source](Report-4_Sequence-Diagrams.drawio)
 
 ## 1. Purchasing and Receiving
 

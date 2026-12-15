@@ -179,7 +179,7 @@ public partial class BusinessOperationsTests : IAsyncLifetime
         await InventoryValuation.AssignVersionAsync(db, second, default);
         first.PriceVersion!.SellingPrice = 10; second.PriceVersion!.SellingPrice = 20;
         db.AddRange(first, second); await Save(db);
-        var owner = As(new BusinessInventoryController(db, new Actor(1)), "BUSINESS_OWNER");
+        var owner = As(BusinessInventoryControllerFactory.Create(db, new Actor(1)), "BUSINESS_OWNER");
 
         (await owner.SellingPrice(first.InstrumentPriceVersionId!.Value, new(500), default)).Should().BeOfType<OkObjectResult>();
         await InstrumentSellingPrices.ApplyAsync(db, [first, second]);
@@ -207,8 +207,10 @@ public partial class BusinessOperationsTests : IAsyncLifetime
         (await db.InstrumentSellingPriceGroups.CountAsync()).Should().Be(0);
     }
 
-    [Fact]
-    public async Task AllocationUsesCheapestThenSmallestAndReturnsUnusedToSource()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task AllocationUsesCheapestThenSmallestAndReturnsUnusedToSource(bool linkedToOutbound)
     {
         await using var db = Database(); await Seed(db);
         var spare = new SparePart { SparePartId = 1, PartCode = "P", PartName = "Part", Unit = "Cái", StockQuantity = 11 };
@@ -220,22 +222,35 @@ public partial class BusinessOperationsTests : IAsyncLifetime
             new SparePartLot { SparePartLotId = 1, SparePartId = 1, ContainerName = "Large", UnitCost = 10, ReceivedQuantity = 5, RemainingQuantity = 5 },
             new SparePartLot { SparePartLotId = 2, SparePartId = 1, ContainerName = "Small", UnitCost = 10, ReceivedQuantity = 2, RemainingQuantity = 2 },
             new SparePartLot { SparePartLotId = 3, SparePartId = 1, ContainerName = "Expensive", UnitCost = 20, ReceivedQuantity = 4, RemainingQuantity = 4 });
+        if (linkedToOutbound)
+            db.OutboundOrders.Add(new OutboundOrder
+            {
+                OrderCode = "XK-REPAIR-TEST", Status = "Assigned", CreatedBy = 1,
+                Items = [new OutboundOrderItem { Instrument = instrument, RepairOrder = order, FromLocationId = 1 }]
+            });
         await Save(db);
-        var warehouse = As(new BusinessInventoryController(db, new Actor(1)), "WAREHOUSE_STAFF");
+        var warehouse = As(BusinessInventoryControllerFactory.Create(db, new Actor(1)), "WAREHOUSE_STAFF");
         (await warehouse.IssueMaterials(1, default)).Should().BeOfType<OkResult>();
-        order.IsMaterialsIssued.Should().BeTrue();
+        (await db.RepairOrders.SingleAsync()).IsMaterialsIssued.Should().BeTrue();
         (await warehouse.IssueMaterials(1, default)).Should().BeOfType<ConflictObjectResult>();
-        order.Status = "IN_PROGRESS"; await Save(db);
+        (await db.RepairOrders.SingleAsync()).Status = "IN_PROGRESS"; await Save(db);
         var allocations = await db.RepairMaterialAllocations.OrderBy(a => a.RepairMaterialAllocationId).ToListAsync();
+        var issue = await db.SparePartIssues.Include(i => i.Items).ThenInclude(i => i.Allocations).SingleAsync();
+        issue.Source.Should().Be(SparePartIssue.Workshop);
+        issue.RepairDetailId.Should().Be(detail.RepairDetailId);
+        issue.Items.Single().IssuedQuantity.Should().Be(5);
+        issue.Items.Single().Allocations.Count.Should().Be(2);
         allocations[0].SparePartLotId.Should().Be(2); allocations[0].Quantity.Should().Be(2);
         allocations[1].SparePartLotId.Should().Be(1); allocations[1].Quantity.Should().Be(3);
-        part.TotalCost.Should().Be(50); spare.StockQuantity.Should().Be(6);
-        var controller = As(new BusinessInventoryController(db, new Actor(1)), "REPAIR_TECHNICIAN");
+        (await db.RepairParts.SingleAsync()).TotalCost.Should().Be(50);
+        (await db.SpareParts.SingleAsync()).StockQuantity.Should().Be(6);
+        var controller = As(BusinessInventoryControllerFactory.Create(db, new Actor(1)), "REPAIR_TECHNICIAN");
         (await controller.MaterialUsage(allocations[0].RepairMaterialAllocationId, new(1), default)).Should().BeOfType<OkResult>();
         (await controller.MaterialUsage(allocations[1].RepairMaterialAllocationId, new(2), default)).Should().BeOfType<OkResult>();
-        spare.StockQuantity.Should().Be(8); part.TotalCost.Should().Be(30);
+        (await db.SpareParts.SingleAsync()).StockQuantity.Should().Be(8);
+        (await db.RepairParts.SingleAsync()).TotalCost.Should().Be(30);
         (await controller.MaterialUsage(allocations[0].RepairMaterialAllocationId, new(1), default)).Should().BeOfType<ConflictObjectResult>();
-        spare.StockQuantity.Should().Be(8);
+        (await db.SpareParts.SingleAsync()).StockQuantity.Should().Be(8);
     }
 
     [Fact]
@@ -299,17 +314,17 @@ public partial class BusinessOperationsTests : IAsyncLifetime
         db.Add(item); await Save(db);
         var accounting = As(new AccountingController(db, new Actor(1)), "ACCOUNTANT");
         (await accounting.RecordCash(new("sale", 1, "In", "SalePayment", 100, DateTime.UtcNow, 1, null, "Retail", ""), default)).Should().BeOfType<OkObjectResult>();
-        var request = As(new BusinessInventoryController(db, new Actor(1)), "ACCOUNTANT");
+        var request = As(BusinessInventoryControllerFactory.Create(db, new Actor(1)), "ACCOUNTANT");
         (await request.RequestReturn(new("return", 1, "Changed mind"), default)).Should().BeOfType<OkResult>();
         var record = await db.CustomerReturns.SingleAsync();
-        var warehouse = As(new BusinessInventoryController(db, new Actor(1)), "WAREHOUSE_STAFF");
+        var warehouse = As(BusinessInventoryControllerFactory.Create(db, new Actor(1)), "WAREHOUSE_STAFF");
         (await warehouse.ReceiveReturn(record.CustomerReturnId, new(1), default)).Should().BeOfType<OkResult>();
         instrument.Status.Should().Be("PendingInspection"); instrument.LocationId.Should().Be(1);
         (await warehouse.ReceiveReturn(record.CustomerReturnId, new(1), default)).Should().BeOfType<ConflictObjectResult>();
         (await accounting.RecordCash(new("refund", 1, "Out", "Refund", 100, DateTime.UtcNow, 1, null, "Retail", ""), default)).Should().BeOfType<OkObjectResult>();
         (await accounting.RecordCash(new("refund-too-much", 1, "Out", "Refund", 1, DateTime.UtcNow, 1, null, "Retail", ""), default)).Should().BeOfType<BadRequestObjectResult>();
         (await accounting.Completion(1, new(true), default)).Should().BeOfType<ConflictObjectResult>();
-        var technician = As(new BusinessInventoryController(db, new Actor(1)), "REPAIR_TECHNICIAN");
+        var technician = As(BusinessInventoryControllerFactory.Create(db, new Actor(1)), "REPAIR_TECHNICIAN");
         (await technician.InspectReturn(record.CustomerReturnId, new("Passed"), default)).Should().BeOfType<OkResult>();
         (await accounting.Completion(1, new(true), default)).Should().BeOfType<OkResult>();
         order.IsBusinessCompleted.Should().BeTrue(); instrument.Status.Should().Be("Available");
@@ -345,10 +360,10 @@ public partial class BusinessOperationsTests : IAsyncLifetime
             Status = "Out-for-repair", LocationId = 1, PurchasePrice = 10, CurrentCostPrice = 10 };
         await InventoryValuation.AssignVersionAsync(db, instrument, default); instrument.PriceVersion!.SellingPrice = 20;
         db.Instruments.Add(instrument); await Save(db);
-        var tech = As(new BusinessInventoryController(db, new Actor(1)), "REPAIR_TECHNICIAN");
+        var tech = As(BusinessInventoryControllerFactory.Create(db, new Actor(1)), "REPAIR_TECHNICIAN");
         (await tech.Assessment(new(1, null, true, 50, "Không thể sửa"), default)).Should().BeOfType<OkResult>();
         instrument.Condition.Should().Be("Used"); instrument.Status.Should().Be("Out-for-repair");
-        var owner = As(new BusinessInventoryController(db, new Actor(1)), "BUSINESS_OWNER");
+        var owner = As(BusinessInventoryControllerFactory.Create(db, new Actor(1)), "BUSINESS_OWNER");
         var id = (await db.InstrumentAssessments.SingleAsync()).InstrumentAssessmentId;
         (await owner.ReviewAssessment(id, new(true), default)).Should().BeOfType<OkResult>();
         instrument.Condition.Should().Be("Unrepairable"); instrument.Status.Should().Be("PendingDisposal");
@@ -365,8 +380,8 @@ public partial class BusinessOperationsTests : IAsyncLifetime
         db.Add(new User { UserId = 2, Username = "staff", FullName = "Staff", PasswordHash = "test", IsActive = true, Role = staffRole });
         var first = new Instrument { InstrumentId = 1, InventoryNumber = "FIRST", ModelId = 1, InstrumentTypeId = 1, Condition = "New", Status = "Available", LocationId = 1 };
         db.Add(first); await Save(db);
-        var owner = As(new BusinessInventoryController(db, new Actor(1)), "BUSINESS_OWNER");
-        var staff = As(new BusinessInventoryController(db, new Actor(2)), "WAREHOUSE_STAFF");
+        var owner = As(BusinessInventoryControllerFactory.Create(db, new Actor(1)), "BUSINESS_OWNER");
+        var staff = As(BusinessInventoryControllerFactory.Create(db, new Actor(2)), "WAREHOUSE_STAFF");
         await owner.CreateStocktake(new("Count", 2, [1]), default);
         var session = await db.StocktakeSessions.Include(s => s.Lines).SingleAsync();
         (await staff.SubmitCount(session.StocktakeSessionId, [new(session.Lines[0].StocktakeLineId, 0, false, "Không tìm thấy")], default)).Should().BeOfType<OkResult>();

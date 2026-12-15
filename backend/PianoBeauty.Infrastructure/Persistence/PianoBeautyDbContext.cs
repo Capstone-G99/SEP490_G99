@@ -38,8 +38,6 @@ namespace PianoBeauty.Infrastructure.Persistence
         public DbSet<ReceivingInstrument> ReceivingInstruments { get; set; } = null!;
         public DbSet<ReceivingQuantityEntry> ReceivingQuantityEntries { get; set; } = null!;
         public DbSet<ReceivingInspection> ReceivingInspections { get; set; } = null!;
-        public DbSet<WarehousePlacementTask> WarehousePlacementTasks { get; set; } = null!;
-        public DbSet<WarehousePlacementTaskItem> WarehousePlacementTaskItems { get; set; } = null!;
         public DbSet<StockAdjustment> StockAdjustments { get; set; } = null!;
         public DbSet<OutboundOrder> OutboundOrders { get; set; } = null!;
         public DbSet<OutboundOrderPaymentDetails> OutboundOrderPaymentDetails { get; set; } = null!;
@@ -144,6 +142,10 @@ namespace PianoBeauty.Infrastructure.Persistence
         }
         public DbSet<SparePartLot> SparePartLots => Set<SparePartLot>();
         public DbSet<RepairMaterialAllocation> RepairMaterialAllocations => Set<RepairMaterialAllocation>();
+        public DbSet<SparePartIssue> SparePartIssues => Set<SparePartIssue>();
+        public DbSet<SparePartIssueItem> SparePartIssueItems => Set<SparePartIssueItem>();
+        public DbSet<SparePartIssueAllocation> SparePartIssueAllocations => Set<SparePartIssueAllocation>();
+        public DbSet<WarrantyRepairTicket> WarrantyRepairTickets => Set<WarrantyRepairTicket>();
         public DbSet<InstrumentAssessment> InstrumentAssessments => Set<InstrumentAssessment>();
         public DbSet<MoneySource> MoneySources => Set<MoneySource>();
         public DbSet<SalarySetting> SalarySettings => Set<SalarySetting>();

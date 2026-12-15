@@ -57,6 +57,7 @@ public class OutboundTransactionItemResultDto
 
 public class OutboundOrderSummaryDto
 {
+    public bool AllInstrumentsMissing { get; set; }
     public OutboundOrderPaymentDetailsDto? PaymentDetails { get; set; }
     public long? DispatchOrderId { get; set; }
     public string SalesChannel { get; set; } = "Unclassified";
@@ -69,6 +70,7 @@ public class OutboundOrderSummaryDto
     public string Status { get; set; } = null!;
     public string? ReturnStatus { get; set; }
     public int ItemCount { get; set; }
+    public int AccessoryCount { get; set; }
     public long CreatedBy { get; set; }
     public string? CreatedByName { get; set; }
     public string? CustomerName { get; set; }
@@ -77,6 +79,7 @@ public class OutboundOrderSummaryDto
     public List<long> InstrumentIds { get; set; } = [];
     public DateTime CreatedAt { get; set; }
     public DateTime UpdatedAt { get; set; }
+    public string? SaleProductsUpdatedAt { get; set; }
     public long? AssignedTo { get; set; }
     public string? AssignedStaffName { get; set; }
     public List<string> RepairTechnicianNames { get; set; } = [];
@@ -89,10 +92,21 @@ public class CreateOutboundOrderDto
     public string SalesChannel { get; set; } = "Retail";
     public bool IsLiquidation { get; set; }
     public List<long> InstrumentIds { get; set; } = [];
-    public string ReferenceDocument { get; set; } = null!;
+    public string? ReferenceDocument { get; set; }
     public long AssignedTo { get; set; }
     public long? HandoverId { get; set; }
     public long? TechnicianId { get; set; }
+    // UC3.1 sales-order fields. The legacy assignment fields above remain for
+    // compatibility with the warehouse-oriented create screen.
+    public string? HandoverCode { get; set; }
+    public string? CustomerName { get; set; }
+    public string? CustomerPhone { get; set; }
+    public string? DeliveryAddress { get; set; }
+    public OrderHandoverDeliveryInfoDto? DeliveryInfo { get; set; }
+    public OutboundOrderPaymentDetailsDto? PaymentDetails { get; set; }
+    public DateTime? ExpectedDeliveryDate { get; set; }
+    public string? Notes { get; set; }
+    public List<CreateOrderHandoverItemDto> Items { get; set; } = [];
 }
 
 public class UpdateOutboundOrderDto
@@ -158,6 +172,8 @@ public class SwapOutboundOrderItemDto
 
 public class OutboundOrderDetailDto : OutboundOrderSummaryDto
 {
+    public string? CancellationReason { get; set; }
+    public string? SaleNotes { get; set; }
     public IReadOnlyList<OutboundOrderItemDto> Items { get; set; } = [];
     public IReadOnlyList<OutboundOrderItemDto> AllItems { get; set; } = [];
     public OrderHandoverDeliveryInfoDto? DeliveryInfo { get; set; }
@@ -191,6 +207,8 @@ public class OutboundOrderItemDto
     public string? RepairTechnicianName { get; set; }
     public bool RepairReportHasParts { get; set; }
     public bool RemovedFromHandover { get; set; }
+    public bool RestockPending { get; set; }
+    public bool Restocked { get; set; }
     public List<OutboundOrderItemDto> ReplacementHistory { get; set; } = [];
 }
 

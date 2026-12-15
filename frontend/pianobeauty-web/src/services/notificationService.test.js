@@ -63,3 +63,16 @@ test('extension requests notify the task owner once and preserve the reason and 
   assert.equal(repeated.length, 1);
   assert.equal(repeated[0].isRead, true);
 });
+
+test('role notifications keep read state separate for each account', async () => {
+  values.clear();
+  const { visibleNotificationsFor } = await import('./notificationRules.js');
+  notificationService.add({ id: 'shared', role: 'OWNER' });
+  notificationService.markAsRead('shared', 1);
+  let list = notificationService.getAll();
+  assert.equal(visibleNotificationsFor(list, { userId: 1, role: 'OWNER' })[0].isRead, true);
+  assert.equal(visibleNotificationsFor(list, { userId: 2, role: 'OWNER' })[0].isRead, false);
+  notificationService.markAllAsRead(['shared'], 2);
+  list = notificationService.getAll();
+  assert.equal(visibleNotificationsFor(list, { userId: 2, role: 'OWNER' })[0].isRead, true);
+});

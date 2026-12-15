@@ -1,0 +1,32 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!-- See Directory.Build.props for the central package version source. -->
+
+  <PropertyGroup>
+    <!--
+      NU1902: MailKit 4.x carries advisory GHSA-9j88-vvj5-vhgr (S/MIME DoS).
+      MailKit 5.x has not been published to nuget.org yet (cutoff 2026-10-04).
+      Tracked in PianoBeauty APM "Bump MailKit to 5.x".
+      Suppressed at the consumer project, not globally, so a future bump
+      will surface as a fresh warning.
+    -->
+    <NoWarn>$(NoWarn);NU1902</NoWarn>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Microsoft.EntityFrameworkCore" />
+    <PackageReference Include="Pomelo.EntityFrameworkCore.MySql" />
+    <PackageReference Include="Microsoft.AspNetCore.Authentication.JwtBearer" />
+    <PackageReference Include="BCrypt.Net-Next" />
+    <PackageReference Include="Serilog" />
+    <PackageReference Include="Serilog.AspNetCore" />
+    <PackageReference Include="Serilog.Sinks.Console" />
+    <PackageReference Include="Serilog.Sinks.File" />
+    <PackageReference Include="MailKit" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\PianoBeauty.Application\PianoBeauty.Application.csproj" />
+    <ProjectReference Include="..\PianoBeauty.Domain\PianoBeauty.Domain.csproj" />
+  </ItemGroup>
+</Project>

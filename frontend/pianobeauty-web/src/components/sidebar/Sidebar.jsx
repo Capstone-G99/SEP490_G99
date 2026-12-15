@@ -71,6 +71,7 @@ const arrangementManagementItem = {
 const ownerOutboundOrderChildren = [
   { label: "Danh sách đơn xuất kho", path: "/outbound-orders?tab=orders" },
   { label: "Xuất linh kiện sửa chữa", path: "/outbound-orders?tab=parts" },
+  { label: "Xử lý sau xuất hàng", path: "/after-sales" },
 ];
 
 const saleStaffOutboundOrderChildren = [
@@ -483,10 +484,11 @@ function Sidebar() {
                 const matchStaff =
                   !currentUserId ||
                   String(repair.staffId) === String(currentUserId);
-                const isNotDone =
+                const awaitingStorage = repair.status === "Approved" && repair.repairResult === "Unrepairable" && !repair.liquidationStoredAt;
+                const isNotDone = awaitingStorage || (
                   repair.status !== "Approved" &&
                   repair.status !== "Cancelled" &&
-                  repair.status !== "Completed";
+                  repair.status !== "Completed");
                 return matchStaff && isNotDone;
               }).length;
             }

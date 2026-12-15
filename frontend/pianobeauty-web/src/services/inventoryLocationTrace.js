@@ -5,6 +5,9 @@ export const traceLocationLabel = location => {
     || (location.locationName !== location.locationCode && location.locationName) || 'Vị trí chưa có tên';
 };
 
+const isNotFoundStatus = status => ['lost', 'khong tim thay', 'bi mat'].includes(String(status || '')
+  .normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/đ/gi, 'd').toLowerCase().trim());
+
 export function getLocationTraceState(trace, targetId) {
   if (!trace?.enabled) return { outcome: 'not_found', complete: true };
   const locations = new Set(), instruments = new Set();
@@ -23,7 +26,14 @@ export function getLocationTraceState(trace, targetId) {
     }
     if (instruments.has(id)) return { outcome: 'pending', complete: false, error: 'Đàn này đã được ghi nhận ở một vị trí khác trong chuỗi.' };
     instruments.add(id);
-    if (!step.expectedLocationId) return { outcome: 'pending', complete: false, error: 'Đàn được chọn chưa có vị trí lưu kho để đối chiếu tiếp.' };
+    if (!step.expectedLocationId) {
+      if (isNotFoundStatus(step.observedInstrumentStatus) && index === steps.length - 1) {
+        return { outcome: 'replacement_found', complete: true, foundInstrumentId: step.observedInstrumentId,
+          foundInstrumentName: step.observedInstrumentName, foundLocationId: step.locationId,
+          foundLocationLabel: step.locationLabel };
+      }
+      return { outcome: 'pending', complete: false, error: 'Đàn được chọn chưa có vị trí lưu kho để đối chiếu tiếp.' };
+    }
     if (locations.has(String(step.expectedLocationId))) return { outcome: 'pending', complete: false, error: 'Vị trí tiếp theo đã được đối chiếu. Vui lòng kiểm tra lại đàn được chọn.' };
     if (steps[index + 1] && String(steps[index + 1].locationId) !== String(step.expectedLocationId)) {
       return { outcome: 'pending', complete: false, error: 'Vị trí đối chiếu tiếp theo chưa khớp với hồ sơ của đàn.' };

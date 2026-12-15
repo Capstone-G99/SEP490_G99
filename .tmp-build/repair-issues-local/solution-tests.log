@@ -1,0 +1,1305 @@
+  PianoBeauty.Domain -> D:\SEP490_G99\SEP490_G99\backend\PianoBeauty.Domain\bin\Debug\net8.0\PianoBeauty.Domain.dll
+  PianoBeauty.Domain.UnitTests -> D:\SEP490_G99\SEP490_G99\backend\tests\PianoBeauty.Domain.UnitTests\bin\Debug\net8.0\PianoBeauty.Domain.UnitTests.dll
+Test run for D:\SEP490_G99\SEP490_G99\backend\tests\PianoBeauty.Domain.UnitTests\bin\Debug\net8.0\PianoBeauty.Domain.UnitTests.dll (.NETCoreApp,Version=v8.0)
+VSTest version 17.11.0 (x64)
+
+Starting test execution, please wait...
+A total of 1 test files matched the specified pattern.
+[xUnit.net 00:00:02.18]     PianoBeauty.Domain.UnitTests.BusinessRulesTests.OnlyEligibleInstrumentsCanBeIssued(condition: "Used", status: "Out-for-repair", liquidation: False, expected: False) [FAIL]
+  Failed PianoBeauty.Domain.UnitTests.BusinessRulesTests.OnlyEligibleInstrumentsCanBeIssued(condition: "Used", status: "Out-for-repair", liquidation: False, expected: False) [557 ms]
+  Error Message:
+   Expected InventoryLifecycle.CanIssue(new Instrument { Condition = condition, Status = status, LocationId = 1 }, liquidation) to be False, but found True.
+  Stack Trace:
+     at FluentAssertions.Execution.XUnit2TestFramework.Throw(String message)
+   at FluentAssertions.Execution.TestFrameworkProvider.Throw(String message)
+   at FluentAssertions.Execution.DefaultAssertionStrategy.HandleFailure(String message)
+   at FluentAssertions.Execution.AssertionScope.FailWith(Func`1 failReasonFunc)
+   at FluentAssertions.Execution.AssertionScope.FailWith(Func`1 failReasonFunc)
+   at FluentAssertions.Execution.AssertionScope.FailWith(String message, Object[] args)
+   at FluentAssertions.Primitives.BooleanAssertions`1.Be(Boolean expected, String because, Object[] becauseArgs)
+   at PianoBeauty.Domain.UnitTests.BusinessRulesTests.OnlyEligibleInstrumentsCanBeIssued(String condition, String status, Boolean liquidation, Boolean expected) in D:\SEP490_G99\SEP490_G99\backend\tests\PianoBeauty.Domain.UnitTests\BusinessRulesTests.cs:line 20
+   at InvokeStub_BusinessRulesTests.OnlyEligibleInstrumentsCanBeIssued(Object, Span`1)
+   at System.Reflection.MethodBaseInvoker.InvokeWithFewArgs(Object obj, BindingFlags invokeAttr, Binder binder, Object[] parameters, CultureInfo culture)
+
+Failed!  - Failed:     1, Passed:    21, Skipped:     0, Total:    22, Duration: 578 ms - PianoBeauty.Domain.UnitTests.dll (net8.0)
+  PianoBeauty.Application -> D:\SEP490_G99\SEP490_G99\backend\PianoBeauty.Application\bin\Debug\net8.0\PianoBeauty.Application.dll
+D:\SEP490_G99\SEP490_G99\backend\tests\PianoBeauty.Application.UnitTests\Features\Repairs\RepairSourceGroupingTests.cs(36,32): error CS1729: 'GetAllRepairOrdersQueryHandler' does not contain a constructor that takes 4 arguments [D:\SEP490_G99\SEP490_G99\backend\tests\PianoBeauty.Application.UnitTests\PianoBeauty.Application.UnitTests.csproj]
+D:\SEP490_G99\SEP490_G99\backend\tests\PianoBeauty.Application.UnitTests\Features\Inventory\GetOutboundOrdersQueryHandlerTests.cs(431,32): warning CS8625: Cannot convert null literal to non-nullable reference type. [D:\SEP490_G99\SEP490_G99\backend\tests\PianoBeauty.Application.UnitTests\PianoBeauty.Application.UnitTests.csproj]
+D:\SEP490_G99\SEP490_G99\backend\tests\PianoBeauty.Application.UnitTests\Features\Inventory\GetOutboundOrdersQueryHandlerTests.cs(466,36): warning CS8625: Cannot convert null literal to non-nullable reference type. [D:\SEP490_G99\SEP490_G99\backend\tests\PianoBeauty.Application.UnitTests\PianoBeauty.Application.UnitTests.csproj]
+D:\SEP490_G99\SEP490_G99\backend\tests\PianoBeauty.Application.UnitTests\Features\Repairs\GetAllRepairOrdersQueryHandlerTests.cs(17,94): error CS1503: Argument 3: cannot convert from 'PianoBeauty.Application.Common.Interfaces.IOrderHandoverRepository' to 'PianoBeauty.Application.Common.Interfaces.IRepairDetailRepository' [D:\SEP490_G99\SEP490_G99\backend\tests\PianoBeauty.Application.UnitTests\PianoBeauty.Application.UnitTests.csproj]
+D:\SEP490_G99\SEP490_G99\backend\tests\PianoBeauty.Application.UnitTests\Features\Repairs\GetAllRepairOrdersQueryHandlerTests.cs(30,94): error CS1503: Argument 3: cannot convert from 'PianoBeauty.Application.Common.Interfaces.IOrderHandoverRepository' to 'PianoBeauty.Application.Common.Interfaces.IRepairDetailRepository' [D:\SEP490_G99\SEP490_G99\backend\tests\PianoBeauty.Application.UnitTests\PianoBeauty.Application.UnitTests.csproj]
+D:\SEP490_G99\SEP490_G99\backend\tests\PianoBeauty.Application.UnitTests\Features\Repairs\GetAllRepairOrdersQueryHandlerTests.cs(56,94): error CS1503: Argument 3: cannot convert from 'PianoBeauty.Application.Common.Interfaces.IOrderHandoverRepository' to 'PianoBeauty.Application.Common.Interfaces.IRepairDetailRepository' [D:\SEP490_G99\SEP490_G99\backend\tests\PianoBeauty.Application.UnitTests\PianoBeauty.Application.UnitTests.csproj]
+D:\SEP490_G99\SEP490_G99\backend\tests\PianoBeauty.Application.UnitTests\Features\Repairs\GetAllRepairOrdersQueryHandlerTests.cs(78,94): error CS1503: Argument 3: cannot convert from 'PianoBeauty.Application.Common.Interfaces.IOrderHandoverRepository' to 'PianoBeauty.Application.Common.Interfaces.IRepairDetailRepository' [D:\SEP490_G99\SEP490_G99\backend\tests\PianoBeauty.Application.UnitTests\PianoBeauty.Application.UnitTests.csproj]
+  PianoBeauty.Infrastructure -> D:\SEP490_G99\SEP490_G99\backend\PianoBeauty.Infrastructure\bin\Debug\net8.0\PianoBeauty.Infrastructure.dll
+  PianoBeauty.Infrastructure.IntegrationTests -> D:\SEP490_G99\SEP490_G99\backend\tests\PianoBeauty.Infrastructure.IntegrationTests\bin\Debug\net8.0\PianoBeauty.Infrastructure.IntegrationTests.dll
+Test run for D:\SEP490_G99\SEP490_G99\backend\tests\PianoBeauty.Infrastructure.IntegrationTests\bin\Debug\net8.0\PianoBeauty.Infrastructure.IntegrationTests.dll (.NETCoreApp,Version=v8.0)
+VSTest version 17.11.0 (x64)
+
+Starting test execution, please wait...
+A total of 1 test files matched the specified pattern.
+[MySqlContainerFixture] Docker daemon unreachable, integration tests will skip.
+
+Passed!  - Failed:     0, Passed:     3, Skipped:     0, Total:     3, Duration: 3 s - PianoBeauty.Infrastructure.IntegrationTests.dll (net8.0)
+D:\SEP490_G99\SEP490_G99\backend\PianoBeauty.API\Handlers\DispatchOrdersApplicationHandler.cs(1078,92): warning CS8602: Dereference of a possibly null reference. [D:\SEP490_G99\SEP490_G99\backend\PianoBeauty.API\PianoBeauty.API.csproj]
+D:\SEP490_G99\SEP490_G99\backend\PianoBeauty.API\Handlers\DispatchOrdersApplicationHandler.cs(1078,123): warning CS8602: Dereference of a possibly null reference. [D:\SEP490_G99\SEP490_G99\backend\PianoBeauty.API\PianoBeauty.API.csproj]
+  PianoBeauty.API -> D:\SEP490_G99\SEP490_G99\backend\PianoBeauty.API\bin\Debug\net8.0\PianoBeauty.API.dll
+C:\Program Files\dotnet\sdk\8.0.402\Microsoft.Common.CurrentVersion.targets(2412,5): warning MSB3277: Found conflicts between different versions of "Microsoft.EntityFrameworkCore.Relational" that could not be resolved. [D:\SEP490_G99\SEP490_G99\backend\tests\PianoBeauty.API.IntegrationTests\PianoBeauty.API.IntegrationTests.csproj]
+C:\Program Files\dotnet\sdk\8.0.402\Microsoft.Common.CurrentVersion.targets(2412,5): warning MSB3277: There was a conflict between "Microsoft.EntityFrameworkCore.Relational, Version=8.0.2.0, Culture=neutral, PublicKeyToken=adb9793829ddae60" and "Microsoft.EntityFrameworkCore.Relational, Version=8.0.10.0, Culture=neutral, PublicKeyToken=adb9793829ddae60". [D:\SEP490_G99\SEP490_G99\backend\tests\PianoBeauty.API.IntegrationTests\PianoBeauty.API.IntegrationTests.csproj]
+C:\Program Files\dotnet\sdk\8.0.402\Microsoft.Common.CurrentVersion.targets(2412,5): warning MSB3277:     "Microsoft.EntityFrameworkCore.Relational, Version=8.0.2.0, Culture=neutral, PublicKeyToken=adb9793829ddae60" was chosen because it was primary and "Microsoft.EntityFrameworkCore.Relational, Version=8.0.10.0, Culture=neutral, PublicKeyToken=adb9793829ddae60" was not. [D:\SEP490_G99\SEP490_G99\backend\tests\PianoBeauty.API.IntegrationTests\PianoBeauty.API.IntegrationTests.csproj]
+C:\Program Files\dotnet\sdk\8.0.402\Microsoft.Common.CurrentVersion.targets(2412,5): warning MSB3277:     References which depend on "Microsoft.EntityFrameworkCore.Relational, Version=8.0.2.0, Culture=neutral, PublicKeyToken=adb9793829ddae60" [C:\Users\NgnHung\.nuget\packages\microsoft.entityframeworkcore.relational\8.0.2\lib\net8.0\Microsoft.EntityFrameworkCore.Relational.dll]. [D:\SEP490_G99\SEP490_G99\backend\tests\PianoBeauty.API.IntegrationTests\PianoBeauty.API.IntegrationTests.csproj]
+C:\Program Files\dotnet\sdk\8.0.402\Microsoft.Common.CurrentVersion.targets(2412,5): warning MSB3277:         C:\Users\NgnHung\.nuget\packages\microsoft.entityframeworkcore.relational\8.0.2\lib\net8.0\Microsoft.EntityFrameworkCore.Relational.dll [D:\SEP490_G99\SEP490_G99\backend\tests\PianoBeauty.API.IntegrationTests\PianoBeauty.API.IntegrationTests.csproj]
+C:\Program Files\dotnet\sdk\8.0.402\Microsoft.Common.CurrentVersion.targets(2412,5): warning MSB3277:           Project file item includes which caused reference "C:\Users\NgnHung\.nuget\packages\microsoft.entityframeworkcore.relational\8.0.2\lib\net8.0\Microsoft.EntityFrameworkCore.Relational.dll". [D:\SEP490_G99\SEP490_G99\backend\tests\PianoBeauty.API.IntegrationTests\PianoBeauty.API.IntegrationTests.csproj]
+C:\Program Files\dotnet\sdk\8.0.402\Microsoft.Common.CurrentVersion.targets(2412,5): warning MSB3277:             C:\Users\NgnHung\.nuget\packages\microsoft.entityframeworkcore.relational\8.0.2\lib\net8.0\Microsoft.EntityFrameworkCore.Relational.dll [D:\SEP490_G99\SEP490_G99\backend\tests\PianoBeauty.API.IntegrationTests\PianoBeauty.API.IntegrationTests.csproj]
+C:\Program Files\dotnet\sdk\8.0.402\Microsoft.Common.CurrentVersion.targets(2412,5): warning MSB3277:     References which depend on or have been unified to "Microsoft.EntityFrameworkCore.Relational, Version=8.0.10.0, Culture=neutral, PublicKeyToken=adb9793829ddae60" []. [D:\SEP490_G99\SEP490_G99\backend\tests\PianoBeauty.API.IntegrationTests\PianoBeauty.API.IntegrationTests.csproj]
+C:\Program Files\dotnet\sdk\8.0.402\Microsoft.Common.CurrentVersion.targets(2412,5): warning MSB3277:         D:\SEP490_G99\SEP490_G99\backend\PianoBeauty.API\bin\Debug\net8.0\PianoBeauty.API.dll [D:\SEP490_G99\SEP490_G99\backend\tests\PianoBeauty.API.IntegrationTests\PianoBeauty.API.IntegrationTests.csproj]
+C:\Program Files\dotnet\sdk\8.0.402\Microsoft.Common.CurrentVersion.targets(2412,5): warning MSB3277:           Project file item includes which caused reference "D:\SEP490_G99\SEP490_G99\backend\PianoBeauty.API\bin\Debug\net8.0\PianoBeauty.API.dll". [D:\SEP490_G99\SEP490_G99\backend\tests\PianoBeauty.API.IntegrationTests\PianoBeauty.API.IntegrationTests.csproj]
+C:\Program Files\dotnet\sdk\8.0.402\Microsoft.Common.CurrentVersion.targets(2412,5): warning MSB3277:             D:\SEP490_G99\SEP490_G99\backend\PianoBeauty.API\bin\Debug\net8.0\PianoBeauty.API.dll [D:\SEP490_G99\SEP490_G99\backend\tests\PianoBeauty.API.IntegrationTests\PianoBeauty.API.IntegrationTests.csproj]
+C:\Program Files\dotnet\sdk\8.0.402\Microsoft.Common.CurrentVersion.targets(2412,5): warning MSB3277:         D:\SEP490_G99\SEP490_G99\backend\PianoBeauty.Infrastructure\bin\Debug\net8.0\PianoBeauty.Infrastructure.dll [D:\SEP490_G99\SEP490_G99\backend\tests\PianoBeauty.API.IntegrationTests\PianoBeauty.API.IntegrationTests.csproj]
+C:\Program Files\dotnet\sdk\8.0.402\Microsoft.Common.CurrentVersion.targets(2412,5): warning MSB3277:           Project file item includes which caused reference "D:\SEP490_G99\SEP490_G99\backend\PianoBeauty.Infrastructure\bin\Debug\net8.0\PianoBeauty.Infrastructure.dll". [D:\SEP490_G99\SEP490_G99\backend\tests\PianoBeauty.API.IntegrationTests\PianoBeauty.API.IntegrationTests.csproj]
+C:\Program Files\dotnet\sdk\8.0.402\Microsoft.Common.CurrentVersion.targets(2412,5): warning MSB3277:             D:\SEP490_G99\SEP490_G99\backend\PianoBeauty.Infrastructure\bin\Debug\net8.0\PianoBeauty.Infrastructure.dll [D:\SEP490_G99\SEP490_G99\backend\tests\PianoBeauty.API.IntegrationTests\PianoBeauty.API.IntegrationTests.csproj]
+C:\Program Files\dotnet\sdk\8.0.402\Microsoft.Common.CurrentVersion.targets(2412,5): warning MSB3277:             D:\SEP490_G99\SEP490_G99\backend\PianoBeauty.API\bin\Debug\net8.0\PianoBeauty.API.dll [D:\SEP490_G99\SEP490_G99\backend\tests\PianoBeauty.API.IntegrationTests\PianoBeauty.API.IntegrationTests.csproj]
+  PianoBeauty.API.IntegrationTests -> D:\SEP490_G99\SEP490_G99\backend\tests\PianoBeauty.API.IntegrationTests\bin\Debug\net8.0\PianoBeauty.API.IntegrationTests.dll
+Test run for D:\SEP490_G99\SEP490_G99\backend\tests\PianoBeauty.API.IntegrationTests\bin\Debug\net8.0\PianoBeauty.API.IntegrationTests.dll (.NETCoreApp,Version=v8.0)
+VSTest version 17.11.0 (x64)
+
+Starting test execution, please wait...
+A total of 1 test files matched the specified pattern.
+[xUnit.net 00:00:03.42]     PianoBeauty.API.IntegrationTests.AddressGeocodingTests.AddressGeocoding_ReverseUsesInvariantCoordinatesAndHandlesUnavailableService [FAIL]
+  Failed PianoBeauty.API.IntegrationTests.AddressGeocodingTests.AddressGeocoding_ReverseUsesInvariantCoordinatesAndHandlesUnavailableService [700 ms]
+  Error Message:
+   Expected http.LastUri.Query "?lat=10.7760&lon=106.7030&limit=1" to contain "lat=10.776000".
+  Stack Trace:
+     at FluentAssertions.Execution.XUnit2TestFramework.Throw(String message)
+   at FluentAssertions.Execution.TestFrameworkProvider.Throw(String message)
+   at FluentAssertions.Execution.DefaultAssertionStrategy.HandleFailure(String message)
+   at FluentAssertions.Execution.AssertionScope.FailWith(Func`1 failReasonFunc)
+   at FluentAssertions.Execution.AssertionScope.FailWith(Func`1 failReasonFunc)
+   at FluentAssertions.Execution.AssertionScope.FailWith(String message, Object[] args)
+   at FluentAssertions.Primitives.StringAssertions`1.Contain(String expected, String because, Object[] becauseArgs)
+   at PianoBeauty.API.IntegrationTests.AddressGeocodingTests.AddressGeocoding_ReverseUsesInvariantCoordinatesAndHandlesUnavailableService() in D:\SEP490_G99\SEP490_G99\backend\tests\PianoBeauty.API.IntegrationTests\AddressGeocodingTests.cs:line 63
+--- End of stack trace from previous location ---
+[xUnit.net 00:00:04.63]     PianoBeauty.API.IntegrationTests.AuthEndpointsTests.ProtectedEndpoint_Returns401_WhenNoTokenIsProvided [FAIL]
+[xUnit.net 00:00:04.63]     PianoBeauty.API.IntegrationTests.BusinessAuthorizationTests.TechnicianCannotApproveOwnUnrepairableReport [FAIL]
+[xUnit.net 00:00:04.84]     PianoBeauty.API.IntegrationTests.AuthEndpointsTests.Login_Returns401_WithEnvelope_WhenCredentialsAreWrong [FAIL]
+[xUnit.net 00:00:04.84]     PianoBeauty.API.IntegrationTests.BusinessAuthorizationTests.AutomaticMaterialIssueStillAcceptsAnEmptyJsonObject [FAIL]
+  Failed PianoBeauty.API.IntegrationTests.AuthEndpointsTests.ProtectedEndpoint_Returns401_WhenNoTokenIsProvided [1 ms]
+  Error Message:
+   System.InvalidOperationException : Relational-specific methods can only be used when the context is using a relational database provider.
+  Stack Trace:
+     at Microsoft.EntityFrameworkCore.RelationalDatabaseFacadeExtensions.GetFacadeDependencies(DatabaseFacade databaseFacade)
+   at Microsoft.EntityFrameworkCore.RelationalDatabaseFacadeExtensions.ExecuteSqlRawAsync(DatabaseFacade databaseFacade, String sql, IEnumerable`1 parameters, CancellationToken cancellationToken)
+   at Program.<Main>$(String[] args) in D:\SEP490_G99\SEP490_G99\backend\PianoBeauty.API\Program.cs:line 230
+   at Program.<Main>(String[] args)
+   at System.RuntimeMethodHandle.InvokeMethod(Object target, Void** arguments, Signature sig, Boolean isConstructor)
+   at System.Reflection.MethodBaseInvoker.InvokeDirectByRefWithFewArgs(Object obj, Span`1 copyOfArgs, BindingFlags invokeAttr)
+--- End of stack trace from previous location ---
+   at Microsoft.AspNetCore.Mvc.Testing.DeferredHostBuilder.DeferredHost.StartAsync(CancellationToken cancellationToken)
+   at Microsoft.Extensions.Hosting.HostingAbstractionsHostExtensions.Start(IHost host)
+   at Microsoft.AspNetCore.Mvc.Testing.WebApplicationFactory`1.CreateHost(IHostBuilder builder)
+   at Microsoft.AspNetCore.Mvc.Testing.WebApplicationFactory`1.ConfigureHostBuilder(IHostBuilder hostBuilder)
+   at Microsoft.AspNetCore.Mvc.Testing.WebApplicationFactory`1.EnsureServer()
+   at Microsoft.AspNetCore.Mvc.Testing.WebApplicationFactory`1.CreateDefaultClient(DelegatingHandler[] handlers)
+   at Microsoft.AspNetCore.Mvc.Testing.WebApplicationFactory`1.CreateDefaultClient(Uri baseAddress, DelegatingHandler[] handlers)
+   at Microsoft.AspNetCore.Mvc.Testing.WebApplicationFactory`1.CreateClient(WebApplicationFactoryClientOptions options)
+   at Microsoft.AspNetCore.Mvc.Testing.WebApplicationFactory`1.CreateClient()
+   at PianoBeauty.API.IntegrationTests.AuthEndpointsTests..ctor(ApiFactory factory) in D:\SEP490_G99\SEP490_G99\backend\tests\PianoBeauty.API.IntegrationTests\AuthEndpointsTests.cs:line 27
+   at System.RuntimeMethodHandle.InvokeMethod(Object target, Void** arguments, Signature sig, Boolean isConstructor)
+   at System.Reflection.MethodBaseInvoker.InvokeDirectByRefWithFewArgs(Object obj, Span`1 copyOfArgs, BindingFlags invokeAttr)
+  Failed PianoBeauty.API.IntegrationTests.BusinessAuthorizationTests.TechnicianCannotApproveOwnUnrepairableReport [3 s]
+  Error Message:
+   System.InvalidOperationException : Relational-specific methods can only be used when the context is using a relational database provider.
+  Stack Trace:
+     at Microsoft.EntityFrameworkCore.RelationalDatabaseFacadeExtensions.GetFacadeDependencies(DatabaseFacade databaseFacade)
+   at Microsoft.EntityFrameworkCore.RelationalDatabaseFacadeExtensions.ExecuteSqlRawAsync(DatabaseFacade databaseFacade, String sql, IEnumerable`1 parameters, CancellationToken cancellationToken)
+   at Program.<Main>$(String[] args) in D:\SEP490_G99\SEP490_G99\backend\PianoBeauty.API\Program.cs:line 230
+   at Program.<Main>(String[] args)
+   at InvokeStub_Program.<Main>(Object, Span`1)
+   at System.Reflection.MethodBaseInvoker.InvokeWithOneArg(Object obj, BindingFlags invokeAttr, Binder binder, Object[] parameters, CultureInfo culture)
+--- End of stack trace from previous location ---
+   at Microsoft.AspNetCore.Mvc.Testing.DeferredHostBuilder.DeferredHost.StartAsync(CancellationToken cancellationToken)
+   at Microsoft.Extensions.Hosting.HostingAbstractionsHostExtensions.Start(IHost host)
+   at Microsoft.AspNetCore.Mvc.Testing.WebApplicationFactory`1.CreateHost(IHostBuilder builder)
+   at Microsoft.AspNetCore.Mvc.Testing.WebApplicationFactory`1.ConfigureHostBuilder(IHostBuilder hostBuilder)
+   at Microsoft.AspNetCore.Mvc.Testing.WebApplicationFactory`1.EnsureServer()
+   at Microsoft.AspNetCore.Mvc.Testing.WebApplicationFactory`1.CreateDefaultClient(DelegatingHandler[] handlers)
+   at Microsoft.AspNetCore.Mvc.Testing.WebApplicationFactory`1.CreateDefaultClient(Uri baseAddress, DelegatingHandler[] handlers)
+   at Microsoft.AspNetCore.Mvc.Testing.WebApplicationFactory`1.CreateClient(WebApplicationFactoryClientOptions options)
+   at Microsoft.AspNetCore.Mvc.Testing.WebApplicationFactory`1.CreateClient()
+   at PianoBeauty.API.IntegrationTests.BusinessAuthorizationTests.Client(String role) in D:\SEP490_G99\SEP490_G99\backend\tests\PianoBeauty.API.IntegrationTests\BusinessAuthorizationTests.cs:line 22
+   at PianoBeauty.API.IntegrationTests.BusinessAuthorizationTests.TechnicianCannotApproveOwnUnrepairableReport() in D:\SEP490_G99\SEP490_G99\backend\tests\PianoBeauty.API.IntegrationTests\BusinessAuthorizationTests.cs:line 89
+--- End of stack trace from previous location ---
+  Failed PianoBeauty.API.IntegrationTests.AuthEndpointsTests.Login_Returns401_WithEnvelope_WhenCredentialsAreWrong [1 ms]
+  Error Message:
+   System.InvalidOperationException : Relational-specific methods can only be used when the context is using a relational database provider.
+  Stack Trace:
+     at Microsoft.EntityFrameworkCore.RelationalDatabaseFacadeExtensions.GetFacadeDependencies(DatabaseFacade databaseFacade)
+   at Microsoft.EntityFrameworkCore.RelationalDatabaseFacadeExtensions.ExecuteSqlRawAsync(DatabaseFacade databaseFacade, String sql, IEnumerable`1 parameters, CancellationToken cancellationToken)
+   at Program.<Main>$(String[] args) in D:\SEP490_G99\SEP490_G99\backend\PianoBeauty.API\Program.cs:line 230
+   at Program.<Main>(String[] args)
+   at InvokeStub_Program.<Main>(Object, Span`1)
+   at System.Reflection.MethodBaseInvoker.InvokeWithOneArg(Object obj, BindingFlags invokeAttr, Binder binder, Object[] parameters, CultureInfo culture)
+--- End of stack trace from previous location ---
+   at Microsoft.AspNetCore.Mvc.Testing.DeferredHostBuilder.DeferredHost.StartAsync(CancellationToken cancellationToken)
+   at Microsoft.Extensions.Hosting.HostingAbstractionsHostExtensions.Start(IHost host)
+   at Microsoft.AspNetCore.Mvc.Testing.WebApplicationFactory`1.CreateHost(IHostBuilder builder)
+   at Microsoft.AspNetCore.Mvc.Testing.WebApplicationFactory`1.ConfigureHostBuilder(IHostBuilder hostBuilder)
+   at Microsoft.AspNetCore.Mvc.Testing.WebApplicationFactory`1.EnsureServer()
+   at Microsoft.AspNetCore.Mvc.Testing.WebApplicationFactory`1.CreateDefaultClient(DelegatingHandler[] handlers)
+   at Microsoft.AspNetCore.Mvc.Testing.WebApplicationFactory`1.CreateDefaultClient(Uri baseAddress, DelegatingHandler[] handlers)
+   at Microsoft.AspNetCore.Mvc.Testing.WebApplicationFactory`1.CreateClient(WebApplicationFactoryClientOptions options)
+   at Microsoft.AspNetCore.Mvc.Testing.WebApplicationFactory`1.CreateClient()
+   at PianoBeauty.API.IntegrationTests.AuthEndpointsTests..ctor(ApiFactory factory) in D:\SEP490_G99\SEP490_G99\backend\tests\PianoBeauty.API.IntegrationTests\AuthEndpointsTests.cs:line 27
+   at InvokeStub_AuthEndpointsTests..ctor(Object, Span`1)
+   at System.Reflection.MethodBaseInvoker.InvokeWithOneArg(Object obj, BindingFlags invokeAttr, Binder binder, Object[] parameters, CultureInfo culture)
+  Failed PianoBeauty.API.IntegrationTests.BusinessAuthorizationTests.AutomaticMaterialIssueStillAcceptsAnEmptyJsonObject [214 ms]
+  Error Message:
+   System.InvalidOperationException : Relational-specific methods can only be used when the context is using a relational database provider.
+  Stack Trace:
+     at Microsoft.EntityFrameworkCore.RelationalDatabaseFacadeExtensions.GetFacadeDependencies(DatabaseFacade databaseFacade)
+   at Microsoft.EntityFrameworkCore.RelationalDatabaseFacadeExtensions.ExecuteSqlRawAsync(DatabaseFacade databaseFacade, String sql, IEnumerable`1 parameters, CancellationToken cancellationToken)
+   at Program.<Main>$(String[] args) in D:\SEP490_G99\SEP490_G99\backend\PianoBeauty.API\Program.cs:line 230
+   at Program.<Main>(String[] args)
+   at InvokeStub_Program.<Main>(Object, Span`1)
+   at System.Reflection.MethodBaseInvoker.InvokeWithOneArg(Object obj, BindingFlags invokeAttr, Binder binder, Object[] parameters, CultureInfo culture)
+--- End of stack trace from previous location ---
+   at Microsoft.AspNetCore.Mvc.Testing.DeferredHostBuilder.DeferredHost.StartAsync(CancellationToken cancellationToken)
+   at Microsoft.Extensions.Hosting.HostingAbstractionsHostExtensions.Start(IHost host)
+   at Microsoft.AspNetCore.Mvc.Testing.WebApplicationFactory`1.CreateHost(IHostBuilder builder)
+   at Microsoft.AspNetCore.Mvc.Testing.WebApplicationFactory`1.ConfigureHostBuilder(IHostBuilder hostBuilder)
+   at Microsoft.AspNetCore.Mvc.Testing.WebApplicationFactory`1.EnsureServer()
+   at Microsoft.AspNetCore.Mvc.Testing.WebApplicationFactory`1.CreateDefaultClient(DelegatingHandler[] handlers)
+   at Microsoft.AspNetCore.Mvc.Testing.WebApplicationFactory`1.CreateDefaultClient(Uri baseAddress, DelegatingHandler[] handlers)
+   at Microsoft.AspNetCore.Mvc.Testing.WebApplicationFactory`1.CreateClient(WebApplicationFactoryClientOptions options)
+   at Microsoft.AspNetCore.Mvc.Testing.WebApplicationFactory`1.CreateClient()
+   at PianoBeauty.API.IntegrationTests.BusinessAuthorizationTests.Client(String role) in D:\SEP490_G99\SEP490_G99\backend\tests\PianoBeauty.API.IntegrationTests\BusinessAuthorizationTests.cs:line 22
+   at PianoBeauty.API.IntegrationTests.BusinessAuthorizationTests.AutomaticMaterialIssueStillAcceptsAnEmptyJsonObject() in D:\SEP490_G99\SEP490_G99\backend\tests\PianoBeauty.API.IntegrationTests\BusinessAuthorizationTests.cs:line 54
+--- End of stack trace from previous location ---
+[xUnit.net 00:00:05.02]     PianoBeauty.API.IntegrationTests.AuthEndpointsTests.HealthEndpoint_IsAnonymous_AndReturnsHealthy [FAIL]
+[xUnit.net 00:00:05.02]     PianoBeauty.API.IntegrationTests.BusinessAuthorizationTests.InventoryRolesCannotAccessAccounting(role: "WAREHOUSE_STAFF") [FAIL]
+  Failed PianoBeauty.API.IntegrationTests.AuthEndpointsTests.HealthEndpoint_IsAnonymous_AndReturnsHealthy [1 ms]
+  Error Message:
+   System.InvalidOperationException : Relational-specific methods can only be used when the context is using a relational database provider.
+  Stack Trace:
+     at Microsoft.EntityFrameworkCore.RelationalDatabaseFacadeExtensions.GetFacadeDependencies(DatabaseFacade databaseFacade)
+   at Microsoft.EntityFrameworkCore.RelationalDatabaseFacadeExtensions.ExecuteSqlRawAsync(DatabaseFacade databaseFacade, String sql, IEnumerable`1 parameters, CancellationToken cancellationToken)
+   at Program.<Main>$(String[] args) in D:\SEP490_G99\SEP490_G99\backend\PianoBeauty.API\Program.cs:line 230
+   at Program.<Main>(String[] args)
+   at InvokeStub_Program.<Main>(Object, Span`1)
+   at System.Reflection.MethodBaseInvoker.InvokeWithOneArg(Object obj, BindingFlags invokeAttr, Binder binder, Object[] parameters, CultureInfo culture)
+--- End of stack trace from previous location ---
+   at Microsoft.AspNetCore.Mvc.Testing.DeferredHostBuilder.DeferredHost.StartAsync(CancellationToken cancellationToken)
+   at Microsoft.Extensions.Hosting.HostingAbstractionsHostExtensions.Start(IHost host)
+   at Microsoft.AspNetCore.Mvc.Testing.WebApplicationFactory`1.CreateHost(IHostBuilder builder)
+   at Microsoft.AspNetCore.Mvc.Testing.WebApplicationFactory`1.ConfigureHostBuilder(IHostBuilder hostBuilder)
+   at Microsoft.AspNetCore.Mvc.Testing.WebApplicationFactory`1.EnsureServer()
+   at Microsoft.AspNetCore.Mvc.Testing.WebApplicationFactory`1.CreateDefaultClient(DelegatingHandler[] handlers)
+   at Microsoft.AspNetCore.Mvc.Testing.WebApplicationFactory`1.CreateDefaultClient(Uri baseAddress, DelegatingHandler[] handlers)
+   at Microsoft.AspNetCore.Mvc.Testing.WebApplicationFactory`1.CreateClient(WebApplicationFactoryClientOptions options)
+   at Microsoft.AspNetCore.Mvc.Testing.WebApplicationFactory`1.CreateClient()
+   at PianoBeauty.API.IntegrationTests.AuthEndpointsTests..ctor(ApiFactory factory) in D:\SEP490_G99\SEP490_G99\backend\tests\PianoBeauty.API.IntegrationTests\AuthEndpointsTests.cs:line 27
+   at InvokeStub_AuthEndpointsTests..ctor(Object, Span`1)
+   at System.Reflection.MethodBaseInvoker.InvokeWithOneArg(Object obj, BindingFlags invokeAttr, Binder binder, Object[] parameters, CultureInfo culture)
+  Failed PianoBeauty.API.IntegrationTests.BusinessAuthorizationTests.InventoryRolesCannotAccessAccounting(role: "WAREHOUSE_STAFF") [175 ms]
+  Error Message:
+   System.InvalidOperationException : Relational-specific methods can only be used when the context is using a relational database provider.
+  Stack Trace:
+     at Microsoft.EntityFrameworkCore.RelationalDatabaseFacadeExtensions.GetFacadeDependencies(DatabaseFacade databaseFacade)
+   at Microsoft.EntityFrameworkCore.RelationalDatabaseFacadeExtensions.ExecuteSqlRawAsync(DatabaseFacade databaseFacade, String sql, IEnumerable`1 parameters, CancellationToken cancellationToken)
+   at Program.<Main>$(String[] args) in D:\SEP490_G99\SEP490_G99\backend\PianoBeauty.API\Program.cs:line 230
+   at Program.<Main>(String[] args)
+   at InvokeStub_Program.<Main>(Object, Span`1)
+   at System.Reflection.MethodBaseInvoker.InvokeWithOneArg(Object obj, BindingFlags invokeAttr, Binder binder, Object[] parameters, CultureInfo culture)
+--- End of stack trace from previous location ---
+   at Microsoft.AspNetCore.Mvc.Testing.DeferredHostBuilder.DeferredHost.StartAsync(CancellationToken cancellationToken)
+   at Microsoft.Extensions.Hosting.HostingAbstractionsHostExtensions.Start(IHost host)
+   at Microsoft.AspNetCore.Mvc.Testing.WebApplicationFactory`1.CreateHost(IHostBuilder builder)
+   at Microsoft.AspNetCore.Mvc.Testing.WebApplicationFactory`1.ConfigureHostBuilder(IHostBuilder hostBuilder)
+   at Microsoft.AspNetCore.Mvc.Testing.WebApplicationFactory`1.EnsureServer()
+   at Microsoft.AspNetCore.Mvc.Testing.WebApplicationFactory`1.CreateDefaultClient(DelegatingHandler[] handlers)
+   at Microsoft.AspNetCore.Mvc.Testing.WebApplicationFactory`1.CreateDefaultClient(Uri baseAddress, DelegatingHandler[] handlers)
+   at Microsoft.AspNetCore.Mvc.Testing.WebApplicationFactory`1.CreateClient(WebApplicationFactoryClientOptions options)
+   at Microsoft.AspNetCore.Mvc.Testing.WebApplicationFactory`1.CreateClient()
+   at PianoBeauty.API.IntegrationTests.BusinessAuthorizationTests.Client(String role) in D:\SEP490_G99\SEP490_G99\backend\tests\PianoBeauty.API.IntegrationTests\BusinessAuthorizationTests.cs:line 22
+   at PianoBeauty.API.IntegrationTests.BusinessAuthorizationTests.InventoryRolesCannotAccessAccounting(String role) in D:\SEP490_G99\SEP490_G99\backend\tests\PianoBeauty.API.IntegrationTests\BusinessAuthorizationTests.cs:line 36
+--- End of stack trace from previous location ---
+[xUnit.net 00:00:05.18]     PianoBeauty.API.IntegrationTests.AuthEndpointsTests.Login_Returns400_WhenPayloadIsInvalid [FAIL]
+  Failed PianoBeauty.API.IntegrationTests.AuthEndpointsTests.Login_Returns400_WhenPayloadIsInvalid [1 ms]
+  Error Message:
+   System.InvalidOperationException : Relational-specific methods can only be used when the context is using a relational database provider.
+  Stack Trace:
+     at Microsoft.EntityFrameworkCore.RelationalDatabaseFacadeExtensions.GetFacadeDependencies(DatabaseFacade databaseFacade)
+   at Microsoft.EntityFrameworkCore.RelationalDatabaseFacadeExtensions.ExecuteSqlRawAsync(DatabaseFacade databaseFacade, String sql, IEnumerable`1 parameters, CancellationToken cancellationToken)
+   at Program.<Main>$(String[] args) in D:\SEP490_G99\SEP490_G99\backend\PianoBeauty.API\Program.cs:line 230
+   at Program.<Main>(String[] args)
+   at InvokeStub_Program.<Main>(Object, Span`1)
+   at System.Reflection.MethodBaseInvoker.InvokeWithOneArg(Object obj, BindingFlags invokeAttr, Binder binder, Object[] parameters, CultureInfo culture)
+--- End of stack trace from previous location ---
+   at Microsoft.AspNetCore.Mvc.Testing.DeferredHostBuilder.DeferredHost.StartAsync(CancellationToken cancellationToken)
+   at Microsoft.Extensions.Hosting.HostingAbstractionsHostExtensions.Start(IHost host)
+   at Microsoft.AspNetCore.Mvc.Testing.WebApplicationFactory`1.CreateHost(IHostBuilder builder)
+   at Microsoft.AspNetCore.Mvc.Testing.WebApplicationFactory`1.ConfigureHostBuilder(IHostBuilder hostBuilder)
+   at Microsoft.AspNetCore.Mvc.Testing.WebApplicationFactory`1.EnsureServer()
+   at Microsoft.AspNetCore.Mvc.Testing.WebApplicationFactory`1.CreateDefaultClient(DelegatingHandler[] handlers)
+   at Microsoft.AspNetCore.Mvc.Testing.WebApplicationFactory`1.CreateDefaultClient(Uri baseAddress, DelegatingHandler[] handlers)
+   at Microsoft.AspNetCore.Mvc.Testing.WebApplicationFactory`1.CreateClient(WebApplicationFactoryClientOptions options)
+   at Microsoft.AspNetCore.Mvc.Testing.WebApplicationFactory`1.CreateClient()
+   at PianoBeauty.API.IntegrationTests.AuthEndpointsTests..ctor(ApiFactory factory) in D:\SEP490_G99\SEP490_G99\backend\tests\PianoBeauty.API.IntegrationTests\AuthEndpointsTests.cs:line 27
+   at InvokeStub_AuthEndpointsTests..ctor(Object, Span`1)
+   at System.Reflection.MethodBaseInvoker.InvokeWithOneArg(Object obj, BindingFlags invokeAttr, Binder binder, Object[] parameters, CultureInfo culture)
+[xUnit.net 00:00:05.19]     PianoBeauty.API.IntegrationTests.AuthEndpointsTests.SwaggerEndpoint_IsAccessible_AtConfiguredPath [SKIP]
+[xUnit.net 00:00:05.21]     PianoBeauty.API.IntegrationTests.BusinessAuthorizationTests.InventoryRolesCannotAccessAccounting(role: "WAREHOUSE_MANAGER") [FAIL]
+[xUnit.net 00:00:05.22]     PianoBeauty.API.IntegrationTests.BusinessOperationsTests.PriceVersionsTrackChangesAndSeparateSurplus [FAIL]
+  Skipped PianoBeauty.API.IntegrationTests.AuthEndpointsTests.SwaggerEndpoint_IsAccessible_AtConfiguredPath [1 ms]
+  Failed PianoBeauty.API.IntegrationTests.BusinessAuthorizationTests.InventoryRolesCannotAccessAccounting(role: "WAREHOUSE_MANAGER") [170 ms]
+  Error Message:
+   System.InvalidOperationException : Relational-specific methods can only be used when the context is using a relational database provider.
+  Stack Trace:
+     at Microsoft.EntityFrameworkCore.RelationalDatabaseFacadeExtensions.GetFacadeDependencies(DatabaseFacade databaseFacade)
+   at Microsoft.EntityFrameworkCore.RelationalDatabaseFacadeExtensions.ExecuteSqlRawAsync(DatabaseFacade databaseFacade, String sql, IEnumerable`1 parameters, CancellationToken cancellationToken)
+   at Program.<Main>$(String[] args) in D:\SEP490_G99\SEP490_G99\backend\PianoBeauty.API\Program.cs:line 230
+   at Program.<Main>(String[] args)
+   at InvokeStub_Program.<Main>(Object, Span`1)
+   at System.Reflection.MethodBaseInvoker.InvokeWithOneArg(Object obj, BindingFlags invokeAttr, Binder binder, Object[] parameters, CultureInfo culture)
+--- End of stack trace from previous location ---
+   at Microsoft.AspNetCore.Mvc.Testing.DeferredHostBuilder.DeferredHost.StartAsync(CancellationToken cancellationToken)
+   at Microsoft.Extensions.Hosting.HostingAbstractionsHostExtensions.Start(IHost host)
+   at Microsoft.AspNetCore.Mvc.Testing.WebApplicationFactory`1.CreateHost(IHostBuilder builder)
+   at Microsoft.AspNetCore.Mvc.Testing.WebApplicationFactory`1.ConfigureHostBuilder(IHostBuilder hostBuilder)
+   at Microsoft.AspNetCore.Mvc.Testing.WebApplicationFactory`1.EnsureServer()
+   at Microsoft.AspNetCore.Mvc.Testing.WebApplicationFactory`1.CreateDefaultClient(DelegatingHandler[] handlers)
+   at Microsoft.AspNetCore.Mvc.Testing.WebApplicationFactory`1.CreateDefaultClient(Uri baseAddress, DelegatingHandler[] handlers)
+   at Microsoft.AspNetCore.Mvc.Testing.WebApplicationFactory`1.CreateClient(WebApplicationFactoryClientOptions options)
+   at Microsoft.AspNetCore.Mvc.Testing.WebApplicationFactory`1.CreateClient()
+   at PianoBeauty.API.IntegrationTests.BusinessAuthorizationTests.Client(String role) in D:\SEP490_G99\SEP490_G99\backend\tests\PianoBeauty.API.IntegrationTests\BusinessAuthorizationTests.cs:line 22
+   at PianoBeauty.API.IntegrationTests.BusinessAuthorizationTests.InventoryRolesCannotAccessAccounting(String role) in D:\SEP490_G99\SEP490_G99\backend\tests\PianoBeauty.API.IntegrationTests\BusinessAuthorizationTests.cs:line 36
+--- End of stack trace from previous location ---
+  Failed PianoBeauty.API.IntegrationTests.BusinessOperationsTests.PriceVersionsTrackChangesAndSeparateSurplus [3 s]
+  Error Message:
+   System.NullReferenceException : Object reference not set to an instance of an object.
+  Stack Trace:
+     at PianoBeauty.API.IntegrationTests.BusinessOperationsTests.PriceVersionsTrackChangesAndSeparateSurplus() in D:\SEP490_G99\SEP490_G99\backend\tests\PianoBeauty.API.IntegrationTests\BusinessOperationsTests.cs:line 86
+   at PianoBeauty.API.IntegrationTests.BusinessOperationsTests.PriceVersionsTrackChangesAndSeparateSurplus() in D:\SEP490_G99\SEP490_G99\backend\tests\PianoBeauty.API.IntegrationTests\BusinessOperationsTests.cs:line 90
+--- End of stack trace from previous location ---
+[xUnit.net 00:00:05.34]     PianoBeauty.API.IntegrationTests.BusinessAuthorizationTests.InventoryRolesCannotAccessAccounting(role: "REPAIR_TECHNICIAN") [FAIL]
+  Failed PianoBeauty.API.IntegrationTests.BusinessAuthorizationTests.InventoryRolesCannotAccessAccounting(role: "REPAIR_TECHNICIAN") [129 ms]
+  Error Message:
+   System.InvalidOperationException : Relational-specific methods can only be used when the context is using a relational database provider.
+  Stack Trace:
+     at Microsoft.EntityFrameworkCore.RelationalDatabaseFacadeExtensions.GetFacadeDependencies(DatabaseFacade databaseFacade)
+   at Microsoft.EntityFrameworkCore.RelationalDatabaseFacadeExtensions.ExecuteSqlRawAsync(DatabaseFacade databaseFacade, String sql, IEnumerable`1 parameters, CancellationToken cancellationToken)
+   at Program.<Main>$(String[] args) in D:\SEP490_G99\SEP490_G99\backend\PianoBeauty.API\Program.cs:line 230
+   at Program.<Main>(String[] args)
+   at InvokeStub_Program.<Main>(Object, Span`1)
+   at System.Reflection.MethodBaseInvoker.InvokeWithOneArg(Object obj, BindingFlags invokeAttr, Binder binder, Object[] parameters, CultureInfo culture)
+--- End of stack trace from previous location ---
+   at Microsoft.AspNetCore.Mvc.Testing.DeferredHostBuilder.DeferredHost.StartAsync(CancellationToken cancellationToken)
+   at Microsoft.Extensions.Hosting.HostingAbstractionsHostExtensions.Start(IHost host)
+   at Microsoft.AspNetCore.Mvc.Testing.WebApplicationFactory`1.CreateHost(IHostBuilder builder)
+   at Microsoft.AspNetCore.Mvc.Testing.WebApplicationFactory`1.ConfigureHostBuilder(IHostBuilder hostBuilder)
+   at Microsoft.AspNetCore.Mvc.Testing.WebApplicationFactory`1.EnsureServer()
+   at Microsoft.AspNetCore.Mvc.Testing.WebApplicationFactory`1.CreateDefaultClient(DelegatingHandler[] handlers)
+   at Microsoft.AspNetCore.Mvc.Testing.WebApplicationFactory`1.CreateDefaultClient(Uri baseAddress, DelegatingHandler[] handlers)
+   at Microsoft.AspNetCore.Mvc.Testing.WebApplicationFactory`1.CreateClient(WebApplicationFactoryClientOptions options)
+   at Microsoft.AspNetCore.Mvc.Testing.WebApplicationFactory`1.CreateClient()
+   at PianoBeauty.API.IntegrationTests.BusinessAuthorizationTests.Client(String role) in D:\SEP490_G99\SEP490_G99\backend\tests\PianoBeauty.API.IntegrationTests\BusinessAuthorizationTests.cs:line 22
+   at PianoBeauty.API.IntegrationTests.BusinessAuthorizationTests.InventoryRolesCannotAccessAccounting(String role) in D:\SEP490_G99\SEP490_G99\backend\tests\PianoBeauty.API.IntegrationTests\BusinessAuthorizationTests.cs:line 36
+--- End of stack trace from previous location ---
+[xUnit.net 00:00:05.45]     PianoBeauty.API.IntegrationTests.BusinessAuthorizationTests.OnlyOwnerAndAdminCanConfigureInstrumentGroupSellingPrice(role: "WAREHOUSE_STAFF") [FAIL]
+  Failed PianoBeauty.API.IntegrationTests.BusinessAuthorizationTests.OnlyOwnerAndAdminCanConfigureInstrumentGroupSellingPrice(role: "WAREHOUSE_STAFF") [113 ms]
+  Error Message:
+   System.InvalidOperationException : Relational-specific methods can only be used when the context is using a relational database provider.
+  Stack Trace:
+     at Microsoft.EntityFrameworkCore.RelationalDatabaseFacadeExtensions.GetFacadeDependencies(DatabaseFacade databaseFacade)
+   at Microsoft.EntityFrameworkCore.RelationalDatabaseFacadeExtensions.ExecuteSqlRawAsync(DatabaseFacade databaseFacade, String sql, IEnumerable`1 parameters, CancellationToken cancellationToken)
+   at Program.<Main>$(String[] args) in D:\SEP490_G99\SEP490_G99\backend\PianoBeauty.API\Program.cs:line 230
+   at Program.<Main>(String[] args)
+   at InvokeStub_Program.<Main>(Object, Span`1)
+   at System.Reflection.MethodBaseInvoker.InvokeWithOneArg(Object obj, BindingFlags invokeAttr, Binder binder, Object[] parameters, CultureInfo culture)
+--- End of stack trace from previous location ---
+   at Microsoft.AspNetCore.Mvc.Testing.DeferredHostBuilder.DeferredHost.StartAsync(CancellationToken cancellationToken)
+   at Microsoft.Extensions.Hosting.HostingAbstractionsHostExtensions.Start(IHost host)
+   at Microsoft.AspNetCore.Mvc.Testing.WebApplicationFactory`1.CreateHost(IHostBuilder builder)
+   at Microsoft.AspNetCore.Mvc.Testing.WebApplicationFactory`1.ConfigureHostBuilder(IHostBuilder hostBuilder)
+   at Microsoft.AspNetCore.Mvc.Testing.WebApplicationFactory`1.EnsureServer()
+   at Microsoft.AspNetCore.Mvc.Testing.WebApplicationFactory`1.CreateDefaultClient(DelegatingHandler[] handlers)
+   at Microsoft.AspNetCore.Mvc.Testing.WebApplicationFactory`1.CreateDefaultClient(Uri baseAddress, DelegatingHandler[] handlers)
+   at Microsoft.AspNetCore.Mvc.Testing.WebApplicationFactory`1.CreateClient(WebApplicationFactoryClientOptions options)
+   at Microsoft.AspNetCore.Mvc.Testing.WebApplicationFactory`1.CreateClient()
+   at PianoBeauty.API.IntegrationTests.BusinessAuthorizationTests.Client(String role) in D:\SEP490_G99\SEP490_G99\backend\tests\PianoBeauty.API.IntegrationTests\BusinessAuthorizationTests.cs:line 22
+   at PianoBeauty.API.IntegrationTests.BusinessAuthorizationTests.OnlyOwnerAndAdminCanConfigureInstrumentGroupSellingPrice(String role) in D:\SEP490_G99\SEP490_G99\backend\tests\PianoBeauty.API.IntegrationTests\BusinessAuthorizationTests.cs:line 67
+--- End of stack trace from previous location ---
+[xUnit.net 00:00:05.58]     PianoBeauty.API.IntegrationTests.BusinessAuthorizationTests.OnlyOwnerAndAdminCanConfigureInstrumentGroupSellingPrice(role: "ACCOUNTANT") [FAIL]
+  Failed PianoBeauty.API.IntegrationTests.BusinessAuthorizationTests.OnlyOwnerAndAdminCanConfigureInstrumentGroupSellingPrice(role: "ACCOUNTANT") [126 ms]
+  Error Message:
+   System.InvalidOperationException : Relational-specific methods can only be used when the context is using a relational database provider.
+  Stack Trace:
+     at Microsoft.EntityFrameworkCore.RelationalDatabaseFacadeExtensions.GetFacadeDependencies(DatabaseFacade databaseFacade)
+   at Microsoft.EntityFrameworkCore.RelationalDatabaseFacadeExtensions.ExecuteSqlRawAsync(DatabaseFacade databaseFacade, String sql, IEnumerable`1 parameters, CancellationToken cancellationToken)
+   at Program.<Main>$(String[] args) in D:\SEP490_G99\SEP490_G99\backend\PianoBeauty.API\Program.cs:line 230
+   at Program.<Main>(String[] args)
+   at InvokeStub_Program.<Main>(Object, Span`1)
+   at System.Reflection.MethodBaseInvoker.InvokeWithOneArg(Object obj, BindingFlags invokeAttr, Binder binder, Object[] parameters, CultureInfo culture)
+--- End of stack trace from previous location ---
+   at Microsoft.AspNetCore.Mvc.Testing.DeferredHostBuilder.DeferredHost.StartAsync(CancellationToken cancellationToken)
+   at Microsoft.Extensions.Hosting.HostingAbstractionsHostExtensions.Start(IHost host)
+   at Microsoft.AspNetCore.Mvc.Testing.WebApplicationFactory`1.CreateHost(IHostBuilder builder)
+   at Microsoft.AspNetCore.Mvc.Testing.WebApplicationFactory`1.ConfigureHostBuilder(IHostBuilder hostBuilder)
+   at Microsoft.AspNetCore.Mvc.Testing.WebApplicationFactory`1.EnsureServer()
+   at Microsoft.AspNetCore.Mvc.Testing.WebApplicationFactory`1.CreateDefaultClient(DelegatingHandler[] handlers)
+   at Microsoft.AspNetCore.Mvc.Testing.WebApplicationFactory`1.CreateDefaultClient(Uri baseAddress, DelegatingHandler[] handlers)
+   at Microsoft.AspNetCore.Mvc.Testing.WebApplicationFactory`1.CreateClient(WebApplicationFactoryClientOptions options)
+   at Microsoft.AspNetCore.Mvc.Testing.WebApplicationFactory`1.CreateClient()
+   at PianoBeauty.API.IntegrationTests.BusinessAuthorizationTests.Client(String role) in D:\SEP490_G99\SEP490_G99\backend\tests\PianoBeauty.API.IntegrationTests\BusinessAuthorizationTests.cs:line 22
+   at PianoBeauty.API.IntegrationTests.BusinessAuthorizationTests.OnlyOwnerAndAdminCanConfigureInstrumentGroupSellingPrice(String role) in D:\SEP490_G99\SEP490_G99\backend\tests\PianoBeauty.API.IntegrationTests\BusinessAuthorizationTests.cs:line 67
+--- End of stack trace from previous location ---
+[xUnit.net 00:00:05.68]     PianoBeauty.API.IntegrationTests.BusinessAuthorizationTests.OnlyOwnerAndAdminCanConfigureInstrumentGroupSellingPrice(role: "REPAIR_TECHNICIAN") [FAIL]
+  Failed PianoBeauty.API.IntegrationTests.BusinessAuthorizationTests.OnlyOwnerAndAdminCanConfigureInstrumentGroupSellingPrice(role: "REPAIR_TECHNICIAN") [101 ms]
+  Error Message:
+   System.InvalidOperationException : Relational-specific methods can only be used when the context is using a relational database provider.
+  Stack Trace:
+     at Microsoft.EntityFrameworkCore.RelationalDatabaseFacadeExtensions.GetFacadeDependencies(DatabaseFacade databaseFacade)
+   at Microsoft.EntityFrameworkCore.RelationalDatabaseFacadeExtensions.ExecuteSqlRawAsync(DatabaseFacade databaseFacade, String sql, IEnumerable`1 parameters, CancellationToken cancellationToken)
+   at Program.<Main>$(String[] args) in D:\SEP490_G99\SEP490_G99\backend\PianoBeauty.API\Program.cs:line 230
+   at Program.<Main>(String[] args)
+   at InvokeStub_Program.<Main>(Object, Span`1)
+   at System.Reflection.MethodBaseInvoker.InvokeWithOneArg(Object obj, BindingFlags invokeAttr, Binder binder, Object[] parameters, CultureInfo culture)
+--- End of stack trace from previous location ---
+   at Microsoft.AspNetCore.Mvc.Testing.DeferredHostBuilder.DeferredHost.StartAsync(CancellationToken cancellationToken)
+   at Microsoft.Extensions.Hosting.HostingAbstractionsHostExtensions.Start(IHost host)
+   at Microsoft.AspNetCore.Mvc.Testing.WebApplicationFactory`1.CreateHost(IHostBuilder builder)
+   at Microsoft.AspNetCore.Mvc.Testing.WebApplicationFactory`1.ConfigureHostBuilder(IHostBuilder hostBuilder)
+   at Microsoft.AspNetCore.Mvc.Testing.WebApplicationFactory`1.EnsureServer()
+   at Microsoft.AspNetCore.Mvc.Testing.WebApplicationFactory`1.CreateDefaultClient(DelegatingHandler[] handlers)
+   at Microsoft.AspNetCore.Mvc.Testing.WebApplicationFactory`1.CreateDefaultClient(Uri baseAddress, DelegatingHandler[] handlers)
+   at Microsoft.AspNetCore.Mvc.Testing.WebApplicationFactory`1.CreateClient(WebApplicationFactoryClientOptions options)
+   at Microsoft.AspNetCore.Mvc.Testing.WebApplicationFactory`1.CreateClient()
+   at PianoBeauty.API.IntegrationTests.BusinessAuthorizationTests.Client(String role) in D:\SEP490_G99\SEP490_G99\backend\tests\PianoBeauty.API.IntegrationTests\BusinessAuthorizationTests.cs:line 22
+   at PianoBeauty.API.IntegrationTests.BusinessAuthorizationTests.OnlyOwnerAndAdminCanConfigureInstrumentGroupSellingPrice(String role) in D:\SEP490_G99\SEP490_G99\backend\tests\PianoBeauty.API.IntegrationTests\BusinessAuthorizationTests.cs:line 67
+--- End of stack trace from previous location ---
+[xUnit.net 00:00:05.77]     PianoBeauty.API.IntegrationTests.BusinessAuthorizationTests.InstrumentSellingPrice_OnlyOwnerAndAdminCanChangeIndividualPrices(role: "REPAIR_TECHNICIAN") [FAIL]
+  Failed PianoBeauty.API.IntegrationTests.BusinessAuthorizationTests.InstrumentSellingPrice_OnlyOwnerAndAdminCanChangeIndividualPrices(role: "REPAIR_TECHNICIAN") [89 ms]
+  Error Message:
+   System.InvalidOperationException : Relational-specific methods can only be used when the context is using a relational database provider.
+  Stack Trace:
+     at Microsoft.EntityFrameworkCore.RelationalDatabaseFacadeExtensions.GetFacadeDependencies(DatabaseFacade databaseFacade)
+   at Microsoft.EntityFrameworkCore.RelationalDatabaseFacadeExtensions.ExecuteSqlRawAsync(DatabaseFacade databaseFacade, String sql, IEnumerable`1 parameters, CancellationToken cancellationToken)
+   at Program.<Main>$(String[] args) in D:\SEP490_G99\SEP490_G99\backend\PianoBeauty.API\Program.cs:line 230
+   at Program.<Main>(String[] args)
+   at InvokeStub_Program.<Main>(Object, Span`1)
+   at System.Reflection.MethodBaseInvoker.InvokeWithOneArg(Object obj, BindingFlags invokeAttr, Binder binder, Object[] parameters, CultureInfo culture)
+--- End of stack trace from previous location ---
+   at Microsoft.AspNetCore.Mvc.Testing.DeferredHostBuilder.DeferredHost.StartAsync(CancellationToken cancellationToken)
+   at Microsoft.Extensions.Hosting.HostingAbstractionsHostExtensions.Start(IHost host)
+   at Microsoft.AspNetCore.Mvc.Testing.WebApplicationFactory`1.CreateHost(IHostBuilder builder)
+   at Microsoft.AspNetCore.Mvc.Testing.WebApplicationFactory`1.ConfigureHostBuilder(IHostBuilder hostBuilder)
+   at Microsoft.AspNetCore.Mvc.Testing.WebApplicationFactory`1.EnsureServer()
+   at Microsoft.AspNetCore.Mvc.Testing.WebApplicationFactory`1.CreateDefaultClient(DelegatingHandler[] handlers)
+   at Microsoft.AspNetCore.Mvc.Testing.WebApplicationFactory`1.CreateDefaultClient(Uri baseAddress, DelegatingHandler[] handlers)
+   at Microsoft.AspNetCore.Mvc.Testing.WebApplicationFactory`1.CreateClient(WebApplicationFactoryClientOptions options)
+   at Microsoft.AspNetCore.Mvc.Testing.WebApplicationFactory`1.CreateClient()
+   at PianoBeauty.API.IntegrationTests.BusinessAuthorizationTests.Client(String role) in D:\SEP490_G99\SEP490_G99\backend\tests\PianoBeauty.API.IntegrationTests\BusinessAuthorizationTests.cs:line 22
+   at PianoBeauty.API.IntegrationTests.BusinessAuthorizationTests.InstrumentSellingPrice_OnlyOwnerAndAdminCanChangeIndividualPrices(String role) in D:\SEP490_G99\SEP490_G99\backend\tests\PianoBeauty.API.IntegrationTests\BusinessAuthorizationTests.cs:line 79
+--- End of stack trace from previous location ---
+[xUnit.net 00:00:05.89]     PianoBeauty.API.IntegrationTests.BusinessAuthorizationTests.InstrumentSellingPrice_OnlyOwnerAndAdminCanChangeIndividualPrices(role: "WAREHOUSE_STAFF") [FAIL]
+  Failed PianoBeauty.API.IntegrationTests.BusinessAuthorizationTests.InstrumentSellingPrice_OnlyOwnerAndAdminCanChangeIndividualPrices(role: "WAREHOUSE_STAFF") [121 ms]
+  Error Message:
+   System.InvalidOperationException : Relational-specific methods can only be used when the context is using a relational database provider.
+  Stack Trace:
+     at Microsoft.EntityFrameworkCore.RelationalDatabaseFacadeExtensions.GetFacadeDependencies(DatabaseFacade databaseFacade)
+   at Microsoft.EntityFrameworkCore.RelationalDatabaseFacadeExtensions.ExecuteSqlRawAsync(DatabaseFacade databaseFacade, String sql, IEnumerable`1 parameters, CancellationToken cancellationToken)
+   at Program.<Main>$(String[] args) in D:\SEP490_G99\SEP490_G99\backend\PianoBeauty.API\Program.cs:line 230
+   at Program.<Main>(String[] args)
+   at InvokeStub_Program.<Main>(Object, Span`1)
+   at System.Reflection.MethodBaseInvoker.InvokeWithOneArg(Object obj, BindingFlags invokeAttr, Binder binder, Object[] parameters, CultureInfo culture)
+--- End of stack trace from previous location ---
+   at Microsoft.AspNetCore.Mvc.Testing.DeferredHostBuilder.DeferredHost.StartAsync(CancellationToken cancellationToken)
+   at Microsoft.Extensions.Hosting.HostingAbstractionsHostExtensions.Start(IHost host)
+   at Microsoft.AspNetCore.Mvc.Testing.WebApplicationFactory`1.CreateHost(IHostBuilder builder)
+   at Microsoft.AspNetCore.Mvc.Testing.WebApplicationFactory`1.ConfigureHostBuilder(IHostBuilder hostBuilder)
+   at Microsoft.AspNetCore.Mvc.Testing.WebApplicationFactory`1.EnsureServer()
+   at Microsoft.AspNetCore.Mvc.Testing.WebApplicationFactory`1.CreateDefaultClient(DelegatingHandler[] handlers)
+   at Microsoft.AspNetCore.Mvc.Testing.WebApplicationFactory`1.CreateDefaultClient(Uri baseAddress, DelegatingHandler[] handlers)
+   at Microsoft.AspNetCore.Mvc.Testing.WebApplicationFactory`1.CreateClient(WebApplicationFactoryClientOptions options)
+   at Microsoft.AspNetCore.Mvc.Testing.WebApplicationFactory`1.CreateClient()
+   at PianoBeauty.API.IntegrationTests.BusinessAuthorizationTests.Client(String role) in D:\SEP490_G99\SEP490_G99\backend\tests\PianoBeauty.API.IntegrationTests\BusinessAuthorizationTests.cs:line 22
+   at PianoBeauty.API.IntegrationTests.BusinessAuthorizationTests.InstrumentSellingPrice_OnlyOwnerAndAdminCanChangeIndividualPrices(String role) in D:\SEP490_G99\SEP490_G99\backend\tests\PianoBeauty.API.IntegrationTests\BusinessAuthorizationTests.cs:line 79
+--- End of stack trace from previous location ---
+[xUnit.net 00:00:06.01]     PianoBeauty.API.IntegrationTests.BusinessAuthorizationTests.InstrumentSellingPrice_OnlyOwnerAndAdminCanChangeIndividualPrices(role: "ACCOUNTANT") [FAIL]
+[xUnit.net 00:00:06.11]     PianoBeauty.API.IntegrationTests.BusinessAuthorizationTests.InstrumentSellingPrice_OnlyOwnerAndAdminCanChangeIndividualPrices(role: "SALE_STAFF") [FAIL]
+  Failed PianoBeauty.API.IntegrationTests.BusinessAuthorizationTests.InstrumentSellingPrice_OnlyOwnerAndAdminCanChangeIndividualPrices(role: "ACCOUNTANT") [114 ms]
+  Error Message:
+   System.InvalidOperationException : Relational-specific methods can only be used when the context is using a relational database provider.
+  Stack Trace:
+     at Microsoft.EntityFrameworkCore.RelationalDatabaseFacadeExtensions.GetFacadeDependencies(DatabaseFacade databaseFacade)
+   at Microsoft.EntityFrameworkCore.RelationalDatabaseFacadeExtensions.ExecuteSqlRawAsync(DatabaseFacade databaseFacade, String sql, IEnumerable`1 parameters, CancellationToken cancellationToken)
+   at Program.<Main>$(String[] args) in D:\SEP490_G99\SEP490_G99\backend\PianoBeauty.API\Program.cs:line 230
+   at Program.<Main>(String[] args)
+   at InvokeStub_Program.<Main>(Object, Span`1)
+   at System.Reflection.MethodBaseInvoker.InvokeWithOneArg(Object obj, BindingFlags invokeAttr, Binder binder, Object[] parameters, CultureInfo culture)
+--- End of stack trace from previous location ---
+   at Microsoft.AspNetCore.Mvc.Testing.DeferredHostBuilder.DeferredHost.StartAsync(CancellationToken cancellationToken)
+   at Microsoft.Extensions.Hosting.HostingAbstractionsHostExtensions.Start(IHost host)
+   at Microsoft.AspNetCore.Mvc.Testing.WebApplicationFactory`1.CreateHost(IHostBuilder builder)
+   at Microsoft.AspNetCore.Mvc.Testing.WebApplicationFactory`1.ConfigureHostBuilder(IHostBuilder hostBuilder)
+   at Microsoft.AspNetCore.Mvc.Testing.WebApplicationFactory`1.EnsureServer()
+   at Microsoft.AspNetCore.Mvc.Testing.WebApplicationFactory`1.CreateDefaultClient(DelegatingHandler[] handlers)
+   at Microsoft.AspNetCore.Mvc.Testing.WebApplicationFactory`1.CreateDefaultClient(Uri baseAddress, DelegatingHandler[] handlers)
+   at Microsoft.AspNetCore.Mvc.Testing.WebApplicationFactory`1.CreateClient(WebApplicationFactoryClientOptions options)
+   at Microsoft.AspNetCore.Mvc.Testing.WebApplicationFactory`1.CreateClient()
+   at PianoBeauty.API.IntegrationTests.BusinessAuthorizationTests.Client(String role) in D:\SEP490_G99\SEP490_G99\backend\tests\PianoBeauty.API.IntegrationTests\BusinessAuthorizationTests.cs:line 22
+   at PianoBeauty.API.IntegrationTests.BusinessAuthorizationTests.InstrumentSellingPrice_OnlyOwnerAndAdminCanChangeIndividualPrices(String role) in D:\SEP490_G99\SEP490_G99\backend\tests\PianoBeauty.API.IntegrationTests\BusinessAuthorizationTests.cs:line 79
+--- End of stack trace from previous location ---
+  Failed PianoBeauty.API.IntegrationTests.BusinessAuthorizationTests.InstrumentSellingPrice_OnlyOwnerAndAdminCanChangeIndividualPrices(role: "SALE_STAFF") [94 ms]
+  Error Message:
+   System.InvalidOperationException : Relational-specific methods can only be used when the context is using a relational database provider.
+  Stack Trace:
+     at Microsoft.EntityFrameworkCore.RelationalDatabaseFacadeExtensions.GetFacadeDependencies(DatabaseFacade databaseFacade)
+   at Microsoft.EntityFrameworkCore.RelationalDatabaseFacadeExtensions.ExecuteSqlRawAsync(DatabaseFacade databaseFacade, String sql, IEnumerable`1 parameters, CancellationToken cancellationToken)
+   at Program.<Main>$(String[] args) in D:\SEP490_G99\SEP490_G99\backend\PianoBeauty.API\Program.cs:line 230
+   at Program.<Main>(String[] args)
+   at InvokeStub_Program.<Main>(Object, Span`1)
+   at System.Reflection.MethodBaseInvoker.InvokeWithOneArg(Object obj, BindingFlags invokeAttr, Binder binder, Object[] parameters, CultureInfo culture)
+--- End of stack trace from previous location ---
+   at Microsoft.AspNetCore.Mvc.Testing.DeferredHostBuilder.DeferredHost.StartAsync(CancellationToken cancellationToken)
+   at Microsoft.Extensions.Hosting.HostingAbstractionsHostExtensions.Start(IHost host)
+   at Microsoft.AspNetCore.Mvc.Testing.WebApplicationFactory`1.CreateHost(IHostBuilder builder)
+   at Microsoft.AspNetCore.Mvc.Testing.WebApplicationFactory`1.ConfigureHostBuilder(IHostBuilder hostBuilder)
+   at Microsoft.AspNetCore.Mvc.Testing.WebApplicationFactory`1.EnsureServer()
+   at Microsoft.AspNetCore.Mvc.Testing.WebApplicationFactory`1.CreateDefaultClient(DelegatingHandler[] handlers)
+   at Microsoft.AspNetCore.Mvc.Testing.WebApplicationFactory`1.CreateDefaultClient(Uri baseAddress, DelegatingHandler[] handlers)
+   at Microsoft.AspNetCore.Mvc.Testing.WebApplicationFactory`1.CreateClient(WebApplicationFactoryClientOptions options)
+   at Microsoft.AspNetCore.Mvc.Testing.WebApplicationFactory`1.CreateClient()
+   at PianoBeauty.API.IntegrationTests.BusinessAuthorizationTests.Client(String role) in D:\SEP490_G99\SEP490_G99\backend\tests\PianoBeauty.API.IntegrationTests\BusinessAuthorizationTests.cs:line 22
+   at PianoBeauty.API.IntegrationTests.BusinessAuthorizationTests.InstrumentSellingPrice_OnlyOwnerAndAdminCanChangeIndividualPrices(String role) in D:\SEP490_G99\SEP490_G99\backend\tests\PianoBeauty.API.IntegrationTests\BusinessAuthorizationTests.cs:line 79
+--- End of stack trace from previous location ---
+[xUnit.net 00:00:06.21]     PianoBeauty.API.IntegrationTests.BusinessAuthorizationTests.AccountantCannotConfigureSalary [FAIL]
+  Failed PianoBeauty.API.IntegrationTests.BusinessAuthorizationTests.AccountantCannotConfigureSalary [101 ms]
+  Error Message:
+   System.InvalidOperationException : Relational-specific methods can only be used when the context is using a relational database provider.
+  Stack Trace:
+     at Microsoft.EntityFrameworkCore.RelationalDatabaseFacadeExtensions.GetFacadeDependencies(DatabaseFacade databaseFacade)
+   at Microsoft.EntityFrameworkCore.RelationalDatabaseFacadeExtensions.ExecuteSqlRawAsync(DatabaseFacade databaseFacade, String sql, IEnumerable`1 parameters, CancellationToken cancellationToken)
+   at Program.<Main>$(String[] args) in D:\SEP490_G99\SEP490_G99\backend\PianoBeauty.API\Program.cs:line 230
+   at Program.<Main>(String[] args)
+   at InvokeStub_Program.<Main>(Object, Span`1)
+   at System.Reflection.MethodBaseInvoker.InvokeWithOneArg(Object obj, BindingFlags invokeAttr, Binder binder, Object[] parameters, CultureInfo culture)
+--- End of stack trace from previous location ---
+   at Microsoft.AspNetCore.Mvc.Testing.DeferredHostBuilder.DeferredHost.StartAsync(CancellationToken cancellationToken)
+   at Microsoft.Extensions.Hosting.HostingAbstractionsHostExtensions.Start(IHost host)
+   at Microsoft.AspNetCore.Mvc.Testing.WebApplicationFactory`1.CreateHost(IHostBuilder builder)
+   at Microsoft.AspNetCore.Mvc.Testing.WebApplicationFactory`1.ConfigureHostBuilder(IHostBuilder hostBuilder)
+   at Microsoft.AspNetCore.Mvc.Testing.WebApplicationFactory`1.EnsureServer()
+   at Microsoft.AspNetCore.Mvc.Testing.WebApplicationFactory`1.CreateDefaultClient(DelegatingHandler[] handlers)
+   at Microsoft.AspNetCore.Mvc.Testing.WebApplicationFactory`1.CreateDefaultClient(Uri baseAddress, DelegatingHandler[] handlers)
+   at Microsoft.AspNetCore.Mvc.Testing.WebApplicationFactory`1.CreateClient(WebApplicationFactoryClientOptions options)
+   at Microsoft.AspNetCore.Mvc.Testing.WebApplicationFactory`1.CreateClient()
+   at PianoBeauty.API.IntegrationTests.BusinessAuthorizationTests.Client(String role) in D:\SEP490_G99\SEP490_G99\backend\tests\PianoBeauty.API.IntegrationTests\BusinessAuthorizationTests.cs:line 22
+   at PianoBeauty.API.IntegrationTests.BusinessAuthorizationTests.AccountantCannotConfigureSalary() in D:\SEP490_G99\SEP490_G99\backend\tests\PianoBeauty.API.IntegrationTests\BusinessAuthorizationTests.cs:line 43
+--- End of stack trace from previous location ---
+[xUnit.net 00:00:06.78]     PianoBeauty.API.IntegrationTests.InventoryAuditTasksTests.LocationTraceSavesObservationsAndOnlyUpdatesAllLocationsWhenOwnerApproves(found: False) [FAIL]
+[xUnit.net 00:00:06.93]     PianoBeauty.API.IntegrationTests.BusinessOperationsTests.ReturnedDeliveryCreatesOneReceiptForOriginalEligibleSerialsAndKeepsLiquidationOutOfStock [FAIL]
+  Failed PianoBeauty.API.IntegrationTests.InventoryAuditTasksTests.LocationTraceSavesObservationsAndOnlyUpdatesAllLocationsWhenOwnerApproves(found: False) [76 ms]
+  Error Message:
+   Expected (db.Instruments.Select(i => i.Status).ToListAsync()) to contain only items matching (status == "Available"), but {"Lost"} do(es) not match.
+  Stack Trace:
+     at FluentAssertions.Execution.XUnit2TestFramework.Throw(String message)
+   at FluentAssertions.Execution.TestFrameworkProvider.Throw(String message)
+   at FluentAssertions.Execution.DefaultAssertionStrategy.HandleFailure(String message)
+   at FluentAssertions.Execution.AssertionScope.FailWith(Func`1 failReasonFunc)
+   at FluentAssertions.Execution.AssertionScope.FailWith(Func`1 failReasonFunc)
+   at FluentAssertions.Execution.AssertionScope.FailWith(String message, Object[] args)
+   at FluentAssertions.Execution.GivenSelector`1.FailWith(String message, Object[] args)
+   at FluentAssertions.Execution.GivenSelector`1.FailWith(String message, Func`2[] args)
+   at FluentAssertions.Collections.GenericCollectionAssertions`3.OnlyContain(Expression`1 predicate, String because, Object[] becauseArgs)
+   at PianoBeauty.API.IntegrationTests.InventoryAuditTasksTests.LocationTraceSavesObservationsAndOnlyUpdatesAllLocationsWhenOwnerApproves(Boolean found) in D:\SEP490_G99\SEP490_G99\backend\tests\PianoBeauty.API.IntegrationTests\InventoryAuditTasksTests.cs:line 602
+--- End of stack trace from previous location ---
+  Failed PianoBeauty.API.IntegrationTests.BusinessOperationsTests.ReturnedDeliveryCreatesOneReceiptForOriginalEligibleSerialsAndKeepsLiquidationOutOfStock [89 ms]
+  Error Message:
+   Expected type to be Microsoft.AspNetCore.Mvc.OkObjectResult, but found Microsoft.AspNetCore.Mvc.BadRequestObjectResult.
+  Stack Trace:
+     at FluentAssertions.Execution.XUnit2TestFramework.Throw(String message)
+   at FluentAssertions.Execution.TestFrameworkProvider.Throw(String message)
+   at FluentAssertions.Execution.DefaultAssertionStrategy.HandleFailure(String message)
+   at FluentAssertions.Execution.AssertionScope.FailWith(Func`1 failReasonFunc)
+   at FluentAssertions.Execution.AssertionScope.FailWith(Func`1 failReasonFunc)
+   at FluentAssertions.Execution.AssertionScope.FailWith(String message)
+   at FluentAssertions.Types.TypeAssertions.Be(Type expected, String because, Object[] becauseArgs)
+   at FluentAssertions.Primitives.ReferenceTypeAssertions`2.BeOfType(Type expectedType, String because, Object[] becauseArgs)
+   at FluentAssertions.Primitives.ReferenceTypeAssertions`2.BeOfType[T](String because, Object[] becauseArgs)
+   at PianoBeauty.API.IntegrationTests.BusinessOperationsTests.ReturnedDeliveryCreatesOneReceiptForOriginalEligibleSerialsAndKeepsLiquidationOutOfStock() in D:\SEP490_G99\SEP490_G99\backend\tests\PianoBeauty.API.IntegrationTests\DispatchOrderWorkflowTests.cs:line 115
+   at PianoBeauty.API.IntegrationTests.BusinessOperationsTests.ReturnedDeliveryCreatesOneReceiptForOriginalEligibleSerialsAndKeepsLiquidationOutOfStock() in D:\SEP490_G99\SEP490_G99\backend\tests\PianoBeauty.API.IntegrationTests\DispatchOrderWorkflowTests.cs:line 133
+--- End of stack trace from previous location ---
+[xUnit.net 00:00:08.18]     PianoBeauty.API.IntegrationTests.InventoryAuditTasksTests.WrongLocationIsRecordedSeparatelyAndApprovalDoesNotMarkThePianoLost [FAIL]
+[xUnit.net 00:00:08.26]     PianoBeauty.API.IntegrationTests.BusinessOperationsTests.SaleRefundRejectsMissingReceiptAndOriginallyLiquidatedPianos(condition: "New", receipt: False) [FAIL]
+  Failed PianoBeauty.API.IntegrationTests.InventoryAuditTasksTests.WrongLocationIsRecordedSeparatelyAndApprovalDoesNotMarkThePianoLost [93 ms]
+  Error Message:
+   Expected piano.Status to be "Available" with a length of 9, but "Lost" has a length of 4, differs near "Los" (index 0).
+  Stack Trace:
+     at FluentAssertions.Execution.XUnit2TestFramework.Throw(String message)
+   at FluentAssertions.Execution.TestFrameworkProvider.Throw(String message)
+   at FluentAssertions.Execution.DefaultAssertionStrategy.HandleFailure(String message)
+   at FluentAssertions.Execution.AssertionScope.FailWith(Func`1 failReasonFunc)
+   at FluentAssertions.Execution.AssertionScope.FailWith(Func`1 failReasonFunc)
+   at FluentAssertions.Primitives.StringEqualityValidator.ValidateAgainstLengthDifferences()
+   at FluentAssertions.Primitives.StringValidator.Validate()
+   at FluentAssertions.Primitives.StringAssertions`1.Be(String expected, String because, Object[] becauseArgs)
+   at PianoBeauty.API.IntegrationTests.InventoryAuditTasksTests.WrongLocationIsRecordedSeparatelyAndApprovalDoesNotMarkThePianoLost() in D:\SEP490_G99\SEP490_G99\backend\tests\PianoBeauty.API.IntegrationTests\InventoryAuditTasksTests.cs:line 514
+--- End of stack trace from previous location ---
+  Failed PianoBeauty.API.IntegrationTests.BusinessOperationsTests.SaleRefundRejectsMissingReceiptAndOriginallyLiquidatedPianos(condition: "New", receipt: False) [24 ms]
+  Error Message:
+   Expected type to be Microsoft.AspNetCore.Mvc.ConflictObjectResult, but found Microsoft.AspNetCore.Mvc.BadRequestObjectResult.
+  Stack Trace:
+     at FluentAssertions.Execution.XUnit2TestFramework.Throw(String message)
+   at FluentAssertions.Execution.TestFrameworkProvider.Throw(String message)
+   at FluentAssertions.Execution.DefaultAssertionStrategy.HandleFailure(String message)
+   at FluentAssertions.Execution.AssertionScope.FailWith(Func`1 failReasonFunc)
+   at FluentAssertions.Execution.AssertionScope.FailWith(Func`1 failReasonFunc)
+   at FluentAssertions.Execution.AssertionScope.FailWith(String message)
+   at FluentAssertions.Types.TypeAssertions.Be(Type expected, String because, Object[] becauseArgs)
+   at FluentAssertions.Primitives.ReferenceTypeAssertions`2.BeOfType(Type expectedType, String because, Object[] becauseArgs)
+   at FluentAssertions.Primitives.ReferenceTypeAssertions`2.BeOfType[T](String because, Object[] becauseArgs)
+   at PianoBeauty.API.IntegrationTests.BusinessOperationsTests.SaleRefundRejectsMissingReceiptAndOriginallyLiquidatedPianos(String condition, Boolean receipt) in D:\SEP490_G99\SEP490_G99\backend\tests\PianoBeauty.API.IntegrationTests\ReturnRefundConfirmationTests.cs:line 131
+   at PianoBeauty.API.IntegrationTests.BusinessOperationsTests.SaleRefundRejectsMissingReceiptAndOriginallyLiquidatedPianos(String condition, Boolean receipt) in D:\SEP490_G99\SEP490_G99\backend\tests\PianoBeauty.API.IntegrationTests\ReturnRefundConfirmationTests.cs:line 132
+--- End of stack trace from previous location ---
+[xUnit.net 00:00:08.29]     PianoBeauty.API.IntegrationTests.BusinessOperationsTests.SaleRefundRejectsMissingReceiptAndOriginallyLiquidatedPianos(condition: "Unrepairable", receipt: True) [FAIL]
+  Failed PianoBeauty.API.IntegrationTests.BusinessOperationsTests.SaleRefundRejectsMissingReceiptAndOriginallyLiquidatedPianos(condition: "Unrepairable", receipt: True) [27 ms]
+  Error Message:
+   Expected type to be Microsoft.AspNetCore.Mvc.ConflictObjectResult, but found Microsoft.AspNetCore.Mvc.BadRequestObjectResult.
+  Stack Trace:
+     at FluentAssertions.Execution.XUnit2TestFramework.Throw(String message)
+   at FluentAssertions.Execution.TestFrameworkProvider.Throw(String message)
+   at FluentAssertions.Execution.DefaultAssertionStrategy.HandleFailure(String message)
+   at FluentAssertions.Execution.AssertionScope.FailWith(Func`1 failReasonFunc)
+   at FluentAssertions.Execution.AssertionScope.FailWith(Func`1 failReasonFunc)
+   at FluentAssertions.Execution.AssertionScope.FailWith(String message)
+   at FluentAssertions.Types.TypeAssertions.Be(Type expected, String because, Object[] becauseArgs)
+   at FluentAssertions.Primitives.ReferenceTypeAssertions`2.BeOfType(Type expectedType, String because, Object[] becauseArgs)
+   at FluentAssertions.Primitives.ReferenceTypeAssertions`2.BeOfType[T](String because, Object[] becauseArgs)
+   at PianoBeauty.API.IntegrationTests.BusinessOperationsTests.SaleRefundRejectsMissingReceiptAndOriginallyLiquidatedPianos(String condition, Boolean receipt) in D:\SEP490_G99\SEP490_G99\backend\tests\PianoBeauty.API.IntegrationTests\ReturnRefundConfirmationTests.cs:line 131
+   at PianoBeauty.API.IntegrationTests.BusinessOperationsTests.SaleRefundRejectsMissingReceiptAndOriginallyLiquidatedPianos(String condition, Boolean receipt) in D:\SEP490_G99\SEP490_G99\backend\tests\PianoBeauty.API.IntegrationTests\ReturnRefundConfirmationTests.cs:line 132
+--- End of stack trace from previous location ---
+[xUnit.net 00:00:09.34]     PianoBeauty.API.IntegrationTests.BusinessOperationsTests.SalesDispatchSummaryOmitsInternalInspectionReportsAndRawRemarks [FAIL]
+[xUnit.net 00:00:09.54]     PianoBeauty.API.IntegrationTests.BusinessOperationsTests.OutboundCompletesOnlyAfterBothDeliveryAndFullPayment(paidBeforeDelivery: False) [FAIL]
+  Failed PianoBeauty.API.IntegrationTests.BusinessOperationsTests.SalesDispatchSummaryOmitsInternalInspectionReportsAndRawRemarks [706 ms]
+  Error Message:
+   Did not expect saleJson "[{"DispatchOrderId":1,"DispatchCode":"DSP-000001","OutboundOrderId":1,"OrderCode":"DISPATCH-FLOW","OutboundStatus":"Dispatched","Status":"Returning","PaymentStatus":"Unpaid","PaymentConfirmed":false,"DepositAmount":0,"Revision":0,"CreatedAt":"2026-12-10T05:00:41.249916Z","UpdatedAt":"2026-12-10T05:00:41.249916Z","DispatchedAt":null,"DeliveredAt":null,"ReturnedAt":null,"ReturnReceivingRecordId":null,"ReturnReceivingCode":null,"DeliveryInfo":null,"CustomerReceivedAt":null,"AutoCompleteAt":null,"ReturnDeadlineAt":null,"HandoverInfo":{"OrderHandoverId":1,"HandoverCode":"DISPATCH-FLOW","CustomerName":"","CustomerPhone":null,"DeliveryAddress":null,"ExpectedDeliveryDate":"2026-12-10T05:00:41.2508008Z","Notes":null,"SaleStaffId":1,"SaleStaffName":"Tech"},"OnSiteRepair":"{\u0022status\u0022:\u0022Approved\u0022,\u0022issueDescription\u0022:\u0022Customer issue\u0022,\u0022repairResult\u0022:\u0022Repaired\u0022,\u0022reportNotes\u0022:\u0022PRIVATE-ONSITE-NOTE\u0022,\u0022instrumentReports\u0022:[{\u0022reportNotes\u0022:\u0022PRIVATE-SERIAL-NOTE\u0022}]}","OnSiteRepairHistory":null,"WarrantyRequests":[],"DirectReturn":"{\u0022status\u0022:\u0022ReturnRequested\u0022,\u0022reason\u0022:\u0022Customer returned\u0022,\u0022instrumentIds\u0022:[1,2],\u0022accessoryItems\u0022:[{\u0022orderHandoverItemId\u0022:1,\u0022quantity\u0022:2}],\u0022notes\u0022:\u0022PRIVATE-RETURN-NOTE\u0022,\u0022inspectionResults\u0022:[{\u0022notes\u0022:\u0022PRIVATE-INSPECTION\u0022}]}","Accessories":[],"Items":[{"OutboundOrderItemId":2,"InstrumentId":2,"SerialNumber":"SER-2","BrandName":"Brand","ModelName":"Model","Condition":"Repaired","CurrentCondition":"Repaired","InstrumentStatus":"Dispatching","SalePrice":500,"FromLocationId":1,"WarrantyExpirationDate":null,"PurchasePrice":100,"PriorRepairCost":0,"ReturnedToWarehouse":false,"RefundConfirmed":false,"ItemRefundConfirmation":null,"CanReturn":true},{"OutboundOrderItemId":1,"InstrumentId":1,"SerialNumber":"SER-1","BrandName":"Brand","ModelName":"Model","Condition":"New","CurrentCondition":"New","InstrumentStatus":"Dispatching","SalePrice":500,"FromLocationId":1,"WarrantyExpirationDate":null,"PurchasePrice":100,"PriorRepairCost":0,"ReturnedToWarehouse":false,"RefundConfirmed":false,"ItemRefundConfirmation":null,"CanReturn":true}]}]" to contain "PRIVATE-".
+  Stack Trace:
+     at FluentAssertions.Execution.XUnit2TestFramework.Throw(String message)
+   at FluentAssertions.Execution.TestFrameworkProvider.Throw(String message)
+   at FluentAssertions.Execution.DefaultAssertionStrategy.HandleFailure(String message)
+   at FluentAssertions.Execution.AssertionScope.FailWith(Func`1 failReasonFunc)
+   at FluentAssertions.Execution.AssertionScope.FailWith(Func`1 failReasonFunc)
+   at FluentAssertions.Execution.AssertionScope.FailWith(String message, Object[] args)
+   at FluentAssertions.Primitives.StringAssertions`1.NotContain(String unexpected, String because, Object[] becauseArgs)
+   at PianoBeauty.API.IntegrationTests.BusinessOperationsTests.SalesDispatchSummaryOmitsInternalInspectionReportsAndRawRemarks() in D:\SEP490_G99\SEP490_G99\backend\tests\PianoBeauty.API.IntegrationTests\DispatchAfterSalesTests.cs:line 274
+   at PianoBeauty.API.IntegrationTests.BusinessOperationsTests.SalesDispatchSummaryOmitsInternalInspectionReportsAndRawRemarks() in D:\SEP490_G99\SEP490_G99\backend\tests\PianoBeauty.API.IntegrationTests\DispatchAfterSalesTests.cs:line 277
+--- End of stack trace from previous location ---
+  Failed PianoBeauty.API.IntegrationTests.BusinessOperationsTests.OutboundCompletesOnlyAfterBothDeliveryAndFullPayment(paidBeforeDelivery: False) [36 ms]
+  Error Message:
+   Expected type to be Microsoft.AspNetCore.Mvc.OkObjectResult, but found Microsoft.AspNetCore.Mvc.BadRequestObjectResult.
+  Stack Trace:
+     at FluentAssertions.Execution.XUnit2TestFramework.Throw(String message)
+   at FluentAssertions.Execution.TestFrameworkProvider.Throw(String message)
+   at FluentAssertions.Execution.DefaultAssertionStrategy.HandleFailure(String message)
+   at FluentAssertions.Execution.AssertionScope.FailWith(Func`1 failReasonFunc)
+   at FluentAssertions.Execution.AssertionScope.FailWith(Func`1 failReasonFunc)
+   at FluentAssertions.Execution.AssertionScope.FailWith(String message)
+   at FluentAssertions.Types.TypeAssertions.Be(Type expected, String because, Object[] becauseArgs)
+   at FluentAssertions.Primitives.ReferenceTypeAssertions`2.BeOfType(Type expectedType, String because, Object[] becauseArgs)
+   at FluentAssertions.Primitives.ReferenceTypeAssertions`2.BeOfType[T](String because, Object[] becauseArgs)
+   at PianoBeauty.API.IntegrationTests.BusinessOperationsTests.OutboundCompletesOnlyAfterBothDeliveryAndFullPayment(Boolean paidBeforeDelivery) in D:\SEP490_G99\SEP490_G99\backend\tests\PianoBeauty.API.IntegrationTests\DispatchOrderWorkflowTests.cs:line 75
+   at PianoBeauty.API.IntegrationTests.BusinessOperationsTests.OutboundCompletesOnlyAfterBothDeliveryAndFullPayment(Boolean paidBeforeDelivery) in D:\SEP490_G99\SEP490_G99\backend\tests\PianoBeauty.API.IntegrationTests\DispatchOrderWorkflowTests.cs:line 84
+--- End of stack trace from previous location ---
+[xUnit.net 00:00:09.56]     PianoBeauty.API.IntegrationTests.BusinessOperationsTests.OutboundCompletesOnlyAfterBothDeliveryAndFullPayment(paidBeforeDelivery: True) [FAIL]
+[xUnit.net 00:00:09.58]     PianoBeauty.API.IntegrationTests.BusinessOperationsTests.SaleCannotConfirmRefundBeforeReturnInspectionIsComplete(returnStatus: "ReturnRequested") [FAIL]
+[xUnit.net 00:00:09.61]     PianoBeauty.API.IntegrationTests.BusinessOperationsTests.SaleCannotConfirmRefundBeforeReturnInspectionIsComplete(returnStatus: "ArrivedAtWarehouse") [FAIL]
+[xUnit.net 00:00:09.63]     PianoBeauty.API.IntegrationTests.BusinessOperationsTests.SaleCannotConfirmRefundBeforeReturnInspectionIsComplete(returnStatus: "Rejected") [FAIL]
+[xUnit.net 00:00:09.65]     PianoBeauty.API.IntegrationTests.BusinessOperationsTests.SaleCannotConfirmRefundBeforeReturnInspectionIsComplete(returnStatus: "InspectionAssigned") [FAIL]
+[xUnit.net 00:00:09.87]     PianoBeauty.API.IntegrationTests.BusinessOperationsTests.ReturnWithInvalidLocationDoesNotChangeInventoryOrCreateReceipt [FAIL]
+[xUnit.net 00:00:09.96]     PianoBeauty.API.IntegrationTests.BusinessOperationsTests.FailedOnsiteRepairThroughOwnerReturnAndSaleRefund(condition: "Used", ownerAlreadyRefunded: True) [FAIL]
+  Failed PianoBeauty.API.IntegrationTests.BusinessOperationsTests.OutboundCompletesOnlyAfterBothDeliveryAndFullPayment(paidBeforeDelivery: True) [19 ms]
+  Error Message:
+   Expected type to be Microsoft.AspNetCore.Mvc.OkObjectResult, but found Microsoft.AspNetCore.Mvc.BadRequestObjectResult.
+  Stack Trace:
+     at FluentAssertions.Execution.XUnit2TestFramework.Throw(String message)
+   at FluentAssertions.Execution.TestFrameworkProvider.Throw(String message)
+   at FluentAssertions.Execution.DefaultAssertionStrategy.HandleFailure(String message)
+   at FluentAssertions.Execution.AssertionScope.FailWith(Func`1 failReasonFunc)
+   at FluentAssertions.Execution.AssertionScope.FailWith(Func`1 failReasonFunc)
+   at FluentAssertions.Execution.AssertionScope.FailWith(String message)
+   at FluentAssertions.Types.TypeAssertions.Be(Type expected, String because, Object[] becauseArgs)
+   at FluentAssertions.Primitives.ReferenceTypeAssertions`2.BeOfType(Type expectedType, String because, Object[] becauseArgs)
+   at FluentAssertions.Primitives.ReferenceTypeAssertions`2.BeOfType[T](String because, Object[] becauseArgs)
+   at PianoBeauty.API.IntegrationTests.BusinessOperationsTests.OutboundCompletesOnlyAfterBothDeliveryAndFullPayment(Boolean paidBeforeDelivery) in D:\SEP490_G99\SEP490_G99\backend\tests\PianoBeauty.API.IntegrationTests\DispatchOrderWorkflowTests.cs:line 73
+   at PianoBeauty.API.IntegrationTests.BusinessOperationsTests.OutboundCompletesOnlyAfterBothDeliveryAndFullPayment(Boolean paidBeforeDelivery) in D:\SEP490_G99\SEP490_G99\backend\tests\PianoBeauty.API.IntegrationTests\DispatchOrderWorkflowTests.cs:line 84
+--- End of stack trace from previous location ---
+  Failed PianoBeauty.API.IntegrationTests.BusinessOperationsTests.SaleCannotConfirmRefundBeforeReturnInspectionIsComplete(returnStatus: "ReturnRequested") [16 ms]
+  Error Message:
+   Expected type to be Microsoft.AspNetCore.Mvc.ConflictObjectResult, but found Microsoft.AspNetCore.Mvc.BadRequestObjectResult.
+  Stack Trace:
+     at FluentAssertions.Execution.XUnit2TestFramework.Throw(String message)
+   at FluentAssertions.Execution.TestFrameworkProvider.Throw(String message)
+   at FluentAssertions.Execution.DefaultAssertionStrategy.HandleFailure(String message)
+   at FluentAssertions.Execution.AssertionScope.FailWith(Func`1 failReasonFunc)
+   at FluentAssertions.Execution.AssertionScope.FailWith(Func`1 failReasonFunc)
+   at FluentAssertions.Execution.AssertionScope.FailWith(String message)
+   at FluentAssertions.Types.TypeAssertions.Be(Type expected, String because, Object[] becauseArgs)
+   at FluentAssertions.Primitives.ReferenceTypeAssertions`2.BeOfType(Type expectedType, String because, Object[] becauseArgs)
+   at FluentAssertions.Primitives.ReferenceTypeAssertions`2.BeOfType[T](String because, Object[] becauseArgs)
+   at PianoBeauty.API.IntegrationTests.BusinessOperationsTests.SaleCannotConfirmRefundBeforeReturnInspectionIsComplete(String returnStatus) in D:\SEP490_G99\SEP490_G99\backend\tests\PianoBeauty.API.IntegrationTests\ReturnRefundConfirmationTests.cs:line 29
+   at PianoBeauty.API.IntegrationTests.BusinessOperationsTests.SaleCannotConfirmRefundBeforeReturnInspectionIsComplete(String returnStatus) in D:\SEP490_G99\SEP490_G99\backend\tests\PianoBeauty.API.IntegrationTests\ReturnRefundConfirmationTests.cs:line 30
+--- End of stack trace from previous location ---
+  Failed PianoBeauty.API.IntegrationTests.BusinessOperationsTests.SaleCannotConfirmRefundBeforeReturnInspectionIsComplete(returnStatus: "ArrivedAtWarehouse") [22 ms]
+  Error Message:
+   Expected type to be Microsoft.AspNetCore.Mvc.ConflictObjectResult, but found Microsoft.AspNetCore.Mvc.BadRequestObjectResult.
+  Stack Trace:
+     at FluentAssertions.Execution.XUnit2TestFramework.Throw(String message)
+   at FluentAssertions.Execution.TestFrameworkProvider.Throw(String message)
+   at FluentAssertions.Execution.DefaultAssertionStrategy.HandleFailure(String message)
+   at FluentAssertions.Execution.AssertionScope.FailWith(Func`1 failReasonFunc)
+   at FluentAssertions.Execution.AssertionScope.FailWith(Func`1 failReasonFunc)
+   at FluentAssertions.Execution.AssertionScope.FailWith(String message)
+   at FluentAssertions.Types.TypeAssertions.Be(Type expected, String because, Object[] becauseArgs)
+   at FluentAssertions.Primitives.ReferenceTypeAssertions`2.BeOfType(Type expectedType, String because, Object[] becauseArgs)
+   at FluentAssertions.Primitives.ReferenceTypeAssertions`2.BeOfType[T](String because, Object[] becauseArgs)
+   at PianoBeauty.API.IntegrationTests.BusinessOperationsTests.SaleCannotConfirmRefundBeforeReturnInspectionIsComplete(String returnStatus) in D:\SEP490_G99\SEP490_G99\backend\tests\PianoBeauty.API.IntegrationTests\ReturnRefundConfirmationTests.cs:line 29
+   at PianoBeauty.API.IntegrationTests.BusinessOperationsTests.SaleCannotConfirmRefundBeforeReturnInspectionIsComplete(String returnStatus) in D:\SEP490_G99\SEP490_G99\backend\tests\PianoBeauty.API.IntegrationTests\ReturnRefundConfirmationTests.cs:line 30
+--- End of stack trace from previous location ---
+  Failed PianoBeauty.API.IntegrationTests.BusinessOperationsTests.SaleCannotConfirmRefundBeforeReturnInspectionIsComplete(returnStatus: "Rejected") [19 ms]
+  Error Message:
+   Expected type to be Microsoft.AspNetCore.Mvc.ConflictObjectResult, but found Microsoft.AspNetCore.Mvc.BadRequestObjectResult.
+  Stack Trace:
+     at FluentAssertions.Execution.XUnit2TestFramework.Throw(String message)
+   at FluentAssertions.Execution.TestFrameworkProvider.Throw(String message)
+   at FluentAssertions.Execution.DefaultAssertionStrategy.HandleFailure(String message)
+   at FluentAssertions.Execution.AssertionScope.FailWith(Func`1 failReasonFunc)
+   at FluentAssertions.Execution.AssertionScope.FailWith(Func`1 failReasonFunc)
+   at FluentAssertions.Execution.AssertionScope.FailWith(String message)
+   at FluentAssertions.Types.TypeAssertions.Be(Type expected, String because, Object[] becauseArgs)
+   at FluentAssertions.Primitives.ReferenceTypeAssertions`2.BeOfType(Type expectedType, String because, Object[] becauseArgs)
+   at FluentAssertions.Primitives.ReferenceTypeAssertions`2.BeOfType[T](String because, Object[] becauseArgs)
+   at PianoBeauty.API.IntegrationTests.BusinessOperationsTests.SaleCannotConfirmRefundBeforeReturnInspectionIsComplete(String returnStatus) in D:\SEP490_G99\SEP490_G99\backend\tests\PianoBeauty.API.IntegrationTests\ReturnRefundConfirmationTests.cs:line 29
+   at PianoBeauty.API.IntegrationTests.BusinessOperationsTests.SaleCannotConfirmRefundBeforeReturnInspectionIsComplete(String returnStatus) in D:\SEP490_G99\SEP490_G99\backend\tests\PianoBeauty.API.IntegrationTests\ReturnRefundConfirmationTests.cs:line 30
+--- End of stack trace from previous location ---
+  Failed PianoBeauty.API.IntegrationTests.BusinessOperationsTests.SaleCannotConfirmRefundBeforeReturnInspectionIsComplete(returnStatus: "InspectionAssigned") [17 ms]
+  Error Message:
+   Expected type to be Microsoft.AspNetCore.Mvc.ConflictObjectResult, but found Microsoft.AspNetCore.Mvc.BadRequestObjectResult.
+  Stack Trace:
+     at FluentAssertions.Execution.XUnit2TestFramework.Throw(String message)
+   at FluentAssertions.Execution.TestFrameworkProvider.Throw(String message)
+   at FluentAssertions.Execution.DefaultAssertionStrategy.HandleFailure(String message)
+   at FluentAssertions.Execution.AssertionScope.FailWith(Func`1 failReasonFunc)
+   at FluentAssertions.Execution.AssertionScope.FailWith(Func`1 failReasonFunc)
+   at FluentAssertions.Execution.AssertionScope.FailWith(String message)
+   at FluentAssertions.Types.TypeAssertions.Be(Type expected, String because, Object[] becauseArgs)
+   at FluentAssertions.Primitives.ReferenceTypeAssertions`2.BeOfType(Type expectedType, String because, Object[] becauseArgs)
+   at FluentAssertions.Primitives.ReferenceTypeAssertions`2.BeOfType[T](String because, Object[] becauseArgs)
+   at PianoBeauty.API.IntegrationTests.BusinessOperationsTests.SaleCannotConfirmRefundBeforeReturnInspectionIsComplete(String returnStatus) in D:\SEP490_G99\SEP490_G99\backend\tests\PianoBeauty.API.IntegrationTests\ReturnRefundConfirmationTests.cs:line 29
+   at PianoBeauty.API.IntegrationTests.BusinessOperationsTests.SaleCannotConfirmRefundBeforeReturnInspectionIsComplete(String returnStatus) in D:\SEP490_G99\SEP490_G99\backend\tests\PianoBeauty.API.IntegrationTests\ReturnRefundConfirmationTests.cs:line 30
+--- End of stack trace from previous location ---
+  Failed PianoBeauty.API.IntegrationTests.BusinessOperationsTests.ReturnWithInvalidLocationDoesNotChangeInventoryOrCreateReceipt [14 ms]
+  Error Message:
+   Expected type to be Microsoft.AspNetCore.Mvc.BadRequestObjectResult, but found Microsoft.AspNetCore.Mvc.ConflictObjectResult.
+  Stack Trace:
+     at FluentAssertions.Execution.XUnit2TestFramework.Throw(String message)
+   at FluentAssertions.Execution.TestFrameworkProvider.Throw(String message)
+   at FluentAssertions.Execution.DefaultAssertionStrategy.HandleFailure(String message)
+   at FluentAssertions.Execution.AssertionScope.FailWith(Func`1 failReasonFunc)
+   at FluentAssertions.Execution.AssertionScope.FailWith(Func`1 failReasonFunc)
+   at FluentAssertions.Execution.AssertionScope.FailWith(String message)
+   at FluentAssertions.Types.TypeAssertions.Be(Type expected, String because, Object[] becauseArgs)
+   at FluentAssertions.Primitives.ReferenceTypeAssertions`2.BeOfType(Type expectedType, String because, Object[] becauseArgs)
+   at FluentAssertions.Primitives.ReferenceTypeAssertions`2.BeOfType[T](String because, Object[] becauseArgs)
+   at PianoBeauty.API.IntegrationTests.BusinessOperationsTests.ReturnWithInvalidLocationDoesNotChangeInventoryOrCreateReceipt() in D:\SEP490_G99\SEP490_G99\backend\tests\PianoBeauty.API.IntegrationTests\DispatchOrderWorkflowTests.cs:line 149
+   at PianoBeauty.API.IntegrationTests.BusinessOperationsTests.ReturnWithInvalidLocationDoesNotChangeInventoryOrCreateReceipt() in D:\SEP490_G99\SEP490_G99\backend\tests\PianoBeauty.API.IntegrationTests\DispatchOrderWorkflowTests.cs:line 152
+--- End of stack trace from previous location ---
+  Failed PianoBeauty.API.IntegrationTests.BusinessOperationsTests.FailedOnsiteRepairThroughOwnerReturnAndSaleRefund(condition: "Used", ownerAlreadyRefunded: True) [19 ms]
+  Error Message:
+   Expected type to be Microsoft.AspNetCore.Mvc.OkObjectResult, but found Microsoft.AspNetCore.Mvc.BadRequestObjectResult.
+  Stack Trace:
+     at FluentAssertions.Execution.XUnit2TestFramework.Throw(String message)
+   at FluentAssertions.Execution.TestFrameworkProvider.Throw(String message)
+   at FluentAssertions.Execution.DefaultAssertionStrategy.HandleFailure(String message)
+   at FluentAssertions.Execution.AssertionScope.FailWith(Func`1 failReasonFunc)
+   at FluentAssertions.Execution.AssertionScope.FailWith(Func`1 failReasonFunc)
+   at FluentAssertions.Execution.AssertionScope.FailWith(String message)
+   at FluentAssertions.Types.TypeAssertions.Be(Type expected, String because, Object[] becauseArgs)
+   at FluentAssertions.Primitives.ReferenceTypeAssertions`2.BeOfType(Type expectedType, String because, Object[] becauseArgs)
+   at FluentAssertions.Primitives.ReferenceTypeAssertions`2.BeOfType[T](String because, Object[] becauseArgs)
+   at PianoBeauty.API.IntegrationTests.BusinessOperationsTests.FailedOnsiteRepairThroughOwnerReturnAndSaleRefund(String condition, Boolean ownerAlreadyRefunded) in D:\SEP490_G99\SEP490_G99\backend\tests\PianoBeauty.API.IntegrationTests\ReturnRefundConfirmationTests.cs:line 185
+   at PianoBeauty.API.IntegrationTests.BusinessOperationsTests.FailedOnsiteRepairThroughOwnerReturnAndSaleRefund(String condition, Boolean ownerAlreadyRefunded) in D:\SEP490_G99\SEP490_G99\backend\tests\PianoBeauty.API.IntegrationTests\ReturnRefundConfirmationTests.cs:line 193
+--- End of stack trace from previous location ---
+[xUnit.net 00:00:09.99]     PianoBeauty.API.IntegrationTests.BusinessOperationsTests.FailedOnsiteRepairThroughOwnerReturnAndSaleRefund(condition: "Repaired", ownerAlreadyRefunded: True) [FAIL]
+[xUnit.net 00:00:10.03]     PianoBeauty.API.IntegrationTests.BusinessOperationsTests.FailedOnsiteRepairThroughOwnerReturnAndSaleRefund(condition: "Repaired", ownerAlreadyRefunded: False) [FAIL]
+[xUnit.net 00:00:10.05]     PianoBeauty.API.IntegrationTests.BusinessOperationsTests.FailedOnsiteRepairThroughOwnerReturnAndSaleRefund(condition: "New", ownerAlreadyRefunded: True) [FAIL]
+[xUnit.net 00:00:10.09]     PianoBeauty.API.IntegrationTests.BusinessOperationsTests.FailedOnsiteRepairThroughOwnerReturnAndSaleRefund(condition: "Used", ownerAlreadyRefunded: False) [FAIL]
+[xUnit.net 00:00:10.14]     PianoBeauty.API.IntegrationTests.BusinessOperationsTests.FailedOnsiteRepairThroughOwnerReturnAndSaleRefund(condition: "New", ownerAlreadyRefunded: False) [FAIL]
+[xUnit.net 00:00:10.23]     PianoBeauty.API.IntegrationTests.BusinessOperationsTests.DetachedRepairIsRecoveredUsingItsRecordedHandover(needsParts: False, received: False, expected: "APPROVED") [FAIL]
+[xUnit.net 00:00:10.24]     PianoBeauty.API.IntegrationTests.BusinessOperationsTests.DetachedRepairIsRecoveredUsingItsRecordedHandover(needsParts: True, received: True, expected: "APPROVED") [FAIL]
+[xUnit.net 00:00:10.25]     PianoBeauty.API.IntegrationTests.BusinessOperationsTests.DetachedRepairIsRecoveredUsingItsRecordedHandover(needsParts: True, received: False, expected: "CANCELLED") [FAIL]
+  Failed PianoBeauty.API.IntegrationTests.BusinessOperationsTests.FailedOnsiteRepairThroughOwnerReturnAndSaleRefund(condition: "Repaired", ownerAlreadyRefunded: True) [24 ms]
+  Error Message:
+   Expected type to be Microsoft.AspNetCore.Mvc.OkObjectResult, but found Microsoft.AspNetCore.Mvc.BadRequestObjectResult.
+  Stack Trace:
+     at FluentAssertions.Execution.XUnit2TestFramework.Throw(String message)
+   at FluentAssertions.Execution.TestFrameworkProvider.Throw(String message)
+   at FluentAssertions.Execution.DefaultAssertionStrategy.HandleFailure(String message)
+   at FluentAssertions.Execution.AssertionScope.FailWith(Func`1 failReasonFunc)
+   at FluentAssertions.Execution.AssertionScope.FailWith(Func`1 failReasonFunc)
+   at FluentAssertions.Execution.AssertionScope.FailWith(String message)
+   at FluentAssertions.Types.TypeAssertions.Be(Type expected, String because, Object[] becauseArgs)
+   at FluentAssertions.Primitives.ReferenceTypeAssertions`2.BeOfType(Type expectedType, String because, Object[] becauseArgs)
+   at FluentAssertions.Primitives.ReferenceTypeAssertions`2.BeOfType[T](String because, Object[] becauseArgs)
+   at PianoBeauty.API.IntegrationTests.BusinessOperationsTests.FailedOnsiteRepairThroughOwnerReturnAndSaleRefund(String condition, Boolean ownerAlreadyRefunded) in D:\SEP490_G99\SEP490_G99\backend\tests\PianoBeauty.API.IntegrationTests\ReturnRefundConfirmationTests.cs:line 185
+   at PianoBeauty.API.IntegrationTests.BusinessOperationsTests.FailedOnsiteRepairThroughOwnerReturnAndSaleRefund(String condition, Boolean ownerAlreadyRefunded) in D:\SEP490_G99\SEP490_G99\backend\tests\PianoBeauty.API.IntegrationTests\ReturnRefundConfirmationTests.cs:line 193
+--- End of stack trace from previous location ---
+  Failed PianoBeauty.API.IntegrationTests.BusinessOperationsTests.FailedOnsiteRepairThroughOwnerReturnAndSaleRefund(condition: "Repaired", ownerAlreadyRefunded: False) [38 ms]
+  Error Message:
+   Expected type to be Microsoft.AspNetCore.Mvc.OkObjectResult, but found Microsoft.AspNetCore.Mvc.BadRequestObjectResult.
+  Stack Trace:
+     at FluentAssertions.Execution.XUnit2TestFramework.Throw(String message)
+   at FluentAssertions.Execution.TestFrameworkProvider.Throw(String message)
+   at FluentAssertions.Execution.DefaultAssertionStrategy.HandleFailure(String message)
+   at FluentAssertions.Execution.AssertionScope.FailWith(Func`1 failReasonFunc)
+   at FluentAssertions.Execution.AssertionScope.FailWith(Func`1 failReasonFunc)
+   at FluentAssertions.Execution.AssertionScope.FailWith(String message)
+   at FluentAssertions.Types.TypeAssertions.Be(Type expected, String because, Object[] becauseArgs)
+   at FluentAssertions.Primitives.ReferenceTypeAssertions`2.BeOfType(Type expectedType, String because, Object[] becauseArgs)
+   at FluentAssertions.Primitives.ReferenceTypeAssertions`2.BeOfType[T](String because, Object[] becauseArgs)
+   at PianoBeauty.API.IntegrationTests.BusinessOperationsTests.FailedOnsiteRepairThroughOwnerReturnAndSaleRefund(String condition, Boolean ownerAlreadyRefunded) in D:\SEP490_G99\SEP490_G99\backend\tests\PianoBeauty.API.IntegrationTests\ReturnRefundConfirmationTests.cs:line 189
+   at PianoBeauty.API.IntegrationTests.BusinessOperationsTests.FailedOnsiteRepairThroughOwnerReturnAndSaleRefund(String condition, Boolean ownerAlreadyRefunded) in D:\SEP490_G99\SEP490_G99\backend\tests\PianoBeauty.API.IntegrationTests\ReturnRefundConfirmationTests.cs:line 193
+--- End of stack trace from previous location ---
+  Failed PianoBeauty.API.IntegrationTests.BusinessOperationsTests.FailedOnsiteRepairThroughOwnerReturnAndSaleRefund(condition: "New", ownerAlreadyRefunded: True) [18 ms]
+  Error Message:
+   Expected type to be Microsoft.AspNetCore.Mvc.OkObjectResult, but found Microsoft.AspNetCore.Mvc.BadRequestObjectResult.
+  Stack Trace:
+     at FluentAssertions.Execution.XUnit2TestFramework.Throw(String message)
+   at FluentAssertions.Execution.TestFrameworkProvider.Throw(String message)
+   at FluentAssertions.Execution.DefaultAssertionStrategy.HandleFailure(String message)
+   at FluentAssertions.Execution.AssertionScope.FailWith(Func`1 failReasonFunc)
+   at FluentAssertions.Execution.AssertionScope.FailWith(Func`1 failReasonFunc)
+   at FluentAssertions.Execution.AssertionScope.FailWith(String message)
+   at FluentAssertions.Types.TypeAssertions.Be(Type expected, String because, Object[] becauseArgs)
+   at FluentAssertions.Primitives.ReferenceTypeAssertions`2.BeOfType(Type expectedType, String because, Object[] becauseArgs)
+   at FluentAssertions.Primitives.ReferenceTypeAssertions`2.BeOfType[T](String because, Object[] becauseArgs)
+   at PianoBeauty.API.IntegrationTests.BusinessOperationsTests.FailedOnsiteRepairThroughOwnerReturnAndSaleRefund(String condition, Boolean ownerAlreadyRefunded) in D:\SEP490_G99\SEP490_G99\backend\tests\PianoBeauty.API.IntegrationTests\ReturnRefundConfirmationTests.cs:line 185
+   at PianoBeauty.API.IntegrationTests.BusinessOperationsTests.FailedOnsiteRepairThroughOwnerReturnAndSaleRefund(String condition, Boolean ownerAlreadyRefunded) in D:\SEP490_G99\SEP490_G99\backend\tests\PianoBeauty.API.IntegrationTests\ReturnRefundConfirmationTests.cs:line 193
+--- End of stack trace from previous location ---
+  Failed PianoBeauty.API.IntegrationTests.BusinessOperationsTests.FailedOnsiteRepairThroughOwnerReturnAndSaleRefund(condition: "Used", ownerAlreadyRefunded: False) [39 ms]
+  Error Message:
+   Expected type to be Microsoft.AspNetCore.Mvc.OkObjectResult, but found Microsoft.AspNetCore.Mvc.BadRequestObjectResult.
+  Stack Trace:
+     at FluentAssertions.Execution.XUnit2TestFramework.Throw(String message)
+   at FluentAssertions.Execution.TestFrameworkProvider.Throw(String message)
+   at FluentAssertions.Execution.DefaultAssertionStrategy.HandleFailure(String message)
+   at FluentAssertions.Execution.AssertionScope.FailWith(Func`1 failReasonFunc)
+   at FluentAssertions.Execution.AssertionScope.FailWith(Func`1 failReasonFunc)
+   at FluentAssertions.Execution.AssertionScope.FailWith(String message)
+   at FluentAssertions.Types.TypeAssertions.Be(Type expected, String because, Object[] becauseArgs)
+   at FluentAssertions.Primitives.ReferenceTypeAssertions`2.BeOfType(Type expectedType, String because, Object[] becauseArgs)
+   at FluentAssertions.Primitives.ReferenceTypeAssertions`2.BeOfType[T](String because, Object[] becauseArgs)
+   at PianoBeauty.API.IntegrationTests.BusinessOperationsTests.FailedOnsiteRepairThroughOwnerReturnAndSaleRefund(String condition, Boolean ownerAlreadyRefunded) in D:\SEP490_G99\SEP490_G99\backend\tests\PianoBeauty.API.IntegrationTests\ReturnRefundConfirmationTests.cs:line 189
+   at PianoBeauty.API.IntegrationTests.BusinessOperationsTests.FailedOnsiteRepairThroughOwnerReturnAndSaleRefund(String condition, Boolean ownerAlreadyRefunded) in D:\SEP490_G99\SEP490_G99\backend\tests\PianoBeauty.API.IntegrationTests\ReturnRefundConfirmationTests.cs:line 193
+--- End of stack trace from previous location ---
+  Failed PianoBeauty.API.IntegrationTests.BusinessOperationsTests.FailedOnsiteRepairThroughOwnerReturnAndSaleRefund(condition: "New", ownerAlreadyRefunded: False) [41 ms]
+  Error Message:
+   Expected type to be Microsoft.AspNetCore.Mvc.OkObjectResult, but found Microsoft.AspNetCore.Mvc.BadRequestObjectResult.
+  Stack Trace:
+     at FluentAssertions.Execution.XUnit2TestFramework.Throw(String message)
+   at FluentAssertions.Execution.TestFrameworkProvider.Throw(String message)
+   at FluentAssertions.Execution.DefaultAssertionStrategy.HandleFailure(String message)
+   at FluentAssertions.Execution.AssertionScope.FailWith(Func`1 failReasonFunc)
+   at FluentAssertions.Execution.AssertionScope.FailWith(Func`1 failReasonFunc)
+   at FluentAssertions.Execution.AssertionScope.FailWith(String message)
+   at FluentAssertions.Types.TypeAssertions.Be(Type expected, String because, Object[] becauseArgs)
+   at FluentAssertions.Primitives.ReferenceTypeAssertions`2.BeOfType(Type expectedType, String because, Object[] becauseArgs)
+   at FluentAssertions.Primitives.ReferenceTypeAssertions`2.BeOfType[T](String because, Object[] becauseArgs)
+   at PianoBeauty.API.IntegrationTests.BusinessOperationsTests.FailedOnsiteRepairThroughOwnerReturnAndSaleRefund(String condition, Boolean ownerAlreadyRefunded) in D:\SEP490_G99\SEP490_G99\backend\tests\PianoBeauty.API.IntegrationTests\ReturnRefundConfirmationTests.cs:line 189
+   at PianoBeauty.API.IntegrationTests.BusinessOperationsTests.FailedOnsiteRepairThroughOwnerReturnAndSaleRefund(String condition, Boolean ownerAlreadyRefunded) in D:\SEP490_G99\SEP490_G99\backend\tests\PianoBeauty.API.IntegrationTests\ReturnRefundConfirmationTests.cs:line 193
+--- End of stack trace from previous location ---
+  Failed PianoBeauty.API.IntegrationTests.BusinessOperationsTests.DetachedRepairIsRecoveredUsingItsRecordedHandover(needsParts: False, received: False, expected: "APPROVED") [95 ms]
+  Error Message:
+   Expected (recovery.RunAsync()) to be 1, but found 0 (difference of -1).
+  Stack Trace:
+     at FluentAssertions.Execution.XUnit2TestFramework.Throw(String message)
+   at FluentAssertions.Execution.TestFrameworkProvider.Throw(String message)
+   at FluentAssertions.Execution.DefaultAssertionStrategy.HandleFailure(String message)
+   at FluentAssertions.Execution.AssertionScope.FailWith(Func`1 failReasonFunc)
+   at FluentAssertions.Execution.AssertionScope.FailWith(Func`1 failReasonFunc)
+   at FluentAssertions.Execution.AssertionScope.FailWith(String message, Object[] args)
+   at FluentAssertions.Numeric.NumericAssertions`2.Be(T expected, String because, Object[] becauseArgs)
+   at PianoBeauty.API.IntegrationTests.BusinessOperationsTests.DetachedRepairIsRecoveredUsingItsRecordedHandover(Boolean needsParts, Boolean received, String expected) in D:\SEP490_G99\SEP490_G99\backend\tests\PianoBeauty.API.IntegrationTests\DetachedRepairRecoveryTests.cs:line 29
+   at PianoBeauty.API.IntegrationTests.BusinessOperationsTests.DetachedRepairIsRecoveredUsingItsRecordedHandover(Boolean needsParts, Boolean received, String expected) in D:\SEP490_G99\SEP490_G99\backend\tests\PianoBeauty.API.IntegrationTests\DetachedRepairRecoveryTests.cs:line 38
+--- End of stack trace from previous location ---
+  Failed PianoBeauty.API.IntegrationTests.BusinessOperationsTests.DetachedRepairIsRecoveredUsingItsRecordedHandover(needsParts: True, received: True, expected: "APPROVED") [8 ms]
+  Error Message:
+   Expected (recovery.RunAsync()) to be 1, but found 0 (difference of -1).
+  Stack Trace:
+     at FluentAssertions.Execution.XUnit2TestFramework.Throw(String message)
+   at FluentAssertions.Execution.TestFrameworkProvider.Throw(String message)
+   at FluentAssertions.Execution.DefaultAssertionStrategy.HandleFailure(String message)
+   at FluentAssertions.Execution.AssertionScope.FailWith(Func`1 failReasonFunc)
+   at FluentAssertions.Execution.AssertionScope.FailWith(Func`1 failReasonFunc)
+   at FluentAssertions.Execution.AssertionScope.FailWith(String message, Object[] args)
+   at FluentAssertions.Numeric.NumericAssertions`2.Be(T expected, String because, Object[] becauseArgs)
+   at PianoBeauty.API.IntegrationTests.BusinessOperationsTests.DetachedRepairIsRecoveredUsingItsRecordedHandover(Boolean needsParts, Boolean received, String expected) in D:\SEP490_G99\SEP490_G99\backend\tests\PianoBeauty.API.IntegrationTests\DetachedRepairRecoveryTests.cs:line 29
+   at PianoBeauty.API.IntegrationTests.BusinessOperationsTests.DetachedRepairIsRecoveredUsingItsRecordedHandover(Boolean needsParts, Boolean received, String expected) in D:\SEP490_G99\SEP490_G99\backend\tests\PianoBeauty.API.IntegrationTests\DetachedRepairRecoveryTests.cs:line 38
+--- End of stack trace from previous location ---
+  Failed PianoBeauty.API.IntegrationTests.BusinessOperationsTests.DetachedRepairIsRecoveredUsingItsRecordedHandover(needsParts: True, received: False, expected: "CANCELLED") [7 ms]
+  Error Message:
+   Expected (recovery.RunAsync()) to be 1, but found 0 (difference of -1).
+  Stack Trace:
+     at FluentAssertions.Execution.XUnit2TestFramework.Throw(String message)
+   at FluentAssertions.Execution.TestFrameworkProvider.Throw(String message)
+   at FluentAssertions.Execution.DefaultAssertionStrategy.HandleFailure(String message)
+   at FluentAssertions.Execution.AssertionScope.FailWith(Func`1 failReasonFunc)
+   at FluentAssertions.Execution.AssertionScope.FailWith(Func`1 failReasonFunc)
+   at FluentAssertions.Execution.AssertionScope.FailWith(String message, Object[] args)
+   at FluentAssertions.Numeric.NumericAssertions`2.Be(T expected, String because, Object[] becauseArgs)
+   at PianoBeauty.API.IntegrationTests.BusinessOperationsTests.DetachedRepairIsRecoveredUsingItsRecordedHandover(Boolean needsParts, Boolean received, String expected) in D:\SEP490_G99\SEP490_G99\backend\tests\PianoBeauty.API.IntegrationTests\DetachedRepairRecoveryTests.cs:line 29
+   at PianoBeauty.API.IntegrationTests.BusinessOperationsTests.DetachedRepairIsRecoveredUsingItsRecordedHandover(Boolean needsParts, Boolean received, String expected) in D:\SEP490_G99\SEP490_G99\backend\tests\PianoBeauty.API.IntegrationTests\DetachedRepairRecoveryTests.cs:line 38
+--- End of stack trace from previous location ---
+[xUnit.net 00:00:11.55]     PianoBeauty.API.IntegrationTests.BusinessOperationsTests.ApprovalCreatesExactlyOneDispatchOrderAndCannotBeApprovedOrCancelledAgain [FAIL]
+  Failed PianoBeauty.API.IntegrationTests.BusinessOperationsTests.ApprovalCreatesExactlyOneDispatchOrderAndCannotBeApprovedOrCancelledAgain [329 ms]
+  Error Message:
+   Expected (handler.Handle(new(order.OutboundOrderId, input), default)).StatusCode to be 409, but found 200 (difference of -209).
+  Stack Trace:
+     at FluentAssertions.Execution.XUnit2TestFramework.Throw(String message)
+   at FluentAssertions.Execution.TestFrameworkProvider.Throw(String message)
+   at FluentAssertions.Execution.DefaultAssertionStrategy.HandleFailure(String message)
+   at FluentAssertions.Execution.AssertionScope.FailWith(Func`1 failReasonFunc)
+   at FluentAssertions.Execution.AssertionScope.FailWith(Func`1 failReasonFunc)
+   at FluentAssertions.Execution.AssertionScope.FailWith(String message, Object[] args)
+   at FluentAssertions.Numeric.NumericAssertions`2.Be(T expected, String because, Object[] becauseArgs)
+   at PianoBeauty.API.IntegrationTests.BusinessOperationsTests.ApprovalCreatesExactlyOneDispatchOrderAndCannotBeApprovedOrCancelledAgain() in D:\SEP490_G99\SEP490_G99\backend\tests\PianoBeauty.API.IntegrationTests\DispatchOrderWorkflowTests.cs:line 63
+   at PianoBeauty.API.IntegrationTests.BusinessOperationsTests.ApprovalCreatesExactlyOneDispatchOrderAndCannotBeApprovedOrCancelledAgain() in D:\SEP490_G99\SEP490_G99\backend\tests\PianoBeauty.API.IntegrationTests\DispatchOrderWorkflowTests.cs:line 64
+--- End of stack trace from previous location ---
+[xUnit.net 00:00:12.09]     PianoBeauty.API.IntegrationTests.BusinessOperationsTests.LegacyPriceConfigurationAndRepairAssessmentUseTheMatchingConditionPrice [FAIL]
+  Failed PianoBeauty.API.IntegrationTests.BusinessOperationsTests.LegacyPriceConfigurationAndRepairAssessmentUseTheMatchingConditionPrice [5 ms]
+  Error Message:
+   System.NullReferenceException : Object reference not set to an instance of an object.
+  Stack Trace:
+     at PianoBeauty.API.IntegrationTests.BusinessOperationsTests.LegacyPriceConfigurationAndRepairAssessmentUseTheMatchingConditionPrice() in D:\SEP490_G99\SEP490_G99\backend\tests\PianoBeauty.API.IntegrationTests\BusinessOperationsTests.cs:line 180
+   at PianoBeauty.API.IntegrationTests.BusinessOperationsTests.LegacyPriceConfigurationAndRepairAssessmentUseTheMatchingConditionPrice() in D:\SEP490_G99\SEP490_G99\backend\tests\PianoBeauty.API.IntegrationTests\BusinessOperationsTests.cs:line 195
+--- End of stack trace from previous location ---
+[xUnit.net 00:00:13.23]     PianoBeauty.API.IntegrationTests.BusinessOperationsTests.MixedPurchaseOrderReceivingRecordsPartLotsAndInstrumentPricesExactlyOnce [FAIL]
+  Failed PianoBeauty.API.IntegrationTests.BusinessOperationsTests.MixedPurchaseOrderReceivingRecordsPartLotsAndInstrumentPricesExactlyOnce [485 ms]
+  Error Message:
+   System.InvalidOperationException : Batch/PO workflow has been removed.
+  Stack Trace:
+     at PianoBeauty.Application.Features.Receiving.Commands.PurchaseOrderReceivingStatus.CompleteAsync(IUnitOfWork unitOfWork, ReceivingRecord record) in D:\SEP490_G99\SEP490_G99\backend\PianoBeauty.Application\Features\Receiving\Commands\PurchaseOrderReceivingStatus.cs:line 52
+   at PianoBeauty.Application.Features.Receiving.Commands.InspectReceivingRecordCommandHandler.<>c__DisplayClass3_0.<<Handle>b__9>d.MoveNext() in D:\SEP490_G99\SEP490_G99\backend\PianoBeauty.Application\Features\Receiving\Commands\InspectReceivingRecordCommand.cs:line 329
+--- End of stack trace from previous location ---
+   at PianoBeauty.Infrastructure.Persistence.Repositories.UnitOfWork.<>c__DisplayClass62_0.<<ExecuteInTransactionAsync>b__0>d.MoveNext() in D:\SEP490_G99\SEP490_G99\backend\PianoBeauty.Infrastructure\Persistence\Repositories\UnitOfWork.cs:line 99
+--- End of stack trace from previous location ---
+   at PianoBeauty.Infrastructure.Persistence.Repositories.UnitOfWork.<>c__DisplayClass62_0.<<ExecuteInTransactionAsync>b__0>d.MoveNext() in D:\SEP490_G99\SEP490_G99\backend\PianoBeauty.Infrastructure\Persistence\Repositories\UnitOfWork.cs:line 105
+--- End of stack trace from previous location ---
+   at PianoBeauty.Infrastructure.Persistence.Repositories.UnitOfWork.<>c__DisplayClass62_0.<<ExecuteInTransactionAsync>b__0>d.MoveNext() in D:\SEP490_G99\SEP490_G99\backend\PianoBeauty.Infrastructure\Persistence\Repositories\UnitOfWork.cs:line 106
+--- End of stack trace from previous location ---
+   at Microsoft.EntityFrameworkCore.ExecutionStrategyExtensions.<>c.<<ExecuteAsync>b__3_0>d.MoveNext()
+--- End of stack trace from previous location ---
+   at PianoBeauty.Infrastructure.Persistence.Repositories.UnitOfWork.ExecuteInTransactionAsync(Func`2 operation, CancellationToken cancellationToken) in D:\SEP490_G99\SEP490_G99\backend\PianoBeauty.Infrastructure\Persistence\Repositories\UnitOfWork.cs:line 92
+   at PianoBeauty.Application.Features.Receiving.Commands.InspectReceivingRecordCommandHandler.Handle(InspectReceivingRecordCommand request, CancellationToken cancellationToken) in D:\SEP490_G99\SEP490_G99\backend\PianoBeauty.Application\Features\Receiving\Commands\InspectReceivingRecordCommand.cs:line 228
+   at PianoBeauty.API.IntegrationTests.BusinessOperationsTests.MixedPurchaseOrderReceivingRecordsPartLotsAndInstrumentPricesExactlyOnce() in D:\SEP490_G99\SEP490_G99\backend\tests\PianoBeauty.API.IntegrationTests\BusinessOperationsTests.cs:line 422
+   at PianoBeauty.API.IntegrationTests.BusinessOperationsTests.MixedPurchaseOrderReceivingRecordsPartLotsAndInstrumentPricesExactlyOnce() in D:\SEP490_G99\SEP490_G99\backend\tests\PianoBeauty.API.IntegrationTests\BusinessOperationsTests.cs:line 427
+--- End of stack trace from previous location ---
+[xUnit.net 00:00:13.85]     PianoBeauty.API.IntegrationTests.BusinessOperationsTests.SaleConfirmsRefundAfterInspectionWithServerRecordedActorAndTime [FAIL]
+  Failed PianoBeauty.API.IntegrationTests.BusinessOperationsTests.SaleConfirmsRefundAfterInspectionWithServerRecordedActorAndTime [16 ms]
+  Error Message:
+   Expected type to be Microsoft.AspNetCore.Mvc.OkObjectResult, but found Microsoft.AspNetCore.Mvc.BadRequestObjectResult.
+  Stack Trace:
+     at FluentAssertions.Execution.XUnit2TestFramework.Throw(String message)
+   at FluentAssertions.Execution.TestFrameworkProvider.Throw(String message)
+   at FluentAssertions.Execution.DefaultAssertionStrategy.HandleFailure(String message)
+   at FluentAssertions.Execution.AssertionScope.FailWith(Func`1 failReasonFunc)
+   at FluentAssertions.Execution.AssertionScope.FailWith(Func`1 failReasonFunc)
+   at FluentAssertions.Execution.AssertionScope.FailWith(String message)
+   at FluentAssertions.Types.TypeAssertions.Be(Type expected, String because, Object[] becauseArgs)
+   at FluentAssertions.Primitives.ReferenceTypeAssertions`2.BeOfType(Type expectedType, String because, Object[] becauseArgs)
+   at FluentAssertions.Primitives.ReferenceTypeAssertions`2.BeOfType[T](String because, Object[] becauseArgs)
+   at PianoBeauty.API.IntegrationTests.BusinessOperationsTests.SaleConfirmsRefundAfterInspectionWithServerRecordedActorAndTime() in D:\SEP490_G99\SEP490_G99\backend\tests\PianoBeauty.API.IntegrationTests\ReturnRefundConfirmationTests.cs:line 44
+   at PianoBeauty.API.IntegrationTests.BusinessOperationsTests.SaleConfirmsRefundAfterInspectionWithServerRecordedActorAndTime() in D:\SEP490_G99\SEP490_G99\backend\tests\PianoBeauty.API.IntegrationTests\ReturnRefundConfirmationTests.cs:line 57
+--- End of stack trace from previous location ---
+[xUnit.net 00:00:13.87]     PianoBeauty.API.IntegrationTests.BusinessOperationsTests.OwnerApprovalOfUnrepairableReportMakesInstrumentEligibleForLiquidation [FAIL]
+[xUnit.net 00:00:14.33]     PianoBeauty.API.IntegrationTests.BusinessOperationsTests.CustomerReturnFromReceiptThroughInspectionToSaleRefund(condition: "New", decision: "Liquidation") [FAIL]
+[xUnit.net 00:00:14.35]     PianoBeauty.API.IntegrationTests.BusinessOperationsTests.CustomerReturnFromReceiptThroughInspectionToSaleRefund(condition: "Repaired", decision: "Liquidation") [FAIL]
+[xUnit.net 00:00:14.38]     PianoBeauty.API.IntegrationTests.BusinessOperationsTests.CustomerReturnFromReceiptThroughInspectionToSaleRefund(condition: "Used", decision: "Liquidation") [FAIL]
+[xUnit.net 00:00:14.40]     PianoBeauty.API.IntegrationTests.BusinessOperationsTests.CustomerReturnFromReceiptThroughInspectionToSaleRefund(condition: "New", decision: "Resale") [FAIL]
+  Failed PianoBeauty.API.IntegrationTests.BusinessOperationsTests.OwnerApprovalOfUnrepairableReportMakesInstrumentEligibleForLiquidation [5 ms]
+  Error Message:
+   System.NullReferenceException : Object reference not set to an instance of an object.
+  Stack Trace:
+     at PianoBeauty.API.IntegrationTests.BusinessOperationsTests.OwnerApprovalOfUnrepairableReportMakesInstrumentEligibleForLiquidation() in D:\SEP490_G99\SEP490_G99\backend\tests\PianoBeauty.API.IntegrationTests\BusinessOperationsTests.cs:line 361
+   at PianoBeauty.API.IntegrationTests.BusinessOperationsTests.OwnerApprovalOfUnrepairableReportMakesInstrumentEligibleForLiquidation() in D:\SEP490_G99\SEP490_G99\backend\tests\PianoBeauty.API.IntegrationTests\BusinessOperationsTests.cs:line 372
+--- End of stack trace from previous location ---
+  Failed PianoBeauty.API.IntegrationTests.BusinessOperationsTests.CustomerReturnFromReceiptThroughInspectionToSaleRefund(condition: "New", decision: "Liquidation") [19 ms]
+  Error Message:
+   Expected type to be Microsoft.AspNetCore.Mvc.OkObjectResult, but found Microsoft.AspNetCore.Mvc.ConflictObjectResult.
+  Stack Trace:
+     at FluentAssertions.Execution.XUnit2TestFramework.Throw(String message)
+   at FluentAssertions.Execution.TestFrameworkProvider.Throw(String message)
+   at FluentAssertions.Execution.DefaultAssertionStrategy.HandleFailure(String message)
+   at FluentAssertions.Execution.AssertionScope.FailWith(Func`1 failReasonFunc)
+   at FluentAssertions.Execution.AssertionScope.FailWith(Func`1 failReasonFunc)
+   at FluentAssertions.Execution.AssertionScope.FailWith(String message)
+   at FluentAssertions.Types.TypeAssertions.Be(Type expected, String because, Object[] becauseArgs)
+   at FluentAssertions.Primitives.ReferenceTypeAssertions`2.BeOfType(Type expectedType, String because, Object[] becauseArgs)
+   at FluentAssertions.Primitives.ReferenceTypeAssertions`2.BeOfType[T](String because, Object[] becauseArgs)
+   at PianoBeauty.API.IntegrationTests.BusinessOperationsTests.CustomerReturnFromReceiptThroughInspectionToSaleRefund(String condition, String decision) in D:\SEP490_G99\SEP490_G99\backend\tests\PianoBeauty.API.IntegrationTests\ReturnRefundConfirmationTests.cs:line 152
+   at PianoBeauty.API.IntegrationTests.BusinessOperationsTests.CustomerReturnFromReceiptThroughInspectionToSaleRefund(String condition, String decision) in D:\SEP490_G99\SEP490_G99\backend\tests\PianoBeauty.API.IntegrationTests\ReturnRefundConfirmationTests.cs:line 165
+--- End of stack trace from previous location ---
+  Failed PianoBeauty.API.IntegrationTests.BusinessOperationsTests.CustomerReturnFromReceiptThroughInspectionToSaleRefund(condition: "Repaired", decision: "Liquidation") [21 ms]
+  Error Message:
+   Expected type to be Microsoft.AspNetCore.Mvc.OkObjectResult, but found Microsoft.AspNetCore.Mvc.ConflictObjectResult.
+  Stack Trace:
+     at FluentAssertions.Execution.XUnit2TestFramework.Throw(String message)
+   at FluentAssertions.Execution.TestFrameworkProvider.Throw(String message)
+   at FluentAssertions.Execution.DefaultAssertionStrategy.HandleFailure(String message)
+   at FluentAssertions.Execution.AssertionScope.FailWith(Func`1 failReasonFunc)
+   at FluentAssertions.Execution.AssertionScope.FailWith(Func`1 failReasonFunc)
+   at FluentAssertions.Execution.AssertionScope.FailWith(String message)
+   at FluentAssertions.Types.TypeAssertions.Be(Type expected, String because, Object[] becauseArgs)
+   at FluentAssertions.Primitives.ReferenceTypeAssertions`2.BeOfType(Type expectedType, String because, Object[] becauseArgs)
+   at FluentAssertions.Primitives.ReferenceTypeAssertions`2.BeOfType[T](String because, Object[] becauseArgs)
+   at PianoBeauty.API.IntegrationTests.BusinessOperationsTests.CustomerReturnFromReceiptThroughInspectionToSaleRefund(String condition, String decision) in D:\SEP490_G99\SEP490_G99\backend\tests\PianoBeauty.API.IntegrationTests\ReturnRefundConfirmationTests.cs:line 152
+   at PianoBeauty.API.IntegrationTests.BusinessOperationsTests.CustomerReturnFromReceiptThroughInspectionToSaleRefund(String condition, String decision) in D:\SEP490_G99\SEP490_G99\backend\tests\PianoBeauty.API.IntegrationTests\ReturnRefundConfirmationTests.cs:line 165
+--- End of stack trace from previous location ---
+  Failed PianoBeauty.API.IntegrationTests.BusinessOperationsTests.CustomerReturnFromReceiptThroughInspectionToSaleRefund(condition: "Used", decision: "Liquidation") [22 ms]
+  Error Message:
+   Expected type to be Microsoft.AspNetCore.Mvc.OkObjectResult, but found Microsoft.AspNetCore.Mvc.ConflictObjectResult.
+  Stack Trace:
+     at FluentAssertions.Execution.XUnit2TestFramework.Throw(String message)
+   at FluentAssertions.Execution.TestFrameworkProvider.Throw(String message)
+   at FluentAssertions.Execution.DefaultAssertionStrategy.HandleFailure(String message)
+   at FluentAssertions.Execution.AssertionScope.FailWith(Func`1 failReasonFunc)
+   at FluentAssertions.Execution.AssertionScope.FailWith(Func`1 failReasonFunc)
+   at FluentAssertions.Execution.AssertionScope.FailWith(String message)
+   at FluentAssertions.Types.TypeAssertions.Be(Type expected, String because, Object[] becauseArgs)
+   at FluentAssertions.Primitives.ReferenceTypeAssertions`2.BeOfType(Type expectedType, String because, Object[] becauseArgs)
+   at FluentAssertions.Primitives.ReferenceTypeAssertions`2.BeOfType[T](String because, Object[] becauseArgs)
+   at PianoBeauty.API.IntegrationTests.BusinessOperationsTests.CustomerReturnFromReceiptThroughInspectionToSaleRefund(String condition, String decision) in D:\SEP490_G99\SEP490_G99\backend\tests\PianoBeauty.API.IntegrationTests\ReturnRefundConfirmationTests.cs:line 152
+   at PianoBeauty.API.IntegrationTests.BusinessOperationsTests.CustomerReturnFromReceiptThroughInspectionToSaleRefund(String condition, String decision) in D:\SEP490_G99\SEP490_G99\backend\tests\PianoBeauty.API.IntegrationTests\ReturnRefundConfirmationTests.cs:line 165
+--- End of stack trace from previous location ---
+  Failed PianoBeauty.API.IntegrationTests.BusinessOperationsTests.CustomerReturnFromReceiptThroughInspectionToSaleRefund(condition: "New", decision: "Resale") [14 ms]
+  Error Message:
+   Expected type to be Microsoft.AspNetCore.Mvc.OkObjectResult, but found Microsoft.AspNetCore.Mvc.ConflictObjectResult.
+  Stack Trace:
+     at FluentAssertions.Execution.XUnit2TestFramework.Throw(String message)
+   at FluentAssertions.Execution.TestFrameworkProvider.Throw(String message)
+   at FluentAssertions.Execution.DefaultAssertionStrategy.HandleFailure(String message)
+   at FluentAssertions.Execution.AssertionScope.FailWith(Func`1 failReasonFunc)
+   at FluentAssertions.Execution.AssertionScope.FailWith(Func`1 failReasonFunc)
+   at FluentAssertions.Execution.AssertionScope.FailWith(String message)
+   at FluentAssertions.Types.TypeAssertions.Be(Type expected, String because, Object[] becauseArgs)
+   at FluentAssertions.Primitives.ReferenceTypeAssertions`2.BeOfType(Type expectedType, String because, Object[] becauseArgs)
+   at FluentAssertions.Primitives.ReferenceTypeAssertions`2.BeOfType[T](String because, Object[] becauseArgs)
+   at PianoBeauty.API.IntegrationTests.BusinessOperationsTests.CustomerReturnFromReceiptThroughInspectionToSaleRefund(String condition, String decision) in D:\SEP490_G99\SEP490_G99\backend\tests\PianoBeauty.API.IntegrationTests\ReturnRefundConfirmationTests.cs:line 152
+   at PianoBeauty.API.IntegrationTests.BusinessOperationsTests.CustomerReturnFromReceiptThroughInspectionToSaleRefund(String condition, String decision) in D:\SEP490_G99\SEP490_G99\backend\tests\PianoBeauty.API.IntegrationTests\ReturnRefundConfirmationTests.cs:line 165
+--- End of stack trace from previous location ---
+[xUnit.net 00:00:14.77]     PianoBeauty.API.IntegrationTests.BusinessOperationsTests.AfterSalesReturnRequiresSalesArrivalOwnerAssignmentRepairThenAssignedStaffStorage [FAIL]
+  Failed PianoBeauty.API.IntegrationTests.BusinessOperationsTests.AfterSalesReturnRequiresSalesArrivalOwnerAssignmentRepairThenAssignedStaffStorage [92 ms]
+  Error Message:
+   Expected type to be Microsoft.AspNetCore.Mvc.OkObjectResult, but found Microsoft.AspNetCore.Mvc.ForbidResult.
+  Stack Trace:
+     at FluentAssertions.Execution.XUnit2TestFramework.Throw(String message)
+   at FluentAssertions.Execution.TestFrameworkProvider.Throw(String message)
+   at FluentAssertions.Execution.DefaultAssertionStrategy.HandleFailure(String message)
+   at FluentAssertions.Execution.AssertionScope.FailWith(Func`1 failReasonFunc)
+   at FluentAssertions.Execution.AssertionScope.FailWith(Func`1 failReasonFunc)
+   at FluentAssertions.Execution.AssertionScope.FailWith(String message)
+   at FluentAssertions.Types.TypeAssertions.Be(Type expected, String because, Object[] becauseArgs)
+   at FluentAssertions.Primitives.ReferenceTypeAssertions`2.BeOfType(Type expectedType, String because, Object[] becauseArgs)
+   at FluentAssertions.Primitives.ReferenceTypeAssertions`2.BeOfType[T](String because, Object[] becauseArgs)
+   at PianoBeauty.API.IntegrationTests.BusinessOperationsTests.AfterSalesReturnRequiresSalesArrivalOwnerAssignmentRepairThenAssignedStaffStorage() in D:\SEP490_G99\SEP490_G99\backend\tests\PianoBeauty.API.IntegrationTests\DispatchAfterSalesTests.cs:line 129
+   at PianoBeauty.API.IntegrationTests.BusinessOperationsTests.AfterSalesReturnRequiresSalesArrivalOwnerAssignmentRepairThenAssignedStaffStorage() in D:\SEP490_G99\SEP490_G99\backend\tests\PianoBeauty.API.IntegrationTests\DispatchAfterSalesTests.cs:line 176
+--- End of stack trace from previous location ---
+[xUnit.net 00:00:15.37]     PianoBeauty.API.IntegrationTests.BusinessOperationsTests.SaleRefundSupportsAllEligibleOriginalConditionsAndOnsiteReturns(condition: "Used", payment: "Deposit", onsite: False) [FAIL]
+[xUnit.net 00:00:15.39]     PianoBeauty.API.IntegrationTests.BusinessOperationsTests.SaleRefundSupportsAllEligibleOriginalConditionsAndOnsiteReturns(condition: "New", payment: "Paid", onsite: False) [FAIL]
+[xUnit.net 00:00:15.40]     PianoBeauty.API.IntegrationTests.BusinessOperationsTests.SaleRefundSupportsAllEligibleOriginalConditionsAndOnsiteReturns(condition: "Repaired", payment: "Paid", onsite: False) [FAIL]
+[xUnit.net 00:00:15.42]     PianoBeauty.API.IntegrationTests.BusinessOperationsTests.SaleRefundSupportsAllEligibleOriginalConditionsAndOnsiteReturns(condition: "Used", payment: "Paid", onsite: True) [FAIL]
+[xUnit.net 00:00:15.45]     PianoBeauty.API.IntegrationTests.BusinessOperationsTests.SaleRefundSupportsAllEligibleOriginalConditionsAndOnsiteReturns(condition: "Repaired", payment: "Deposit", onsite: True) [FAIL]
+  Failed PianoBeauty.API.IntegrationTests.BusinessOperationsTests.SaleRefundSupportsAllEligibleOriginalConditionsAndOnsiteReturns(condition: "Used", payment: "Deposit", onsite: False) [20 ms]
+  Error Message:
+   Expected type to be Microsoft.AspNetCore.Mvc.OkObjectResult, but found Microsoft.AspNetCore.Mvc.BadRequestObjectResult.
+  Stack Trace:
+     at FluentAssertions.Execution.XUnit2TestFramework.Throw(String message)
+   at FluentAssertions.Execution.TestFrameworkProvider.Throw(String message)
+   at FluentAssertions.Execution.DefaultAssertionStrategy.HandleFailure(String message)
+   at FluentAssertions.Execution.AssertionScope.FailWith(Func`1 failReasonFunc)
+   at FluentAssertions.Execution.AssertionScope.FailWith(Func`1 failReasonFunc)
+   at FluentAssertions.Execution.AssertionScope.FailWith(String message)
+   at FluentAssertions.Types.TypeAssertions.Be(Type expected, String because, Object[] becauseArgs)
+   at FluentAssertions.Primitives.ReferenceTypeAssertions`2.BeOfType(Type expectedType, String because, Object[] becauseArgs)
+   at FluentAssertions.Primitives.ReferenceTypeAssertions`2.BeOfType[T](String because, Object[] becauseArgs)
+   at PianoBeauty.API.IntegrationTests.BusinessOperationsTests.SaleRefundSupportsAllEligibleOriginalConditionsAndOnsiteReturns(String condition, String payment, Boolean onsite) in D:\SEP490_G99\SEP490_G99\backend\tests\PianoBeauty.API.IntegrationTests\ReturnRefundConfirmationTests.cs:line 111
+   at PianoBeauty.API.IntegrationTests.BusinessOperationsTests.SaleRefundSupportsAllEligibleOriginalConditionsAndOnsiteReturns(String condition, String payment, Boolean onsite) in D:\SEP490_G99\SEP490_G99\backend\tests\PianoBeauty.API.IntegrationTests\ReturnRefundConfirmationTests.cs:line 115
+--- End of stack trace from previous location ---
+  Failed PianoBeauty.API.IntegrationTests.BusinessOperationsTests.SaleRefundSupportsAllEligibleOriginalConditionsAndOnsiteReturns(condition: "New", payment: "Paid", onsite: False) [13 ms]
+  Error Message:
+   Expected type to be Microsoft.AspNetCore.Mvc.OkObjectResult, but found Microsoft.AspNetCore.Mvc.BadRequestObjectResult.
+  Stack Trace:
+     at FluentAssertions.Execution.XUnit2TestFramework.Throw(String message)
+   at FluentAssertions.Execution.TestFrameworkProvider.Throw(String message)
+   at FluentAssertions.Execution.DefaultAssertionStrategy.HandleFailure(String message)
+   at FluentAssertions.Execution.AssertionScope.FailWith(Func`1 failReasonFunc)
+   at FluentAssertions.Execution.AssertionScope.FailWith(Func`1 failReasonFunc)
+   at FluentAssertions.Execution.AssertionScope.FailWith(String message)
+   at FluentAssertions.Types.TypeAssertions.Be(Type expected, String because, Object[] becauseArgs)
+   at FluentAssertions.Primitives.ReferenceTypeAssertions`2.BeOfType(Type expectedType, String because, Object[] becauseArgs)
+   at FluentAssertions.Primitives.ReferenceTypeAssertions`2.BeOfType[T](String because, Object[] becauseArgs)
+   at PianoBeauty.API.IntegrationTests.BusinessOperationsTests.SaleRefundSupportsAllEligibleOriginalConditionsAndOnsiteReturns(String condition, String payment, Boolean onsite) in D:\SEP490_G99\SEP490_G99\backend\tests\PianoBeauty.API.IntegrationTests\ReturnRefundConfirmationTests.cs:line 111
+   at PianoBeauty.API.IntegrationTests.BusinessOperationsTests.SaleRefundSupportsAllEligibleOriginalConditionsAndOnsiteReturns(String condition, String payment, Boolean onsite) in D:\SEP490_G99\SEP490_G99\backend\tests\PianoBeauty.API.IntegrationTests\ReturnRefundConfirmationTests.cs:line 115
+--- End of stack trace from previous location ---
+  Failed PianoBeauty.API.IntegrationTests.BusinessOperationsTests.SaleRefundSupportsAllEligibleOriginalConditionsAndOnsiteReturns(condition: "Repaired", payment: "Paid", onsite: False) [10 ms]
+  Error Message:
+   Expected type to be Microsoft.AspNetCore.Mvc.OkObjectResult, but found Microsoft.AspNetCore.Mvc.BadRequestObjectResult.
+  Stack Trace:
+     at FluentAssertions.Execution.XUnit2TestFramework.Throw(String message)
+   at FluentAssertions.Execution.TestFrameworkProvider.Throw(String message)
+   at FluentAssertions.Execution.DefaultAssertionStrategy.HandleFailure(String message)
+   at FluentAssertions.Execution.AssertionScope.FailWith(Func`1 failReasonFunc)
+   at FluentAssertions.Execution.AssertionScope.FailWith(Func`1 failReasonFunc)
+   at FluentAssertions.Execution.AssertionScope.FailWith(String message)
+   at FluentAssertions.Types.TypeAssertions.Be(Type expected, String because, Object[] becauseArgs)
+   at FluentAssertions.Primitives.ReferenceTypeAssertions`2.BeOfType(Type expectedType, String because, Object[] becauseArgs)
+   at FluentAssertions.Primitives.ReferenceTypeAssertions`2.BeOfType[T](String because, Object[] becauseArgs)
+   at PianoBeauty.API.IntegrationTests.BusinessOperationsTests.SaleRefundSupportsAllEligibleOriginalConditionsAndOnsiteReturns(String condition, String payment, Boolean onsite) in D:\SEP490_G99\SEP490_G99\backend\tests\PianoBeauty.API.IntegrationTests\ReturnRefundConfirmationTests.cs:line 111
+   at PianoBeauty.API.IntegrationTests.BusinessOperationsTests.SaleRefundSupportsAllEligibleOriginalConditionsAndOnsiteReturns(String condition, String payment, Boolean onsite) in D:\SEP490_G99\SEP490_G99\backend\tests\PianoBeauty.API.IntegrationTests\ReturnRefundConfirmationTests.cs:line 115
+--- End of stack trace from previous location ---
+  Failed PianoBeauty.API.IntegrationTests.BusinessOperationsTests.SaleRefundSupportsAllEligibleOriginalConditionsAndOnsiteReturns(condition: "Used", payment: "Paid", onsite: True) [19 ms]
+  Error Message:
+   Expected type to be Microsoft.AspNetCore.Mvc.OkObjectResult, but found Microsoft.AspNetCore.Mvc.BadRequestObjectResult.
+  Stack Trace:
+     at FluentAssertions.Execution.XUnit2TestFramework.Throw(String message)
+   at FluentAssertions.Execution.TestFrameworkProvider.Throw(String message)
+   at FluentAssertions.Execution.DefaultAssertionStrategy.HandleFailure(String message)
+   at FluentAssertions.Execution.AssertionScope.FailWith(Func`1 failReasonFunc)
+   at FluentAssertions.Execution.AssertionScope.FailWith(Func`1 failReasonFunc)
+   at FluentAssertions.Execution.AssertionScope.FailWith(String message)
+   at FluentAssertions.Types.TypeAssertions.Be(Type expected, String because, Object[] becauseArgs)
+   at FluentAssertions.Primitives.ReferenceTypeAssertions`2.BeOfType(Type expectedType, String because, Object[] becauseArgs)
+   at FluentAssertions.Primitives.ReferenceTypeAssertions`2.BeOfType[T](String because, Object[] becauseArgs)
+   at PianoBeauty.API.IntegrationTests.BusinessOperationsTests.SaleRefundSupportsAllEligibleOriginalConditionsAndOnsiteReturns(String condition, String payment, Boolean onsite) in D:\SEP490_G99\SEP490_G99\backend\tests\PianoBeauty.API.IntegrationTests\ReturnRefundConfirmationTests.cs:line 111
+   at PianoBeauty.API.IntegrationTests.BusinessOperationsTests.SaleRefundSupportsAllEligibleOriginalConditionsAndOnsiteReturns(String condition, String payment, Boolean onsite) in D:\SEP490_G99\SEP490_G99\backend\tests\PianoBeauty.API.IntegrationTests\ReturnRefundConfirmationTests.cs:line 115
+--- End of stack trace from previous location ---
+  Failed PianoBeauty.API.IntegrationTests.BusinessOperationsTests.SaleRefundSupportsAllEligibleOriginalConditionsAndOnsiteReturns(condition: "Repaired", payment: "Deposit", onsite: True) [21 ms]
+  Error Message:
+   Expected type to be Microsoft.AspNetCore.Mvc.OkObjectResult, but found Microsoft.AspNetCore.Mvc.BadRequestObjectResult.
+  Stack Trace:
+     at FluentAssertions.Execution.XUnit2TestFramework.Throw(String message)
+   at FluentAssertions.Execution.TestFrameworkProvider.Throw(String message)
+   at FluentAssertions.Execution.DefaultAssertionStrategy.HandleFailure(String message)
+   at FluentAssertions.Execution.AssertionScope.FailWith(Func`1 failReasonFunc)
+   at FluentAssertions.Execution.AssertionScope.FailWith(Func`1 failReasonFunc)
+   at FluentAssertions.Execution.AssertionScope.FailWith(String message)
+   at FluentAssertions.Types.TypeAssertions.Be(Type expected, String because, Object[] becauseArgs)
+   at FluentAssertions.Primitives.ReferenceTypeAssertions`2.BeOfType(Type expectedType, String because, Object[] becauseArgs)
+   at FluentAssertions.Primitives.ReferenceTypeAssertions`2.BeOfType[T](String because, Object[] becauseArgs)
+   at PianoBeauty.API.IntegrationTests.BusinessOperationsTests.SaleRefundSupportsAllEligibleOriginalConditionsAndOnsiteReturns(String condition, String payment, Boolean onsite) in D:\SEP490_G99\SEP490_G99\backend\tests\PianoBeauty.API.IntegrationTests\ReturnRefundConfirmationTests.cs:line 111
+   at PianoBeauty.API.IntegrationTests.BusinessOperationsTests.SaleRefundSupportsAllEligibleOriginalConditionsAndOnsiteReturns(String condition, String payment, Boolean onsite) in D:\SEP490_G99\SEP490_G99\backend\tests\PianoBeauty.API.IntegrationTests\ReturnRefundConfirmationTests.cs:line 115
+--- End of stack trace from previous location ---
+[xUnit.net 00:00:15.52]     PianoBeauty.API.IntegrationTests.BusinessOperationsTests.ReturnAssignmentRejectsDuplicateOccupiedAndReservedCellsWithoutChangingOrder [FAIL]
+[xUnit.net 00:00:15.70]     PianoBeauty.API.IntegrationTests.BusinessOperationsTests.PickingRecoveryIgnoresRemovedRepairsAndKeepsActiveRepairsBlocking(removedStatus: "CANCELLED", activeRepair: False, expected: "Picking") [FAIL]
+[xUnit.net 00:00:15.71]     PianoBeauty.API.IntegrationTests.BusinessOperationsTests.PickingRecoveryIgnoresRemovedRepairsAndKeepsActiveRepairsBlocking(removedStatus: "IN_PROGRESS", activeRepair: False, expected: "Picking") [FAIL]
+[xUnit.net 00:00:15.72]     PianoBeauty.API.IntegrationTests.BusinessOperationsTests.PickingRecoveryIgnoresRemovedRepairsAndKeepsActiveRepairsBlocking(removedStatus: "COMPLETED", activeRepair: False, expected: "Picking") [FAIL]
+  Failed PianoBeauty.API.IntegrationTests.BusinessOperationsTests.ReturnAssignmentRejectsDuplicateOccupiedAndReservedCellsWithoutChangingOrder [14 ms]
+  Error Message:
+   Expected type to be Microsoft.AspNetCore.Mvc.OkObjectResult, but found Microsoft.AspNetCore.Mvc.ForbidResult.
+  Stack Trace:
+     at FluentAssertions.Execution.XUnit2TestFramework.Throw(String message)
+   at FluentAssertions.Execution.TestFrameworkProvider.Throw(String message)
+   at FluentAssertions.Execution.DefaultAssertionStrategy.HandleFailure(String message)
+   at FluentAssertions.Execution.AssertionScope.FailWith(Func`1 failReasonFunc)
+   at FluentAssertions.Execution.AssertionScope.FailWith(Func`1 failReasonFunc)
+   at FluentAssertions.Execution.AssertionScope.FailWith(String message)
+   at FluentAssertions.Types.TypeAssertions.Be(Type expected, String because, Object[] becauseArgs)
+   at FluentAssertions.Primitives.ReferenceTypeAssertions`2.BeOfType(Type expectedType, String because, Object[] becauseArgs)
+   at FluentAssertions.Primitives.ReferenceTypeAssertions`2.BeOfType[T](String because, Object[] becauseArgs)
+   at PianoBeauty.API.IntegrationTests.BusinessOperationsTests.ReturnAssignmentRejectsDuplicateOccupiedAndReservedCellsWithoutChangingOrder() in D:\SEP490_G99\SEP490_G99\backend\tests\PianoBeauty.API.IntegrationTests\DispatchAfterSalesTests.cs:line 99
+   at PianoBeauty.API.IntegrationTests.BusinessOperationsTests.ReturnAssignmentRejectsDuplicateOccupiedAndReservedCellsWithoutChangingOrder() in D:\SEP490_G99\SEP490_G99\backend\tests\PianoBeauty.API.IntegrationTests\DispatchAfterSalesTests.cs:line 117
+--- End of stack trace from previous location ---
+  Failed PianoBeauty.API.IntegrationTests.BusinessOperationsTests.PickingRecoveryIgnoresRemovedRepairsAndKeepsActiveRepairsBlocking(removedStatus: "CANCELLED", activeRepair: False, expected: "Picking") [112 ms]
+  Error Message:
+   Expected handover.Status to be "PICKING" with a length of 7, but "WAITING_PICKING" has a length of 15, differs near "WAI" (index 0).
+  Stack Trace:
+     at FluentAssertions.Execution.XUnit2TestFramework.Throw(String message)
+   at FluentAssertions.Execution.TestFrameworkProvider.Throw(String message)
+   at FluentAssertions.Execution.DefaultAssertionStrategy.HandleFailure(String message)
+   at FluentAssertions.Execution.AssertionScope.FailWith(Func`1 failReasonFunc)
+   at FluentAssertions.Execution.AssertionScope.FailWith(Func`1 failReasonFunc)
+   at FluentAssertions.Primitives.StringEqualityValidator.ValidateAgainstLengthDifferences()
+   at FluentAssertions.Primitives.StringValidator.Validate()
+   at FluentAssertions.Primitives.StringAssertions`1.Be(String expected, String because, Object[] becauseArgs)
+   at PianoBeauty.API.IntegrationTests.BusinessOperationsTests.PickingRecoveryIgnoresRemovedRepairsAndKeepsActiveRepairsBlocking(String removedStatus, Boolean activeRepair, String expected) in D:\SEP490_G99\SEP490_G99\backend\tests\PianoBeauty.API.IntegrationTests\OutboundPickingRecoveryTests.cs:line 36
+   at PianoBeauty.API.IntegrationTests.BusinessOperationsTests.PickingRecoveryIgnoresRemovedRepairsAndKeepsActiveRepairsBlocking(String removedStatus, Boolean activeRepair, String expected) in D:\SEP490_G99\SEP490_G99\backend\tests\PianoBeauty.API.IntegrationTests\OutboundPickingRecoveryTests.cs:line 38
+--- End of stack trace from previous location ---
+  Failed PianoBeauty.API.IntegrationTests.BusinessOperationsTests.PickingRecoveryIgnoresRemovedRepairsAndKeepsActiveRepairsBlocking(removedStatus: "IN_PROGRESS", activeRepair: False, expected: "Picking") [10 ms]
+  Error Message:
+   Expected handover.Status to be "PICKING" with a length of 7, but "WAITING_PICKING" has a length of 15, differs near "WAI" (index 0).
+  Stack Trace:
+     at FluentAssertions.Execution.XUnit2TestFramework.Throw(String message)
+   at FluentAssertions.Execution.TestFrameworkProvider.Throw(String message)
+   at FluentAssertions.Execution.DefaultAssertionStrategy.HandleFailure(String message)
+   at FluentAssertions.Execution.AssertionScope.FailWith(Func`1 failReasonFunc)
+   at FluentAssertions.Execution.AssertionScope.FailWith(Func`1 failReasonFunc)
+   at FluentAssertions.Primitives.StringEqualityValidator.ValidateAgainstLengthDifferences()
+   at FluentAssertions.Primitives.StringValidator.Validate()
+   at FluentAssertions.Primitives.StringAssertions`1.Be(String expected, String because, Object[] becauseArgs)
+   at PianoBeauty.API.IntegrationTests.BusinessOperationsTests.PickingRecoveryIgnoresRemovedRepairsAndKeepsActiveRepairsBlocking(String removedStatus, Boolean activeRepair, String expected) in D:\SEP490_G99\SEP490_G99\backend\tests\PianoBeauty.API.IntegrationTests\OutboundPickingRecoveryTests.cs:line 36
+   at PianoBeauty.API.IntegrationTests.BusinessOperationsTests.PickingRecoveryIgnoresRemovedRepairsAndKeepsActiveRepairsBlocking(String removedStatus, Boolean activeRepair, String expected) in D:\SEP490_G99\SEP490_G99\backend\tests\PianoBeauty.API.IntegrationTests\OutboundPickingRecoveryTests.cs:line 38
+--- End of stack trace from previous location ---
+  Failed PianoBeauty.API.IntegrationTests.BusinessOperationsTests.PickingRecoveryIgnoresRemovedRepairsAndKeepsActiveRepairsBlocking(removedStatus: "COMPLETED", activeRepair: False, expected: "Picking") [10 ms]
+  Error Message:
+   Expected handover.Status to be "PICKING" with a length of 7, but "WAITING_PICKING" has a length of 15, differs near "WAI" (index 0).
+  Stack Trace:
+     at FluentAssertions.Execution.XUnit2TestFramework.Throw(String message)
+   at FluentAssertions.Execution.TestFrameworkProvider.Throw(String message)
+   at FluentAssertions.Execution.DefaultAssertionStrategy.HandleFailure(String message)
+   at FluentAssertions.Execution.AssertionScope.FailWith(Func`1 failReasonFunc)
+   at FluentAssertions.Execution.AssertionScope.FailWith(Func`1 failReasonFunc)
+   at FluentAssertions.Primitives.StringEqualityValidator.ValidateAgainstLengthDifferences()
+   at FluentAssertions.Primitives.StringValidator.Validate()
+   at FluentAssertions.Primitives.StringAssertions`1.Be(String expected, String because, Object[] becauseArgs)
+   at PianoBeauty.API.IntegrationTests.BusinessOperationsTests.PickingRecoveryIgnoresRemovedRepairsAndKeepsActiveRepairsBlocking(String removedStatus, Boolean activeRepair, String expected) in D:\SEP490_G99\SEP490_G99\backend\tests\PianoBeauty.API.IntegrationTests\OutboundPickingRecoveryTests.cs:line 36
+   at PianoBeauty.API.IntegrationTests.BusinessOperationsTests.PickingRecoveryIgnoresRemovedRepairsAndKeepsActiveRepairsBlocking(String removedStatus, Boolean activeRepair, String expected) in D:\SEP490_G99\SEP490_G99\backend\tests\PianoBeauty.API.IntegrationTests\OutboundPickingRecoveryTests.cs:line 38
+--- End of stack trace from previous location ---
+[xUnit.net 00:00:16.15]     PianoBeauty.API.IntegrationTests.BusinessOperationsTests.AfterSalesStaffCanConfirmInstrumentsAlreadyMovedToTheSameLiquidationArea [FAIL]
+  Failed PianoBeauty.API.IntegrationTests.BusinessOperationsTests.AfterSalesStaffCanConfirmInstrumentsAlreadyMovedToTheSameLiquidationArea [32 ms]
+  Error Message:
+   Expected type to be Microsoft.AspNetCore.Mvc.OkObjectResult, but found Microsoft.AspNetCore.Mvc.ForbidResult.
+  Stack Trace:
+     at FluentAssertions.Execution.XUnit2TestFramework.Throw(String message)
+   at FluentAssertions.Execution.TestFrameworkProvider.Throw(String message)
+   at FluentAssertions.Execution.DefaultAssertionStrategy.HandleFailure(String message)
+   at FluentAssertions.Execution.AssertionScope.FailWith(Func`1 failReasonFunc)
+   at FluentAssertions.Execution.AssertionScope.FailWith(Func`1 failReasonFunc)
+   at FluentAssertions.Execution.AssertionScope.FailWith(String message)
+   at FluentAssertions.Types.TypeAssertions.Be(Type expected, String because, Object[] becauseArgs)
+   at FluentAssertions.Primitives.ReferenceTypeAssertions`2.BeOfType(Type expectedType, String because, Object[] becauseArgs)
+   at FluentAssertions.Primitives.ReferenceTypeAssertions`2.BeOfType[T](String because, Object[] becauseArgs)
+   at PianoBeauty.API.IntegrationTests.BusinessOperationsTests.AfterSalesStaffCanConfirmInstrumentsAlreadyMovedToTheSameLiquidationArea() in D:\SEP490_G99\SEP490_G99\backend\tests\PianoBeauty.API.IntegrationTests\DispatchAfterSalesTests.cs:line 190
+   at PianoBeauty.API.IntegrationTests.BusinessOperationsTests.AfterSalesStaffCanConfirmInstrumentsAlreadyMovedToTheSameLiquidationArea() in D:\SEP490_G99\SEP490_G99\backend\tests\PianoBeauty.API.IntegrationTests\DispatchAfterSalesTests.cs:line 210
+--- End of stack trace from previous location ---
+[xUnit.net 00:00:16.64]     PianoBeauty.API.IntegrationTests.BusinessOperationsTests.PartialReturnCannotBeMarkedAsFullyRefunded [FAIL]
+[xUnit.net 00:00:16.72]     PianoBeauty.API.IntegrationTests.BusinessOperationsTests.TechnicianCannotConfirmRefundForCustomer [FAIL]
+  Failed PianoBeauty.API.IntegrationTests.BusinessOperationsTests.PartialReturnCannotBeMarkedAsFullyRefunded [19 ms]
+  Error Message:
+   Expected type to be Microsoft.AspNetCore.Mvc.ConflictObjectResult, but found Microsoft.AspNetCore.Mvc.BadRequestObjectResult.
+  Stack Trace:
+     at FluentAssertions.Execution.XUnit2TestFramework.Throw(String message)
+   at FluentAssertions.Execution.TestFrameworkProvider.Throw(String message)
+   at FluentAssertions.Execution.DefaultAssertionStrategy.HandleFailure(String message)
+   at FluentAssertions.Execution.AssertionScope.FailWith(Func`1 failReasonFunc)
+   at FluentAssertions.Execution.AssertionScope.FailWith(Func`1 failReasonFunc)
+   at FluentAssertions.Execution.AssertionScope.FailWith(String message)
+   at FluentAssertions.Types.TypeAssertions.Be(Type expected, String because, Object[] becauseArgs)
+   at FluentAssertions.Primitives.ReferenceTypeAssertions`2.BeOfType(Type expectedType, String because, Object[] becauseArgs)
+   at FluentAssertions.Primitives.ReferenceTypeAssertions`2.BeOfType[T](String because, Object[] becauseArgs)
+   at PianoBeauty.API.IntegrationTests.BusinessOperationsTests.PartialReturnCannotBeMarkedAsFullyRefunded() in D:\SEP490_G99\SEP490_G99\backend\tests\PianoBeauty.API.IntegrationTests\ReturnRefundConfirmationTests.cs:line 86
+   at PianoBeauty.API.IntegrationTests.BusinessOperationsTests.PartialReturnCannotBeMarkedAsFullyRefunded() in D:\SEP490_G99\SEP490_G99\backend\tests\PianoBeauty.API.IntegrationTests\ReturnRefundConfirmationTests.cs:line 87
+--- End of stack trace from previous location ---
+  Failed PianoBeauty.API.IntegrationTests.BusinessOperationsTests.TechnicianCannotConfirmRefundForCustomer [31 ms]
+  Error Message:
+   Expected type to be Microsoft.AspNetCore.Mvc.ForbidResult, but found Microsoft.AspNetCore.Mvc.BadRequestObjectResult.
+  Stack Trace:
+     at FluentAssertions.Execution.XUnit2TestFramework.Throw(String message)
+   at FluentAssertions.Execution.TestFrameworkProvider.Throw(String message)
+   at FluentAssertions.Execution.DefaultAssertionStrategy.HandleFailure(String message)
+   at FluentAssertions.Execution.AssertionScope.FailWith(Func`1 failReasonFunc)
+   at FluentAssertions.Execution.AssertionScope.FailWith(Func`1 failReasonFunc)
+   at FluentAssertions.Execution.AssertionScope.FailWith(String message)
+   at FluentAssertions.Types.TypeAssertions.Be(Type expected, String because, Object[] becauseArgs)
+   at FluentAssertions.Primitives.ReferenceTypeAssertions`2.BeOfType(Type expectedType, String because, Object[] becauseArgs)
+   at FluentAssertions.Primitives.ReferenceTypeAssertions`2.BeOfType[T](String because, Object[] becauseArgs)
+   at PianoBeauty.API.IntegrationTests.BusinessOperationsTests.TechnicianCannotConfirmRefundForCustomer() in D:\SEP490_G99\SEP490_G99\backend\tests\PianoBeauty.API.IntegrationTests\ReturnRefundConfirmationTests.cs:line 70
+   at PianoBeauty.API.IntegrationTests.BusinessOperationsTests.TechnicianCannotConfirmRefundForCustomer() in D:\SEP490_G99\SEP490_G99\backend\tests\PianoBeauty.API.IntegrationTests\ReturnRefundConfirmationTests.cs:line 71
+--- End of stack trace from previous location ---
+[xUnit.net 00:00:17.31]     PianoBeauty.API.IntegrationTests.BusinessOperationsTests.ReturnProgressAllowsOwnerAndAssignedStaffButDeniesSales [FAIL]
+[xUnit.net 00:00:17.37]     PianoBeauty.API.IntegrationTests.BusinessOperationsTests.RefundRequiresReturnedOrderAndPreviouslyCollectedPayment [FAIL]
+  Failed PianoBeauty.API.IntegrationTests.BusinessOperationsTests.ReturnProgressAllowsOwnerAndAssignedStaffButDeniesSales [27 ms]
+  Error Message:
+   Expected type to be Microsoft.AspNetCore.Mvc.OkObjectResult, but found Microsoft.AspNetCore.Mvc.ForbidResult.
+  Stack Trace:
+     at FluentAssertions.Execution.XUnit2TestFramework.Throw(String message)
+   at FluentAssertions.Execution.TestFrameworkProvider.Throw(String message)
+   at FluentAssertions.Execution.DefaultAssertionStrategy.HandleFailure(String message)
+   at FluentAssertions.Execution.AssertionScope.FailWith(Func`1 failReasonFunc)
+   at FluentAssertions.Execution.AssertionScope.FailWith(Func`1 failReasonFunc)
+   at FluentAssertions.Execution.AssertionScope.FailWith(String message)
+   at FluentAssertions.Types.TypeAssertions.Be(Type expected, String because, Object[] becauseArgs)
+   at FluentAssertions.Primitives.ReferenceTypeAssertions`2.BeOfType(Type expectedType, String because, Object[] becauseArgs)
+   at FluentAssertions.Primitives.ReferenceTypeAssertions`2.BeOfType[T](String because, Object[] becauseArgs)
+   at PianoBeauty.API.IntegrationTests.BusinessOperationsTests.ReturnProgressAllowsOwnerAndAssignedStaffButDeniesSales() in D:\SEP490_G99\SEP490_G99\backend\tests\PianoBeauty.API.IntegrationTests\DispatchAfterSalesTests.cs:line 218
+   at PianoBeauty.API.IntegrationTests.BusinessOperationsTests.ReturnProgressAllowsOwnerAndAssignedStaffButDeniesSales() in D:\SEP490_G99\SEP490_G99\backend\tests\PianoBeauty.API.IntegrationTests\DispatchAfterSalesTests.cs:line 228
+--- End of stack trace from previous location ---
+  Failed PianoBeauty.API.IntegrationTests.BusinessOperationsTests.RefundRequiresReturnedOrderAndPreviouslyCollectedPayment [39 ms]
+  Error Message:
+   Expected type to be Microsoft.AspNetCore.Mvc.OkObjectResult, but found Microsoft.AspNetCore.Mvc.ConflictObjectResult.
+  Stack Trace:
+     at FluentAssertions.Execution.XUnit2TestFramework.Throw(String message)
+   at FluentAssertions.Execution.TestFrameworkProvider.Throw(String message)
+   at FluentAssertions.Execution.DefaultAssertionStrategy.HandleFailure(String message)
+   at FluentAssertions.Execution.AssertionScope.FailWith(Func`1 failReasonFunc)
+   at FluentAssertions.Execution.AssertionScope.FailWith(Func`1 failReasonFunc)
+   at FluentAssertions.Execution.AssertionScope.FailWith(String message)
+   at FluentAssertions.Types.TypeAssertions.Be(Type expected, String because, Object[] becauseArgs)
+   at FluentAssertions.Primitives.ReferenceTypeAssertions`2.BeOfType(Type expectedType, String because, Object[] becauseArgs)
+   at FluentAssertions.Primitives.ReferenceTypeAssertions`2.BeOfType[T](String because, Object[] becauseArgs)
+   at PianoBeauty.API.IntegrationTests.BusinessOperationsTests.RefundRequiresReturnedOrderAndPreviouslyCollectedPayment() in D:\SEP490_G99\SEP490_G99\backend\tests\PianoBeauty.API.IntegrationTests\DispatchOrderWorkflowTests.cs:line 170
+   at PianoBeauty.API.IntegrationTests.BusinessOperationsTests.RefundRequiresReturnedOrderAndPreviouslyCollectedPayment() in D:\SEP490_G99\SEP490_G99\backend\tests\PianoBeauty.API.IntegrationTests\DispatchOrderWorkflowTests.cs:line 171
+--- End of stack trace from previous location ---
+[xUnit.net 00:00:17.52]     PianoBeauty.API.IntegrationTests.BusinessOperationsTests.OwnerReceivesEveryTechnicianReportAndNotesAfterStorage [FAIL]
+  Failed PianoBeauty.API.IntegrationTests.BusinessOperationsTests.OwnerReceivesEveryTechnicianReportAndNotesAfterStorage [42 ms]
+  Error Message:
+   System.InvalidOperationException : Sequence contains no elements
+  Stack Trace:
+     at System.Linq.ThrowHelper.ThrowNoElementsException()
+   at lambda_method12955(Closure)
+   at Microsoft.EntityFrameworkCore.InMemory.Query.Internal.InMemoryQueryExpression.ResultEnumerable.GetEnumerator()
+   at Microsoft.EntityFrameworkCore.InMemory.Query.Internal.InMemoryShapedQueryCompilingExpressionVisitor.QueryingEnumerable`1.Enumerator.MoveNextHelper()
+   at Microsoft.EntityFrameworkCore.InMemory.Query.Internal.InMemoryShapedQueryCompilingExpressionVisitor.QueryingEnumerable`1.Enumerator.MoveNextAsync()
+   at Microsoft.EntityFrameworkCore.Query.ShapedQueryCompilingExpressionVisitor.SingleAsync[TSource](IAsyncEnumerable`1 asyncEnumerable, CancellationToken cancellationToken)
+   at Microsoft.EntityFrameworkCore.Query.ShapedQueryCompilingExpressionVisitor.SingleAsync[TSource](IAsyncEnumerable`1 asyncEnumerable, CancellationToken cancellationToken)
+   at PianoBeauty.API.IntegrationTests.BusinessOperationsTests.OwnerReceivesEveryTechnicianReportAndNotesAfterStorage() in D:\SEP490_G99\SEP490_G99\backend\tests\PianoBeauty.API.IntegrationTests\DispatchAfterSalesTests.cs:line 239
+   at PianoBeauty.API.IntegrationTests.BusinessOperationsTests.OwnerReceivesEveryTechnicianReportAndNotesAfterStorage() in D:\SEP490_G99\SEP490_G99\backend\tests\PianoBeauty.API.IntegrationTests\DispatchAfterSalesTests.cs:line 253
+--- End of stack trace from previous location ---
+[xUnit.net 00:00:18.03]     PianoBeauty.API.IntegrationTests.BusinessOperationsTests.WarehouseStaffCanUpdateDeliveryButCannotChangePayment [FAIL]
+[xUnit.net 00:00:18.14]     PianoBeauty.API.IntegrationTests.BusinessOperationsTests.ThreePianosCanBeReturnedAndRefundedIndividuallyAcrossSeparateReturnRounds [FAIL]
+[MySqlApiFactory] Container failed to start, receiving tests will skip. Reason: ArgumentException: Docker is either not running or misconfigured. Please ensure that Docker is running and that the endpoint is properly configured. You can customize your configuration using either the environment variables or the ~/.testcontainers.properties file. For more information, visit:
+https://dotnet.testcontainers.org/custom_configuration/ (Parameter 'DockerEndpointAuthConfig')
+[MySqlApiFactory] Container failed to start, receiving tests will skip. Reason: ArgumentException: Docker is either not running or misconfigured. Please ensure that Docker is running and that the endpoint is properly configured. You can customize your configuration using either the environment variables or the ~/.testcontainers.properties file. For more information, visit:
+https://dotnet.testcontainers.org/custom_configuration/ (Parameter 'DockerEndpointAuthConfig')
+  Failed PianoBeauty.API.IntegrationTests.BusinessOperationsTests.WarehouseStaffCanUpdateDeliveryButCannotChangePayment [16 ms]
+  Error Message:
+   Expected type to be Microsoft.AspNetCore.Mvc.ForbidResult, but found Microsoft.AspNetCore.Mvc.BadRequestObjectResult.
+  Stack Trace:
+     at FluentAssertions.Execution.XUnit2TestFramework.Throw(String message)
+   at FluentAssertions.Execution.TestFrameworkProvider.Throw(String message)
+   at FluentAssertions.Execution.DefaultAssertionStrategy.HandleFailure(String message)
+   at FluentAssertions.Execution.AssertionScope.FailWith(Func`1 failReasonFunc)
+   at FluentAssertions.Execution.AssertionScope.FailWith(Func`1 failReasonFunc)
+   at FluentAssertions.Execution.AssertionScope.FailWith(String message)
+   at FluentAssertions.Types.TypeAssertions.Be(Type expected, String because, Object[] becauseArgs)
+   at FluentAssertions.Primitives.ReferenceTypeAssertions`2.BeOfType(Type expectedType, String because, Object[] becauseArgs)
+   at FluentAssertions.Primitives.ReferenceTypeAssertions`2.BeOfType[T](String because, Object[] becauseArgs)
+   at PianoBeauty.API.IntegrationTests.BusinessOperationsTests.WarehouseStaffCanUpdateDeliveryButCannotChangePayment() in D:\SEP490_G99\SEP490_G99\backend\tests\PianoBeauty.API.IntegrationTests\DispatchOrderWorkflowTests.cs:line 159
+   at PianoBeauty.API.IntegrationTests.BusinessOperationsTests.WarehouseStaffCanUpdateDeliveryButCannotChangePayment() in D:\SEP490_G99\SEP490_G99\backend\tests\PianoBeauty.API.IntegrationTests\DispatchOrderWorkflowTests.cs:line 160
+--- End of stack trace from previous location ---
+  Failed PianoBeauty.API.IntegrationTests.BusinessOperationsTests.ThreePianosCanBeReturnedAndRefundedIndividuallyAcrossSeparateReturnRounds [49 ms]
+  Error Message:
+   Expected type to be Microsoft.AspNetCore.Mvc.ConflictObjectResult, but found Microsoft.AspNetCore.Mvc.BadRequestObjectResult.
+  Stack Trace:
+     at FluentAssertions.Execution.XUnit2TestFramework.Throw(String message)
+   at FluentAssertions.Execution.TestFrameworkProvider.Throw(String message)
+   at FluentAssertions.Execution.DefaultAssertionStrategy.HandleFailure(String message)
+   at FluentAssertions.Execution.AssertionScope.FailWith(Func`1 failReasonFunc)
+   at FluentAssertions.Execution.AssertionScope.FailWith(Func`1 failReasonFunc)
+   at FluentAssertions.Execution.AssertionScope.FailWith(String message)
+   at FluentAssertions.Types.TypeAssertions.Be(Type expected, String because, Object[] becauseArgs)
+   at FluentAssertions.Primitives.ReferenceTypeAssertions`2.BeOfType(Type expectedType, String because, Object[] becauseArgs)
+   at FluentAssertions.Primitives.ReferenceTypeAssertions`2.BeOfType[T](String because, Object[] becauseArgs)
+   at PianoBeauty.API.IntegrationTests.BusinessOperationsTests.ThreePianosCanBeReturnedAndRefundedIndividuallyAcrossSeparateReturnRounds() in D:\SEP490_G99\SEP490_G99\backend\tests\PianoBeauty.API.IntegrationTests\ItemRefundConfirmationTests.cs:line 62
+   at PianoBeauty.API.IntegrationTests.BusinessOperationsTests.ThreePianosCanBeReturnedAndRefundedIndividuallyAcrossSeparateReturnRounds() in D:\SEP490_G99\SEP490_G99\backend\tests\PianoBeauty.API.IntegrationTests\ItemRefundConfirmationTests.cs:line 99
+--- End of stack trace from previous location ---
+
+Failed!  - Failed:    68, Passed:   331, Skipped:     1, Total:   400, Duration: 17 s - PianoBeauty.API.IntegrationTests.dll (net8.0)

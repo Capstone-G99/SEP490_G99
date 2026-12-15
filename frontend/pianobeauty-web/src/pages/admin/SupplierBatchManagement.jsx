@@ -32,9 +32,6 @@ import { buildInvoiceReceivingDraftRecord, readInvoiceReceivingDraftRecords, isI
 import { resolveReceivingMasterData } from "../../services/receivingMasterData";
 import { formatCalendarDate, formatDateTime, parseApiDate } from "../../utils/dateUtils";
 import { getReceivingCondition, getReceivingLocation, formatReceivingLocation, snapshotReceivingLocation } from "../../services/receivingSnapshot";
-import PlacementTaskManagement from "../../components/admin/PlacementTaskManagement";
-import PlacementTaskRequestPanel from "../../components/admin/PlacementTaskRequestPanel";
-import PlacementRequestButton from "../../components/admin/PlacementRequestButton";
 import "./PersonnelManagement.css";
 import "./SupplierBatchManagement.css";
 import {
@@ -663,7 +660,6 @@ export default function SupplierBatchManagement() {
     const requestedTab = new URLSearchParams(window.location.search).get("tab");
     if (requestedTab === "invoices") return "invoices";
     if (requestedTab === "receiving") return "receiving";
-    if (requestedTab === "placement-tasks") return "placement-tasks";
     return "contracts";
   });
   const [salesContractCount, setSalesContractCount] = useState(() => {
@@ -767,12 +763,6 @@ export default function SupplierBatchManagement() {
         setIsReceivingDetailOpen(false);
         setSelectedReceivingId(null);
       }
-    } else if (tabParam === "placement-tasks") {
-      setActiveTab("placement-tasks");
-      setIsReceivingDetailOpen(false);
-      setSelectedReceivingId(null);
-      setIsInvoiceReceivingModalOpen(false);
-      setInvoiceForReceiving(null);
     } else {
       setActiveTab("contracts");
       setIsReceivingDetailOpen(false);
@@ -839,7 +829,7 @@ export default function SupplierBatchManagement() {
   const [expandedItems, setExpandedItems] = useState({});
   const [openFormItems, setOpenFormItems] = useState({});
   const [entryPages, setEntryPages] = useState({});
-  const [entryPageSize, setEntryPageSize] = useState(10);
+  const entryPageSize = 10;
   const [sortDirections, setSortDirections] = useState({});
   const [editingEntryId, setEditingEntryId] = useState(null);
   const [editingForm, setEditingForm] = useState({ containerName: "", quantity: "", notes: "" });
@@ -916,10 +906,6 @@ export default function SupplierBatchManagement() {
   const [technicians, setTechnicians] = useState([]);
   const [locations, setLocations] = useState([]);
 
-  // UC-58A — phiếu xếp kho: chỉ Business Owner/Admin tạo và giao cho nhân viên kho.
-  // Việc tạo phiếu được thực hiện inline trong <PlacementTaskRequestPanel />.
-  const [warehouseStaffUsers, setWarehouseStaffUsers] = useState([]);
-
   const [isMobileReceivingList, setIsMobileReceivingList] = useState(() => window.matchMedia("(max-width: 768px)").matches);
 
   // States for Invoice Receiving with Location Assignment
@@ -929,7 +915,7 @@ export default function SupplierBatchManagement() {
   const [itemSearchQuery, setItemSearchQuery] = useState("");
   const [modalPage, setModalPage] = useState(1);
   const [modalFilterTab, setModalFilterTab] = useState("all"); // "all" | "unassigned" | "assigned"
-  const [MODAL_PAGE_SIZE, setModalPageSize] = useState(() => isMobileReceivingList ? 3 : 10);
+  const MODAL_PAGE_SIZE = 10;
   const [invoiceReceivingForm, setInvoiceReceivingForm] = useState({ receivedDate: "", notes: "", warehouseId: "PianoBeauty", containerName: "" });
   const [isSubmittingReceiving, setIsSubmittingReceiving] = useState(false);
   const [activeCategoryTab, setActiveCategoryTab] = useState("PIANO"); // "PIANO" | "ACCESSORY" | "SPARE_PART"
@@ -939,7 +925,7 @@ export default function SupplierBatchManagement() {
   const invoiceExchangeRateRequestRef = useRef(0);
   const [detailFilterCategoryTab, setDetailFilterCategoryTab] = useState("all"); // "all" | "PIANO" | "ACCESSORY" | "SPARE_PART"
   const [detailItemsPage, setDetailItemsPage] = useState(1);
-  const [DETAIL_ITEMS_PAGE_SIZE, setDetailItemsPageSize] = useState(() => isMobileReceivingList ? 3 : 10);
+  const DETAIL_ITEMS_PAGE_SIZE = 10;
   useEffect(() => {
     setDetailItemsPage(1);
   }, [selectedReceivingId, DETAIL_ITEMS_PAGE_SIZE]);
@@ -974,9 +960,8 @@ export default function SupplierBatchManagement() {
   const [boxEditingItem, setBoxEditingItem] = useState(null);
   const [editingBoxes, setEditingBoxes] = useState([]);
   const [boxModalPage, setBoxModalPage] = useState(1);
-  const [boxPageSize, setBoxPageSize] = useState(3);
+  const boxPageSize = 10;
   const [boxQuickLocationId, setBoxQuickLocationId] = useState("");
-  const BOXES_PER_PAGE = 3;
 
   const availableLocationsList = useMemo(() => {
     const stockByLocation = new Map();
@@ -1668,7 +1653,7 @@ export default function SupplierBatchManagement() {
       window.removeEventListener("resize", handleChange);
     };
   }, []);
-  const [PAGE_SIZE, setListPageSize] = useState(() => activeTab === "receiving" && isMobileReceivingList ? 3 : 15);
+  const PAGE_SIZE = 10;
 
   const currentList = useMemo(() => {
     if (activeTab === "orders") return filteredBatches;
@@ -1776,22 +1761,12 @@ export default function SupplierBatchManagement() {
       const userList = nextUsers?.items || (Array.isArray(nextUsers) ? nextUsers : []);
       const safeTechnicians = userList.filter((u) => u.roleId === 5 || String(u.roleName || u.role?.roleName || "").toLowerCase().includes("repair") || String(u.roleCode || "").toUpperCase() === "REPAIR_TECHNICIAN");
 
-      // UC-58A: chỉ nhân viên kho (WAREHOUSE_STAFF / legacy STAFF) mới có thể được giao phiếu xếp kho.
-      const safeWarehouseStaff = userList.filter((u) => {
-        if (u.isActive === false) return false;
-        const roleCode = String(u.roleCode || u.role?.roleCode || "").toUpperCase().trim();
-        if (roleCode === "WAREHOUSE_STAFF" || roleCode === "STAFF") return true;
-        const roleName = String(u.roleName || u.role?.roleName || "").toLowerCase().trim();
-        return roleName === "warehouse staff" || roleName === "nhân viên kho";
-      });
-
       setSuppliers(safeSuppliers);
       setTypes(safeTypes);
       setBrands(safeBrands);
       setModels(safeModels);
       setWarehouses(safeWarehouses);
       setTechnicians(safeTechnicians);
-      setWarehouseStaffUsers(safeWarehouseStaff);
 
       // Clear any obsolete custom receivings & drafts from localStorage
       try {
@@ -2956,19 +2931,6 @@ export default function SupplierBatchManagement() {
     finally { setLoading(false); }
   };
 
-  const completeReceivingRecord = async (receivingRecordId) => {
-    setLoading(true); setError("");
-    try {
-      const detail = await receivingService.confirmQuantity(receivingRecordId);
-      setSuccessMessage(`Đã xác nhận đủ số lượng thực tế cho ${detail.receivingCode}. Phiếu chuyển sang "Chờ xếp kho" — đàn chỉ vào kho sau khi nhân viên kho hoàn thành phiếu xếp kho.`);
-      setIsReceivingDetailOpen(false);
-      setSelectedReceivingId(null);
-      navigate("?tab=receiving", { replace: true });
-      await loadData();
-    } catch (cause) { setError(apiErrorMessage(cause, "Không thể hoàn tất phiếu nhập kho.")); }
-    finally { setLoading(false); }
-  };
-
   const reportQuantityDiscrepancy = async (e) => {
     e.preventDefault();
     const po = batchDetails[discrepancyBatchId];
@@ -3071,15 +3033,6 @@ export default function SupplierBatchManagement() {
     ? selectedReceivingDetail.extraItems
     : actualReceivingItems.filter((item) => item.isExtra);
 
-  // UC-58A — Phiếu xếp kho.
-  // Danh sách dòng nhạc cụ dùng cho panel inline "Tạo phiếu xếp kho"; việc chọn
-  // nhân viên kho và giao việc do <PlacementTaskRequestPanel /> đảm nhiệm.
-  // Chỉ hiện panel cho phiếu nhập lưu trên server (phiếu local của luồng hóa đơn
-  // không có dòng nhạc cụ/vị trí đích nên không tạo được phiếu xếp kho).
-  const placementInstruments = useMemo(
-    () => (selectedReceivingDetail?.instruments || []).filter((inst) => !inst?.isSparePart),
-    [selectedReceivingDetail],
-  );
   const filteredReceivingDetailItems = actualReceivingItems.filter((item) => {
     if (detailFilterCategoryTab === "all") return true;
     return (item.category || detectItemCategory(item)) === detailFilterCategoryTab;
@@ -3507,7 +3460,7 @@ export default function SupplierBatchManagement() {
             <div className="sbm-header-actions" />
           </div>
 
-          {activeTab !== "contracts" && activeTab !== "invoices" && activeTab !== "orders" && activeTab !== "placement-tasks" && (
+          {activeTab !== "contracts" && activeTab !== "invoices" && activeTab !== "orders" && (
           <div className="sbm-filter-bar">
             <div className="sbm-filter-grid">
               <div className="sbm-filter-item" style={{ gridColumn: "span 2" }}>
@@ -3720,13 +3673,6 @@ export default function SupplierBatchManagement() {
               </div>
             )}
 
-            {/* UC-58A: Danh sách phiếu xếp kho (server-backed warehouse placement tasks) */}
-            {activeTab === "placement-tasks" && (
-              <div className="sbm-panel" style={{ flex: 1, border: "none", background: "transparent", boxShadow: "none", padding: 0, overflow: "visible" }}>
-                <PlacementTaskManagement />
-              </div>
-            )}
-
             {/* Step 3: Receiving Records Panel (Quản lý nhập hàng) */}
             {activeTab === "receiving" && (
               <div className="sbm-panel sbm-receiving-list-panel" style={{ flex: 1 }}>
@@ -3773,7 +3719,7 @@ export default function SupplierBatchManagement() {
                 {currentList.length > 0 && (
                   <div className="sbm-pagination-bar" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', padding: '12px 16px' }}>
                     <PaginationSummary count={Math.min(PAGE_SIZE, Math.max(0, currentList.length - (safePage - 1) * PAGE_SIZE))} total={currentList.length} label="phiếu nhập" />
-                    <Pagination page={safePage} totalPages={totalPages} onChange={setCurrentPage} pageSize={PAGE_SIZE} onPageSizeChange={(size) => { setListPageSize(size); setCurrentPage(1); }} />
+                    <Pagination page={safePage} totalPages={totalPages} onChange={setCurrentPage} />
                   </div>
                 )}
               </div>
@@ -3801,15 +3747,6 @@ export default function SupplierBatchManagement() {
                 </div>
                 <div className="sbm-receiving-detail-header-actions">
                   <ReceivingReceiptExportButton receipt={selectedReceivingDetail} onError={setError} />
-                  {!selectedReceivingDetail.invoiceNo && (
-                    <PlacementRequestButton
-                      receivingRecordId={selectedReceivingId}
-                      status={selectedReceivingDetail.status}
-                      staffUsers={warehouseStaffUsers}
-                      missingLocationCount={placementInstruments.filter((inst) => !inst?.locationId).length}
-                      onCreated={loadData}
-                    />
-                  )}
                   <button type="button" className="sbm-btn sbm-btn-outline back-action-button" onClick={handleCloseReceivingDetail}>
                     <ArrowLeft size={16} /> Quay lại
                   </button>
@@ -3866,17 +3803,6 @@ export default function SupplierBatchManagement() {
                     )}
                   </div>
                 </section>
-
-                {!selectedReceivingDetail.invoiceNo && (
-                  <PlacementTaskRequestPanel
-                    receivingRecordId={selectedReceivingId}
-                    receivingCode={selectedReceivingDetail.receivingCode}
-                    status={selectedReceivingDetail.status}
-                    instruments={placementInstruments}
-                    staffUsers={warehouseStaffUsers}
-                    onReloadRecord={loadData}
-                  />
-                )}
 
                 {selectedReceivingDetail.items ? (
                   /* CUSTOM INVOICE RECEIVING RECORD DETAIL */
@@ -4096,7 +4022,7 @@ export default function SupplierBatchManagement() {
                       {filteredReceivingDetailItems.length > 0 && (
                         <div className="sbm-detail-items-pagination">
                           <PaginationSummary count={Math.min(DETAIL_ITEMS_PAGE_SIZE, Math.max(0, filteredReceivingDetailItems.length - (detailItemsSafePage - 1) * DETAIL_ITEMS_PAGE_SIZE))} total={filteredReceivingDetailItems.length} label="sản phẩm" />
-                          <Pagination page={detailItemsSafePage} totalPages={detailItemsTotalPages} onChange={setDetailItemsPage} pageSize={DETAIL_ITEMS_PAGE_SIZE} onPageSizeChange={(size) => { setDetailItemsPageSize(size); setDetailItemsPage(1); }} />
+                          <Pagination page={detailItemsSafePage} totalPages={detailItemsTotalPages} onChange={setDetailItemsPage} />
                         </div>
                       )}
                     </section>
@@ -4493,7 +4419,7 @@ export default function SupplierBatchManagement() {
                                   {totalEntries > 0 && (
                                     <div className="sbm-pagination-bar" style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', padding: '10px 14px', borderTop: '1px solid #edf2f7', background: '#faf5ff', flexWrap: 'wrap', gap: '8px' }}>
                                       <PaginationSummary count={Math.min(PAGE_SIZE, Math.max(0, totalEntries - (currentPage - 1) * PAGE_SIZE))} total={totalEntries} label="đợt nhận" />
-                                      <Pagination page={currentPage} totalPages={totalPages} onChange={(value) => setEntryPages(prev => ({ ...prev, [comparisonKey]: value }))} pageSize={entryPageSize} onPageSizeChange={(size) => { setEntryPageSize(size); setEntryPages({}); }} />
+                                      <Pagination page={currentPage} totalPages={totalPages} onChange={(value) => setEntryPages(prev => ({ ...prev, [comparisonKey]: value }))} />
                                     </div>
                                   )}
                                 </div>
@@ -6196,7 +6122,7 @@ export default function SupplierBatchManagement() {
                   </div>
 
                   {sortedModalItems.length > 0 && (
-                    <Pagination page={modalPage} totalPages={totalModalPages} onChange={setModalPage} pageSize={MODAL_PAGE_SIZE} onPageSizeChange={(size) => { setModalPageSize(size); setModalPage(1); }} />
+                    <Pagination page={modalPage} totalPages={totalModalPages} onChange={setModalPage} />
                   )}
                 </div>
               </section>
@@ -6533,7 +6459,7 @@ export default function SupplierBatchManagement() {
                         Thiết lập mã thùng và vị trí lưu kho
                       </h4>
                       <p style={{ margin: "2px 0 0 0", fontSize: "11.5px", color: "#0d9488" }}>
-                        Nhập mã thùng và chọn vị trí lưu kho cho từng thùng linh kiện (Phân trang 3 thùng/trang)
+                        Nhập mã thùng và chọn vị trí lưu kho cho từng thùng linh kiện (10 thùng/trang)
                       </p>
                     </div>
                   </div>
@@ -6653,7 +6579,7 @@ export default function SupplierBatchManagement() {
                     <PaginationSummary count={paginatedBoxes.length} total={editingBoxes.length} label="thùng" />
 
                     {editingBoxes.length > 0 && (
-                      <Pagination page={currentBoxPage} totalPages={totalBoxPages} onChange={setBoxModalPage} pageSize={boxPageSize} onPageSizeChange={(size) => { setBoxPageSize(size); setBoxModalPage(1); }} />
+                      <Pagination page={currentBoxPage} totalPages={totalBoxPages} onChange={setBoxModalPage} />
                     )}
                   </div>
 
@@ -6775,7 +6701,7 @@ export default function SupplierBatchManagement() {
 
                   {/* Pagination Bar (Bottom) */}
                   {editingBoxes.length > 0 && (
-                    <Pagination page={currentBoxPage} totalPages={totalBoxPages} onChange={setBoxModalPage} pageSize={boxPageSize} onPageSizeChange={(size) => { setBoxPageSize(size); setBoxModalPage(1); }} />
+                    <Pagination page={currentBoxPage} totalPages={totalBoxPages} onChange={setBoxModalPage} />
                   )}
                 </div>
 
@@ -7048,7 +6974,7 @@ export function PurchaseOrderCreate() {
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(false);
 
-  const [ITEMS_PAGE_SIZE, setItemsPageSize] = useState(5);
+  const ITEMS_PAGE_SIZE = 10;
   const [itemsPage, setItemsPage] = useState(1);
 
   const defaultInstrumentItem = () => ({
@@ -8194,7 +8120,7 @@ export function PurchaseOrderCreate() {
                 }}
               >
                 <PaginationSummary count={Math.min(ITEMS_PAGE_SIZE, Math.max(0, poForm.batchItems.length - (itemsPage - 1) * ITEMS_PAGE_SIZE))} total={poForm.batchItems.length} label="sản phẩm" />
-                <Pagination page={itemsPage} totalPages={totalItemPages} onChange={setItemsPage} pageSize={ITEMS_PAGE_SIZE} onPageSizeChange={(size) => { setItemsPageSize(size); setItemsPage(1); }} />
+                <Pagination page={itemsPage} totalPages={totalItemPages} onChange={setItemsPage} />
               </div>
             )}
           </section>
