@@ -1,3 +1,4 @@
+using PianoBeauty.Infrastructure;
 using System.Net;
 using System.Text;
 using System.Text.Json;
@@ -45,7 +46,7 @@ public class AddressGeocodingTests
     public async Task AddressGeocoding_ControllerRejectsInvalidInputsWithoutCallingProvider()
     {
         using var http = new FakeHttp(); using var service = Service(http);
-        var controller = new AddressesController(service);
+        var controller = new AddressesController(ControllerTestSender.ForAddresses(service));
         (await controller.Search("ab", default)).Should().BeOfType<OkObjectResult>();
         (await controller.Search(new string('a', 201), default)).Should().BeOfType<BadRequestObjectResult>();
         (await controller.Reverse(null, 10, default)).Should().BeOfType<BadRequestObjectResult>();
@@ -58,12 +59,12 @@ public class AddressGeocodingTests
     public async Task AddressGeocoding_ReverseUsesInvariantCoordinatesAndHandlesUnavailableService()
     {
         using var http = new FakeHttp(); using var service = Service(http);
-        (await new AddressesController(service).Reverse(10.776, 106.703, default)).Should().BeOfType<OkObjectResult>();
+        (await new AddressesController(ControllerTestSender.ForAddresses(service)).Reverse(10.776, 106.703, default)).Should().BeOfType<OkObjectResult>();
         http.LastUri!.AbsolutePath.Should().Be("/reverse");
         http.LastUri.Query.Should().Contain("lat=10.776000").And.Contain("lon=106.703000");
         using var unavailableHttp = new FakeHttp { Status = HttpStatusCode.TooManyRequests };
         using var unavailable = Service(unavailableHttp);
-        var result = (await new AddressesController(unavailable).Search("Địa chỉ", default)).Should().BeAssignableTo<ObjectResult>().Subject;
+        var result = (await new AddressesController(ControllerTestSender.ForAddresses(unavailable)).Search("Địa chỉ", default)).Should().BeAssignableTo<ObjectResult>().Subject;
         result.StatusCode.Should().Be(503);
     }
 

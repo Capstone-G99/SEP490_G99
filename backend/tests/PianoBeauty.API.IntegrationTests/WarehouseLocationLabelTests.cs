@@ -25,7 +25,7 @@ public sealed class WarehouseLocationLabelTests : IDisposable
         _db.WarehouseLocations.AddRange(first, second);
         await _db.SaveChangesAsync();
 
-        var result = await new WarehouseLocationsController(null!, _db).UpdateLabels(1, new(rack, name), default);
+        var result = await new WarehouseLocationsController(ControllerTestSender.Create(_db)).UpdateLabels(1, new(rack, name), default);
 
         var conflict = Assert.IsType<ConflictObjectResult>(result);
         Assert.Contains(field, conflict.Value?.ToString() ?? "");
@@ -42,7 +42,7 @@ public sealed class WarehouseLocationLabelTests : IDisposable
         _db.WarehouseLocations.Add(location);
         await _db.SaveChangesAsync();
 
-        var controller = new WarehouseLocationsController(null!, _db);
+        var controller = new WarehouseLocationsController(ControllerTestSender.Create(_db));
         Assert.IsType<BadRequestObjectResult>(await controller.UpdateLabels(1, new(" K2 ", " k2 "), default));
         Assert.IsType<BadRequestObjectResult>(await controller.UpdateLabels(1, new(null, " k1 "), default));
         Assert.IsType<NoContentResult>(await controller.UpdateLabels(1, new("K2", "Kệ số hai"), default));
@@ -58,7 +58,7 @@ public sealed class WarehouseLocationLabelTests : IDisposable
             Location(4, "Khu A", "Dãy A", "A2", "Vị trí hai", isActive: false));
         await _db.SaveChangesAsync();
 
-        var controller = new WarehouseLocationsController(null!, _db);
+        var controller = new WarehouseLocationsController(ControllerTestSender.Create(_db));
         Assert.IsType<NoContentResult>(await controller.UpdateLabels(1, new(" A2 ", " Vị trí hai "), default));
         Assert.IsType<NoContentResult>(await controller.UpdateLabels(1, new(null, "Vị trí hai"), default));
 

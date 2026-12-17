@@ -2,17 +2,9 @@ using PianoBeauty.Domain.Entities;
 
 namespace PianoBeauty.Application.Features.Inventory.DTOs;
 
-public sealed record BusinessInventoryActorDto(IReadOnlyList<string> Roles, string DisplayName);
-
-public sealed record BusinessInventoryResponseDto(object? Value = null, bool IsEmpty = false);
-
-public enum BusinessInventoryOperation
+public sealed record BusinessInventoryResponseDto(object? Value = null, bool IsEmpty = false)
 {
-    LotSources, ReconcileLot, MaterialRequests, IssueMaterials, RepairReview, ApproveIncidents,
-    RepairMaterials, OnSiteRepairMaterials, SparePartIssues, MaterialUsage, OrderPrices,
-    InstrumentGroups, SellingPrice, PartGroups, Recommendations, Assessments, Assessment,
-    ReviewAssessment, ReviewUnrepairableOrder, Returns, RequestReturn, ReceiveReturn,
-    InspectReturn, Stocktakes, CreateStocktake, SubmitCount, ReviewCount
+    public const string DefaultError = "Không thể xử lý yêu cầu tồn kho.";
 }
 
 public sealed record UpdateSellingPriceDto(decimal Price);

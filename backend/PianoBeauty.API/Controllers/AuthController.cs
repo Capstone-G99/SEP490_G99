@@ -1,3 +1,4 @@
+using PianoBeauty.Application.Features.Authentication.Queries;
 using MediatR;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
@@ -15,13 +16,11 @@ public sealed class AuthController : ControllerBase
 {
     private readonly IMediator _mediator;
     private readonly ICurrentUserService _currentUser;
-    private readonly IUserRepository _users;
 
-    public AuthController(IMediator mediator, ICurrentUserService currentUser, IUserRepository users)
+    public AuthController(IMediator mediator, ICurrentUserService currentUser)
     {
         _mediator = mediator;
         _currentUser = currentUser;
-        _users = users;
     }
 
     [HttpGet("me")]
@@ -31,10 +30,10 @@ public sealed class AuthController : ControllerBase
         if (!_currentUser.IsAuthenticated || _currentUser.UserId is null)
             return Unauthorized();
 
-        var user = await _users.GetByIdAsync(_currentUser.UserId.Value, cancellationToken);
+        var user = await _mediator.Send(new GetCurrentProfileQuery(_currentUser.UserId.Value), cancellationToken);
         return user is null
             ? NotFound(new { error = new { code = "AUTH_ERROR", message = "Không tìm thấy người dùng" } })
-            : Ok(UserMappings.ToDto(user));
+            : Ok(user);
     }
 
     [HttpPut("me")]

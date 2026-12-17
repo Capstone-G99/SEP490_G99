@@ -29,4 +29,7 @@
     <ProjectReference Include="..\PianoBeauty.Application\PianoBeauty.Application.csproj" />
     <ProjectReference Include="..\PianoBeauty.Domain\PianoBeauty.Domain.csproj" />
   </ItemGroup>
+  <ItemGroup>
+    <EmbeddedResource Include="Templates/DispatchInvoiceUpload.xlsx" LogicalName="PianoBeauty.Infrastructure.Templates.DispatchInvoiceUpload.xlsx" />
+  </ItemGroup>
 </Project>

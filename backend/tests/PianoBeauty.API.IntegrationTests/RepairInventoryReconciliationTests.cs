@@ -317,7 +317,7 @@ public partial class BusinessOperationsTests
         (await db.SparePartLots.SingleAsync(l => l.SparePartId == 2)).RemainingQuantity.Should().Be(2);
         (await db.SpareParts.SingleAsync(p => p.SparePartId == 1)).StockQuantity.Should().Be(6);
         (await db.SpareParts.SingleAsync(p => p.SparePartId == 2)).StockQuantity.Should().Be(2);
-        var history = await new PianoBeauty.API.Services.RepairHistoryReader(db).Read(1, default);
+        var history = await new PianoBeauty.Infrastructure.Persistence.Repositories.RepairHistoryReader(db).Read(1, default);
         history!.Events.Should().ContainSingle(e => e.Action == "Điều chỉnh thùng hoặc số lượng lấy linh kiện"
             && e.Note == "Thùng gần khu sửa chữa" && e.Actor == "Tech");
     }
@@ -453,7 +453,7 @@ public partial class BusinessOperationsTests
         var audit = await db.BusinessAuditEntries.SingleAsync(a => a.Action == "RepairMaterialUsage");
         audit.PerformedBy.Should().Be(1);
         audit.AfterValue.Should().Contain("\"ReturnedQuantity\":3");
-        var history = await new PianoBeauty.API.Services.RepairHistoryReader(db).Read(1, default);
+        var history = await new PianoBeauty.Infrastructure.Persistence.Repositories.RepairHistoryReader(db).Read(1, default);
         history!.Events.Should().ContainSingle(e => e.Action == "Hoàn linh kiện dư về kho"
             && e.Note!.Contains("thực dùng 2, hoàn kho 3") && e.Actor != null && e.At != null);
     }

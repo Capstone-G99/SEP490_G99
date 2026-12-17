@@ -9,76 +9,92 @@ namespace PianoBeauty.Application.Features.Inventory.Commands;
 public sealed record CreateInventoryAuditTaskCommand(JsonObject Input, InventoryAuditActorDto Actor)
     : IRequest<Result<JsonObject>>;
 
-public sealed class CreateInventoryAuditTaskCommandHandler(IInventoryAuditTaskWorkflow workflow)
+public sealed class CreateInventoryAuditTaskCommandHandler(IInventoryAuditTaskRepository repository)
     : IRequestHandler<CreateInventoryAuditTaskCommand, Result<JsonObject>>
 {
-    public Task<Result<JsonObject>> Handle(CreateInventoryAuditTaskCommand request, CancellationToken cancellationToken) =>
-        workflow.CreateAsync(request.Input, request.Actor, cancellationToken);
+    public Task<Result<JsonObject>> Handle(CreateInventoryAuditTaskCommand request, CancellationToken cancellationToken)
+    {
+        return repository.CreateAsync(request.Input, request.Actor, cancellationToken);
+    }
 }
 
 public sealed record ImportInventoryAuditTasksCommand(InventoryAuditLegacyDataDto Input, InventoryAuditActorDto Actor)
     : IRequest<Result<InventoryAuditImportResultDto>>;
 
-public sealed class ImportInventoryAuditTasksCommandHandler(IInventoryAuditTaskWorkflow workflow)
+public sealed class ImportInventoryAuditTasksCommandHandler(IInventoryAuditTaskRepository repository)
     : IRequestHandler<ImportInventoryAuditTasksCommand, Result<InventoryAuditImportResultDto>>
 {
     public Task<Result<InventoryAuditImportResultDto>> Handle(
         ImportInventoryAuditTasksCommand request,
-        CancellationToken cancellationToken) => workflow.ImportAsync(request.Input, request.Actor, cancellationToken);
+        CancellationToken cancellationToken)
+    {
+        return repository.ImportAsync(request.Input, request.Actor, cancellationToken);
+    }
 }
 
 public sealed record RequestInventoryAuditExtensionCommand(string TaskId, JsonObject Input, InventoryAuditActorDto Actor)
     : IRequest<Result<JsonObject>>;
 
-public sealed class RequestInventoryAuditExtensionCommandHandler(IInventoryAuditTaskWorkflow workflow)
+public sealed class RequestInventoryAuditExtensionCommandHandler(IInventoryAuditTaskRepository repository)
     : IRequestHandler<RequestInventoryAuditExtensionCommand, Result<JsonObject>>
 {
     public Task<Result<JsonObject>> Handle(
         RequestInventoryAuditExtensionCommand request,
-        CancellationToken cancellationToken) =>
-        workflow.RequestExtensionAsync(request.TaskId, request.Input, request.Actor, cancellationToken);
+        CancellationToken cancellationToken)
+    {
+        return repository.RequestExtensionAsync(request.TaskId, request.Input, request.Actor, cancellationToken);
+    }
 }
 
 public sealed record RejectInventoryAuditExtensionCommand(string TaskId, InventoryAuditActorDto Actor)
     : IRequest<Result<InventoryAuditExtensionRejectionDto>>;
 
-public sealed class RejectInventoryAuditExtensionCommandHandler(IInventoryAuditTaskWorkflow workflow)
+public sealed class RejectInventoryAuditExtensionCommandHandler(IInventoryAuditTaskRepository repository)
     : IRequestHandler<RejectInventoryAuditExtensionCommand, Result<InventoryAuditExtensionRejectionDto>>
 {
     public Task<Result<InventoryAuditExtensionRejectionDto>> Handle(
         RejectInventoryAuditExtensionCommand request,
-        CancellationToken cancellationToken) => workflow.RejectExtensionAsync(request.TaskId, request.Actor, cancellationToken);
+        CancellationToken cancellationToken)
+    {
+        return repository.RejectExtensionAsync(request.TaskId, request.Actor, cancellationToken);
+    }
 }
 
 public sealed record UpdateInventoryAuditTaskCommand(string TaskId, JsonObject Updates, InventoryAuditActorDto Actor)
     : IRequest<Result<JsonObject>>;
 
-public sealed class UpdateInventoryAuditTaskCommandHandler(IInventoryAuditTaskWorkflow workflow)
+public sealed class UpdateInventoryAuditTaskCommandHandler(IInventoryAuditTaskRepository repository)
     : IRequestHandler<UpdateInventoryAuditTaskCommand, Result<JsonObject>>
 {
     public Task<Result<JsonObject>> Handle(
         UpdateInventoryAuditTaskCommand request,
-        CancellationToken cancellationToken) =>
-        workflow.UpdateAsync(request.TaskId, request.Updates, request.Actor, cancellationToken);
+        CancellationToken cancellationToken)
+    {
+        return repository.UpdateAsync(request.TaskId, request.Updates, request.Actor, cancellationToken);
+    }
 }
 
 public sealed record SubmitInventoryAuditReportCommand(string TaskId, JsonObject Input, InventoryAuditActorDto Actor)
     : IRequest<Result<JsonObject>>;
 
-public sealed class SubmitInventoryAuditReportCommandHandler(IInventoryAuditTaskWorkflow workflow)
+public sealed class SubmitInventoryAuditReportCommandHandler(IInventoryAuditTaskRepository repository)
     : IRequestHandler<SubmitInventoryAuditReportCommand, Result<JsonObject>>
 {
     public Task<Result<JsonObject>> Handle(
         SubmitInventoryAuditReportCommand request,
-        CancellationToken cancellationToken) =>
-        workflow.SubmitReportAsync(request.TaskId, request.Input, request.Actor, cancellationToken);
+        CancellationToken cancellationToken)
+    {
+        return repository.SubmitReportAsync(request.TaskId, request.Input, request.Actor, cancellationToken);
+    }
 }
 
 public sealed record DeleteInventoryAuditTaskCommand(string TaskId, InventoryAuditActorDto Actor) : IRequest<Result>;
 
-public sealed class DeleteInventoryAuditTaskCommandHandler(IInventoryAuditTaskWorkflow workflow)
+public sealed class DeleteInventoryAuditTaskCommandHandler(IInventoryAuditTaskRepository repository)
     : IRequestHandler<DeleteInventoryAuditTaskCommand, Result>
 {
-    public Task<Result> Handle(DeleteInventoryAuditTaskCommand request, CancellationToken cancellationToken) =>
-        workflow.DeleteAsync(request.TaskId, request.Actor, cancellationToken);
+    public Task<Result> Handle(DeleteInventoryAuditTaskCommand request, CancellationToken cancellationToken)
+    {
+        return repository.DeleteAsync(request.TaskId, request.Actor, cancellationToken);
+    }
 }

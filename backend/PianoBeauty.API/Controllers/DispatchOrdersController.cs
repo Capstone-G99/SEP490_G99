@@ -14,62 +14,129 @@ public sealed class DispatchOrdersController(ISender sender) : ControllerBase
 {
     [NonAction]
     [Authorize(Roles = "BUSINESS_OWNER,ADMIN,MANAGER,WAREHOUSE_MANAGER,ACCOUNTANT,SALE_STAFF,SALE")]
-    public async Task<IActionResult> ConfirmRefundItems(long id, ConfirmDispatchRefundDto input, CancellationToken ct) =>
-        Map(await sender.Send(new ConfirmDispatchRefundCommand(id, input, Actor()), ct));
+    public async Task<IActionResult> ConfirmRefundItems(
+        long id,
+        ConfirmDispatchRefundDto input,
+        CancellationToken cancellationToken)
+    {
+        var command = new ConfirmDispatchRefundCommand(id, input, GetActor());
+        var result = await sender.Send(command, cancellationToken);
+        return MapResponse(result);
+    }
 
     [HttpGet]
-    public async Task<IActionResult> GetAll(CancellationToken ct) =>
-        Map(await sender.Send(new GetDispatchOrdersQuery(Actor()), ct));
+    public async Task<IActionResult> GetAll(CancellationToken cancellationToken)
+    {
+        var query = new GetDispatchOrdersQuery(GetActor());
+        var result = await sender.Send(query, cancellationToken);
+        return MapResponse(result);
+    }
 
     [HttpPut("{id:long}")]
-    public async Task<IActionResult> Update(long id, UpdateDispatchOrderDto input, CancellationToken ct)
+    public async Task<IActionResult> Update(long id, UpdateDispatchOrderDto input, CancellationToken cancellationToken)
     {
         if ((input.PaymentStatus != null || input.DepositAmount.HasValue)
             && !new[] { "BUSINESS_OWNER", "ADMIN", "MANAGER", "WAREHOUSE_MANAGER", "ACCOUNTANT", "SALE_STAFF", "SALE" }
                 .Any(User.IsInRole)) return Forbid();
-        return Map(await sender.Send(new UpdateDispatchOrderCommand(id, input, Actor()), ct));
+        var command = new UpdateDispatchOrderCommand(id, input, GetActor());
+        var result = await sender.Send(command, cancellationToken);
+        return MapResponse(result);
     }
 
     [HttpGet("{id:long}/invoice-export")]
-    public async Task<IActionResult> ExportInvoice(long id, CancellationToken ct, [FromQuery] bool includeSellerDetails = false) =>
-        Map(await sender.Send(new ExportDispatchInvoiceQuery(id, includeSellerDetails, Actor()), ct));
+    public async Task<IActionResult> ExportInvoice(
+        long id,
+        CancellationToken cancellationToken,
+        [FromQuery] bool includeSellerDetails = false)
+    {
+        var query = new ExportDispatchInvoiceQuery(id, includeSellerDetails, GetActor());
+        var result = await sender.Send(query, cancellationToken);
+        return MapResponse(result);
+    }
 
     [HttpPost("{id:long}/onsite-liquidation")]
     [Authorize(Roles = "REPAIR_TECHNICIAN,TECHNICIAN")]
-    public async Task<IActionResult> StoreOnSiteFailure(long id, StoreOnSiteFailureDto input, CancellationToken ct) =>
-        Map(await sender.Send(new StoreOnSiteFailureCommand(id, input, Actor()), ct));
+    public async Task<IActionResult> StoreOnSiteFailure(
+        long id,
+        StoreOnSiteFailureDto input,
+        CancellationToken cancellationToken)
+    {
+        var command = new StoreOnSiteFailureCommand(id, input, GetActor());
+        var result = await sender.Send(command, cancellationToken);
+        return MapResponse(result);
+    }
 
     [HttpGet("{id:long}/return-tasks")]
     [Authorize(Roles = "BUSINESS_OWNER,ADMIN,WAREHOUSE_STAFF,STAFF")]
-    public async Task<IActionResult> GetReturnTasks(long id, CancellationToken ct) =>
-        Map(await sender.Send(new GetDispatchReturnTasksQuery(id, Actor()), ct));
+    public async Task<IActionResult> GetReturnTasks(long id, CancellationToken cancellationToken)
+    {
+        var query = new GetDispatchReturnTasksQuery(id, GetActor());
+        var result = await sender.Send(query, cancellationToken);
+        return MapResponse(result);
+    }
 
     [HttpPost("{id:long}/return-arrived")]
     [Authorize(Roles = "SALE_STAFF,SALE")]
-    public async Task<IActionResult> ConfirmReturnArrival(long id, ConfirmDispatchReturnArrivalDto input, CancellationToken ct) =>
-        Map(await sender.Send(new ConfirmDispatchReturnArrivalCommand(id, input, Actor()), ct));
+    public async Task<IActionResult> ConfirmReturnArrival(
+        long id,
+        ConfirmDispatchReturnArrivalDto input,
+        CancellationToken cancellationToken)
+    {
+        var command = new ConfirmDispatchReturnArrivalCommand(id, input, GetActor());
+        var result = await sender.Send(command, cancellationToken);
+        return MapResponse(result);
+    }
 
     [HttpPost("{id:long}/assign-return")]
     [Authorize(Roles = "BUSINESS_OWNER,ADMIN")]
-    public async Task<IActionResult> AssignReturnedRepair(long id, AssignDispatchReturnDto input, CancellationToken ct) =>
-        Map(await sender.Send(new AssignDispatchReturnCommand(id, input, Actor()), ct));
+    public async Task<IActionResult> AssignReturnedRepair(
+        long id,
+        AssignDispatchReturnDto input,
+        CancellationToken cancellationToken)
+    {
+        var command = new AssignDispatchReturnCommand(id, input, GetActor());
+        var result = await sender.Send(command, cancellationToken);
+        return MapResponse(result);
+    }
 
     [HttpPost("{id:long}/store-return")]
     [Authorize(Roles = "WAREHOUSE_STAFF,STAFF")]
-    public async Task<IActionResult> StoreReturnedRepair(long id, StoreDispatchReturnDto input, CancellationToken ct) =>
-        Map(await sender.Send(new StoreDispatchReturnCommand(id, input, Actor()), ct));
+    public async Task<IActionResult> StoreReturnedRepair(
+        long id,
+        StoreDispatchReturnDto input,
+        CancellationToken cancellationToken)
+    {
+        var command = new StoreDispatchReturnCommand(id, input, GetActor());
+        var result = await sender.Send(command, cancellationToken);
+        return MapResponse(result);
+    }
 
     [HttpPost("{id:long}/warranty")]
     [Authorize(Roles = "SALE_STAFF,SALE")]
-    public async Task<IActionResult> CreateWarranty(long id, CreateDispatchWarrantyDto input, CancellationToken ct) =>
-        Map(await sender.Send(new CreateDispatchWarrantyCommand(id, input, Actor()), ct));
+    public async Task<IActionResult> CreateWarranty(
+        long id,
+        CreateDispatchWarrantyDto input,
+        CancellationToken cancellationToken)
+    {
+        var command = new CreateDispatchWarrantyCommand(id, input, GetActor());
+        var result = await sender.Send(command, cancellationToken);
+        return MapResponse(result);
+    }
 
     [HttpPost("{id:long}/warranty/{requestId}/report")]
     [Authorize(Roles = "REPAIR_TECHNICIAN,TECHNICIAN")]
-    public async Task<IActionResult> ReportWarranty(long id, string requestId, ReportDispatchWarrantyDto input, CancellationToken ct) =>
-        Map(await sender.Send(new ReportDispatchWarrantyCommand(id, requestId, input, Actor()), ct));
+    public async Task<IActionResult> ReportWarranty(
+        long id,
+        string requestId,
+        ReportDispatchWarrantyDto input,
+        CancellationToken cancellationToken)
+    {
+        var command = new ReportDispatchWarrantyCommand(id, requestId, input, GetActor());
+        var result = await sender.Send(command, cancellationToken);
+        return MapResponse(result);
+    }
 
-    private DispatchOrderActorDto Actor()
+    private DispatchOrderActorDto GetActor()
     {
         var roles = new[] { "BUSINESS_OWNER", "ADMIN", "MANAGER", "WAREHOUSE_MANAGER", "WAREHOUSE_STAFF", "STAFF",
             "ACCOUNTANT", "REPAIR_TECHNICIAN", "TECHNICIAN", "SALE_STAFF", "SALE" }
@@ -77,7 +144,7 @@ public sealed class DispatchOrdersController(ISender sender) : ControllerBase
         return new(roles, User.Identity?.Name ?? "Người dùng");
     }
 
-    private IActionResult Map(PianoBeauty.Application.Common.Models.Result<DispatchOrderResponseDto> result)
+    private IActionResult MapResponse(PianoBeauty.Application.Common.Models.Result<DispatchOrderResponseDto> result)
     {
         if (!result.IsSuccess) return result.StatusCode switch
         {

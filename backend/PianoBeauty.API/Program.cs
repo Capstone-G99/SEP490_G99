@@ -1,3 +1,4 @@
+using PianoBeauty.Infrastructure.Persistence.Repositories;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
@@ -72,23 +73,10 @@ builder.Services.AddHttpClient("AddressGeocoding", client =>
     client.DefaultRequestHeaders.UserAgent.ParseAdd("PianoBeauty/1.0");
     client.DefaultRequestHeaders.Accept.ParseAdd("application/json");
 });
-builder.Services.AddSingleton<AddressGeocodingService>();
 builder.Services.AddSingleton<NotificationChangeFeed>();
 builder.Services.AddHttpClient(nameof(NotificationSocketRelay));
 if (!builder.Environment.IsEnvironment("Testing"))
     builder.Services.AddHostedService<NotificationSocketRelay>();
-builder.Services.AddScoped<PianoBeauty.API.Services.WarehouseTransferTaskStore>();
-builder.Services.AddScoped<PianoBeauty.API.Services.InventoryAuditStore>();
-builder.Services.AddScoped<PianoBeauty.API.Services.DispatchOrderOperations>();
-builder.Services.AddScoped<PianoBeauty.Application.Common.Interfaces.IDispatchOrderWorkflow,
-    PianoBeauty.API.Services.DispatchOrderWorkflowService>();
-builder.Services.AddScoped<PianoBeauty.API.Services.BusinessInventoryOperations>();
-builder.Services.AddScoped<PianoBeauty.Application.Common.Interfaces.IBusinessInventoryWorkflow,
-    PianoBeauty.API.Services.BusinessInventoryWorkflowService>();
-builder.Services.AddScoped<PianoBeauty.API.Services.InventoryAuditTaskOperations>();
-builder.Services.AddScoped<PianoBeauty.Application.Common.Interfaces.IInventoryAuditTaskWorkflow,
-    PianoBeauty.API.Services.InventoryAuditTaskWorkflowService>();
-builder.Services.AddScoped<PianoBeauty.Application.Common.Interfaces.IRepairHistoryRepository, PianoBeauty.API.Services.RepairHistoryReader>();
 builder.Services.AddScoped<PianoBeauty.Application.Common.Interfaces.ICurrentUserService, PianoBeauty.API.Services.CurrentUserService>();
 builder.Services.AddApplicationServices();
 builder.Services.AddInfrastructure(builder.Configuration);
@@ -97,7 +85,6 @@ builder.Services.AddHostedService<DispatchOrderAutoCompletionService>();
 // ============================================================
 // MVC / Web API Configuration
 // ============================================================
-builder.Services.AddScoped<PianoBeauty.API.Services.OutboundOrderSelectionService>();
 builder.Services.AddControllers()
     .AddJsonOptions(options =>
     {

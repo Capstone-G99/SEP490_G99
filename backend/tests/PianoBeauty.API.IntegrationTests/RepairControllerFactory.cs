@@ -22,13 +22,10 @@ internal static class RepairControllerFactory
         services.AddSingleton<IRepairDetailRepository>(new RepairDetailRepository(db));
         services.AddSingleton<IRepairPartRepository>(new RepairPartRepository(db));
         services.AddSingleton<IRepairHistoryRepository>(new RepairHistoryReader(db));
-        services.AddSingleton<IRepairableReportWorkflow>(new RepairableReportService(db, actor));
-        services.AddSingleton<IRepairWorkflow>(new RepairWorkflowService(db, actor));
+        services.AddSingleton<IRepairableReportRepository>(new RepairableReportRepository(db, actor));
+        services.AddSingleton<IRepairAssignmentRepository>(new RepairAssignmentRepository(db, actor));
         services.AddApplicationServices();
         return new RepairOrdersController(
-            services.BuildServiceProvider().GetRequiredService<ISender>(),
-            orders,
-            actor,
-            new RepairWorkflowService(db, actor));
+            services.BuildServiceProvider().GetRequiredService<ISender>(), actor);
     }
 }

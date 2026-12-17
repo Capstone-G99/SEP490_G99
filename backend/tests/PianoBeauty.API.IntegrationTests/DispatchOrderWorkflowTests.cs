@@ -176,6 +176,6 @@ public partial class BusinessOperationsTests
     {
         await using var db = Database(); var id = await SeedDispatch(db);
         var dispatch = await db.DispatchOrders.AsNoTracking().SingleAsync(d => d.DispatchOrderId == id);
-        (await As(new AccountingController(db, new Actor(1)), "ACCOUNTANT").Delivery(dispatch.OutboundOrderId, default)).Should().BeOfType<ConflictObjectResult>();
+        (await As(new AccountingController(ControllerTestSender.Create(db, new Actor(1))), "ACCOUNTANT").Delivery(dispatch.OutboundOrderId, default)).Should().BeOfType<ConflictObjectResult>();
     }
 }

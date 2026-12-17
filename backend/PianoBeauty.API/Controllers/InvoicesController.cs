@@ -13,11 +13,9 @@ namespace PianoBeauty.API.Controllers;
 public class InvoicesController : ControllerBase
 {
     private readonly ISender _sender;
-    private readonly IWebHostEnvironment _environment;
 
-    public InvoicesController(IWebHostEnvironment environment, ISender sender)
+    public InvoicesController(ISender sender)
     {
-        _environment = environment;
         _sender = sender;
     }
 
@@ -30,43 +28,9 @@ public class InvoicesController : ControllerBase
     [HttpGet("exchange-rate")]
     public async Task<IActionResult> GetLiveExchangeRate([FromQuery] string baseCur = "JPY", [FromQuery] string targetCur = "VND", [FromQuery] string? date = null)
     {
-        try
-        {
-            using var client = new HttpClient { Timeout = TimeSpan.FromSeconds(5) };
-            if (!string.IsNullOrWhiteSpace(date))
-            {
-                var cleanDate = date.Trim();
-                if (cleanDate.Length >= 10) cleanDate = cleanDate[..10];
-                try
-                {
-                    var histUrl = $"https://cdn.jsdelivr.net/npm/@fawazahmed0/currency-api@{cleanDate}/v1/currencies/{baseCur.ToLower()}.json";
-                    var histRes = await client.GetStringAsync(histUrl);
-                    using var histDoc = System.Text.Json.JsonDocument.Parse(histRes);
-                    if (histDoc.RootElement.TryGetProperty(baseCur.ToLower(), out var baseEl) &&
-                        baseEl.TryGetProperty(targetCur.ToLower(), out var targetEl))
-                    {
-                        var rate = targetEl.GetDecimal();
-                        return Ok(new { baseCurrency = baseCur, targetCurrency = targetCur, rate, source = "jsdelivr-currency-api", date = cleanDate, updatedAt = DateTime.UtcNow });
-                    }
-                }
-                catch { /* fallback to latest */ }
-            }
-
-            var res = await client.GetStringAsync($"https://open.er-api.com/v6/latest/{baseCur}");
-            using var doc = System.Text.Json.JsonDocument.Parse(res);
-            if (doc.RootElement.TryGetProperty("rates", out var rates) &&
-                rates.TryGetProperty(targetCur, out var rateEl))
-            {
-                var rate = rateEl.GetDecimal();
-                return Ok(new { baseCurrency = baseCur, targetCurrency = targetCur, rate, source = "open.er-api.com", updatedAt = DateTime.UtcNow });
-            }
-        }
-        catch
-        {
-            // fallback
-        }
-
-        return Ok(new { baseCurrency = baseCur, targetCurrency = targetCur, rate = 165.0m, source = "default", updatedAt = DateTime.UtcNow });
+        var query = new GetExchangeRateQuery(baseCur, targetCur, date);
+        var rate = await _sender.Send(query);
+        return Ok(rate);
     }
 
     [HttpGet("{id}")]
@@ -83,9 +47,9 @@ public class InvoicesController : ControllerBase
     }
 
     [HttpPost]
-    public async Task<IActionResult> Save([FromBody] CommercialInvoiceDto invoice, CancellationToken ct = default)
+    public async Task<IActionResult> Save([FromBody] CommercialInvoiceDto invoice, CancellationToken cancellationToken = default)
     {
-        var result = await _sender.Send(new SaveCommercialInvoiceCommand(invoice), ct);
+        var result = await _sender.Send(new SaveCommercialInvoiceCommand(invoice), cancellationToken);
         if (!result.IsSuccess)
             return BadRequest(new { error = new { code = "INVALID_INVOICE_NO", message = result.Error } });
         return result.StatusCode == 201
@@ -96,10 +60,10 @@ public class InvoicesController : ControllerBase
     [HttpPost("{id}/original-file")]
     [Consumes("multipart/form-data")]
     [RequestSizeLimit(50 * 1024 * 1024)]
-    public async Task<IActionResult> UploadOriginalFile(string id, IFormFile file, CancellationToken ct)
+    public async Task<IActionResult> UploadOriginalFile(string id, IFormFile file, CancellationToken cancellationToken)
     {
         using var stream = file?.OpenReadStream();
-        var result = await _sender.Send(new UploadInvoiceOriginalCommand(id, file?.FileName ?? "", file?.ContentType, file?.Length ?? 0, stream), ct);
+        var result = await _sender.Send(new UploadInvoiceOriginalCommand(id, file?.FileName ?? "", file?.ContentType, file?.Length ?? 0, stream), cancellationToken);
         if (result.IsSuccess) return Ok(result.Data);
         var message = result.Error switch
         {
@@ -120,40 +84,32 @@ public class InvoicesController : ControllerBase
             return NotFound(new { error = new { code = "NOT_FOUND", message = "Không tìm thấy hóa đơn" } });
         }
 
-        var directory = GetOriginalFileDirectory();
-        var filePath = Directory.GetFiles(directory, $"{invoice.InvoiceId}.*")
-            .FirstOrDefault(path => !string.Equals(Path.GetExtension(path), ".name", StringComparison.OrdinalIgnoreCase));
-        if (filePath == null)
+        var original = await _sender.Send(new FindInvoiceFileQuery(invoice.InvoiceId, invoice.InvoiceNo));
+        if (original == null)
         {
             return NotFound(new { error = new { code = "ORIGINAL_FILE_NOT_FOUND", message = "Hóa đơn chưa có file gốc" } });
         }
 
-        var namePath = Path.Combine(directory, $"{invoice.InvoiceId}.name");
-        var downloadName = System.IO.File.Exists(namePath)
-            ? Path.GetFileName(await System.IO.File.ReadAllTextAsync(namePath))
-            : $"{invoice.InvoiceNo}{Path.GetExtension(filePath)}";
-        return PhysicalFile(filePath, GetContentType(filePath), downloadName, enableRangeProcessing: true);
+        return PhysicalFile(original.Path, GetContentType(original.Path), original.DownloadName, enableRangeProcessing: true);
     }
 
     private NotFoundObjectResult InvoiceNotFound()
-        => NotFound(new { error = new { code = "NOT_FOUND", message = "Không tìm thấy hóa đơn" } });
-
-    private string GetOriginalFileDirectory()
     {
-        var directory = Path.Combine(_environment.ContentRootPath, "App_Data", "commercial-invoice-files");
-        Directory.CreateDirectory(directory);
-        return directory;
+        return NotFound(new { error = new { code = "NOT_FOUND", message = "Không tìm thấy hóa đơn" } });
     }
 
-    private static string GetContentType(string path) => Path.GetExtension(path).ToLowerInvariant() switch
+    private static string GetContentType(string path)
     {
-        ".pdf" => "application/pdf",
-        ".xlsx" => "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
-        ".xls" => "application/vnd.ms-excel",
-        ".csv" => "text/csv",
-        ".txt" => "text/plain",
-        _ => "application/octet-stream"
-    };
+        return Path.GetExtension(path).ToLowerInvariant() switch
+        {
+            ".pdf" => "application/pdf",
+            ".xlsx" => "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+            ".xls" => "application/vnd.ms-excel",
+            ".csv" => "text/csv",
+            ".txt" => "text/plain",
+            _ => "application/octet-stream"
+        };
+    }
 
 
     [HttpPut("{id}")]
@@ -185,9 +141,9 @@ public class InvoicesController : ControllerBase
     }
 
     [HttpPut("{id}/status")]
-    public async Task<IActionResult> UpdateStatus(string id, [FromBody] UpdateInvoiceStatusDto dto, CancellationToken ct = default)
+    public async Task<IActionResult> UpdateStatus(string id, [FromBody] UpdateInvoiceStatusDto dto, CancellationToken cancellationToken = default)
     {
-        var result = await _sender.Send(new UpdateInvoiceStatusCommand(id, dto.Status, dto.ContractStatus), ct);
+        var result = await _sender.Send(new UpdateInvoiceStatusCommand(id, dto.Status, dto.ContractStatus), cancellationToken);
         if (result.IsSuccess) return Ok(result.Data);
         if (result.StatusCode == 404) return NotFound(new { error = new { code = "NOT_FOUND", message = result.Error } });
         return Conflict(new { error = new { code = "INVOICE_REIMPORT_REQUIRED", message = result.Error } });

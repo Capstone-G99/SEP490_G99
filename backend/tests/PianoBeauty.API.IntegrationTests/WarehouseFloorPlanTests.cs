@@ -1,3 +1,4 @@
+using PianoBeauty.Application.Features.Inventory.DTOs;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
 using PianoBeauty.API.Controllers;
@@ -10,7 +11,7 @@ namespace PianoBeauty.API.IntegrationTests;
 public sealed class WarehouseFloorPlanTests : IDisposable
 {
     private readonly PianoBeautyDbContext db = new(new DbContextOptionsBuilder<PianoBeautyDbContext>().UseInMemoryDatabase(Guid.NewGuid().ToString()).Options);
-    private WarehouseFloorPlanController Controller => new(db);
+    private WarehouseFloorPlanController Controller => new(ControllerTestSender.Create(db));
     private static WarehouseFloorPlanDocument Plan(string category = "ACOUSTIC") => new()
     {
         Areas = [new() { Id="area", Name="Khu A", Category=category, X=20,Y=20,Width=800,Height=500 }],
@@ -138,7 +139,7 @@ public sealed class WarehouseFloorPlanTests : IDisposable
         var ids = saved.Rows.Single().LocationIds;
         db.SparePartLots.Add(new() { SparePartId = 1, LocationId = ids[0], RemainingQuantity = 1 });
         await db.SaveChangesAsync();
-        var controller = new WarehouseLocationsController(null!, db);
+        var controller = new WarehouseLocationsController(ControllerTestSender.Create(db));
         Assert.IsType<ConflictObjectResult>(await controller.Deactivate(new(ids), default));
         Assert.Equal(ids.Count, await db.WarehouseLocations.CountAsync(l => l.IsActive));
     }
@@ -147,7 +148,7 @@ public sealed class WarehouseFloorPlanTests : IDisposable
     public async Task DeactivateLocations_RemovesDeletedRowFromFloorPlan()
     {
         var saved = Assert.IsType<WarehouseFloorPlanDocument>(Assert.IsType<OkObjectResult>(await Controller.Save(Plan("SPARE_PART"), default)).Value);
-        var controller = new WarehouseLocationsController(null!, db);
+        var controller = new WarehouseLocationsController(ControllerTestSender.Create(db));
         Assert.IsType<NoContentResult>(await controller.Deactivate(new(saved.Rows.Single().LocationIds), default));
         var reloaded = Assert.IsType<WarehouseFloorPlanDocument>(Assert.IsType<OkObjectResult>(await Controller.Get(default)).Value);
         Assert.Empty(reloaded.Rows);
@@ -158,7 +159,7 @@ public sealed class WarehouseFloorPlanTests : IDisposable
     public async Task DeactivateLocations_RemovesAreaAndRowsTogether()
     {
         var saved = Assert.IsType<WarehouseFloorPlanDocument>(Assert.IsType<OkObjectResult>(await Controller.Save(Plan("SPARE_PART"), default)).Value);
-        var controller = new WarehouseLocationsController(null!, db);
+        var controller = new WarehouseLocationsController(ControllerTestSender.Create(db));
         Assert.IsType<NoContentResult>(await controller.Deactivate(new(saved.Rows.Single().LocationIds, "Khu A"), default));
         var reloaded = Assert.IsType<WarehouseFloorPlanDocument>(Assert.IsType<OkObjectResult>(await Controller.Get(default)).Value);
         Assert.Empty(reloaded.Rows);

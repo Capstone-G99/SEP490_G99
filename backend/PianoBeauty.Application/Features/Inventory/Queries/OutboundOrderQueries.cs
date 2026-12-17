@@ -337,3 +337,12 @@ public sealed class GetOutboundOrderByIdQueryHandler
         return match.Success ? match.Groups[1].Value.Trim() : null;
     }
 }
+
+public sealed record OwnsOutboundOrderQuery(long Id) : IRequest<bool>;
+
+public sealed class OwnsOutboundOrderQueryHandler(IOutboundOrderRepository orders, ICurrentUserService actor)
+    : IRequestHandler<OwnsOutboundOrderQuery, bool>
+{
+    public async Task<bool> Handle(OwnsOutboundOrderQuery request, CancellationToken ct) =>
+        actor.UserId is long userId && (await orders.GetByIdAsync(request.Id, ct))?.CreatedBy == userId;
+}

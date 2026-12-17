@@ -149,7 +149,7 @@ export default function OutboundOrderManagement() {
 
   const defaultTab = isSaleStaff ? 'handovers' : (isOwner ? 'orders' : 'tasks');
   const activeTab = useMemo(() => {
-    if (rawTab === 'dispatch' && ['BUSINESS_OWNER', 'OWNER', 'ADMIN'].includes(currentRole)) return 'dispatch';
+    // if (rawTab === 'dispatch' && ['BUSINESS_OWNER', 'OWNER', 'ADMIN'].includes(currentRole)) return 'dispatch';
     if (isSaleStaff) {
       return rawTab === 'dispatch' ? 'dispatch' : 'handovers';
     }

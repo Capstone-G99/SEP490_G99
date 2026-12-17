@@ -16,11 +16,15 @@ namespace PianoBeauty.API.Controllers;
 public sealed class InvoiceReceivingController(ISender sender, IAuthorizationService authorization) : ControllerBase
 {
     [HttpPost("{recordId:long}/recover-deduction")]
-    public async Task<IActionResult> RecoverDeduction(long recordId, CancellationToken ct)
-        => ToHttp(await sender.Send(new RecoverInvoiceDeductionCommand(recordId), ct));
+    public async Task<IActionResult> RecoverDeduction(long recordId, CancellationToken cancellationToken)
+    {
+        var command = new RecoverInvoiceDeductionCommand(recordId);
+        var result = await sender.Send(command, cancellationToken);
+        return ToHttp(result);
+    }
 
     [HttpPost]
-    public async Task<IActionResult> FinalizeInvoice(FinalizeInvoiceDto input, CancellationToken ct)
+    public async Task<IActionResult> FinalizeInvoice(FinalizeInvoiceDto input, CancellationToken cancellationToken)
     {
         var canReceiveSpareParts = false;
         if (input.SpareParts.Count > 0)
@@ -30,7 +34,7 @@ public sealed class InvoiceReceivingController(ISender sender, IAuthorizationSer
             canReceiveSpareParts = read.Succeeded && write.Succeeded;
         }
 
-        return ToHttp(await sender.Send(new FinalizeInvoiceCommand(input, canReceiveSpareParts), ct));
+        return ToHttp(await sender.Send(new FinalizeInvoiceCommand(input, canReceiveSpareParts), cancellationToken));
     }
 
     private IActionResult ToHttp(Result<CompletedReceiptDto> result)

@@ -9,22 +9,27 @@ namespace PianoBeauty.Application.Features.Inventory.Queries;
 public sealed record GetInventoryAuditTasksQuery(InventoryAuditActorDto Actor)
     : IRequest<Result<InventoryAuditTaskListDto>>;
 
-public sealed class GetInventoryAuditTasksQueryHandler(IInventoryAuditTaskWorkflow workflow)
+public sealed class GetInventoryAuditTasksQueryHandler(IInventoryAuditTaskRepository repository)
     : IRequestHandler<GetInventoryAuditTasksQuery, Result<InventoryAuditTaskListDto>>
 {
     public Task<Result<InventoryAuditTaskListDto>> Handle(
         GetInventoryAuditTasksQuery request,
-        CancellationToken cancellationToken) => workflow.GetAllAsync(request.Actor, cancellationToken);
+        CancellationToken cancellationToken)
+    {
+        return repository.GetAllAsync(request.Actor, cancellationToken);
+    }
 }
 
 public sealed record GetInventoryAuditItemHistoryQuery(string TaskId, string ItemKey, InventoryAuditActorDto Actor)
     : IRequest<Result<JsonObject>>;
 
-public sealed class GetInventoryAuditItemHistoryQueryHandler(IInventoryAuditTaskWorkflow workflow)
+public sealed class GetInventoryAuditItemHistoryQueryHandler(IInventoryAuditTaskRepository repository)
     : IRequestHandler<GetInventoryAuditItemHistoryQuery, Result<JsonObject>>
 {
     public Task<Result<JsonObject>> Handle(
         GetInventoryAuditItemHistoryQuery request,
-        CancellationToken cancellationToken) =>
-        workflow.GetItemHistoryAsync(request.TaskId, request.ItemKey, request.Actor, cancellationToken);
+        CancellationToken cancellationToken)
+    {
+        return repository.GetItemHistoryAsync(request.TaskId, request.ItemKey, request.Actor, cancellationToken);
+    }
 }

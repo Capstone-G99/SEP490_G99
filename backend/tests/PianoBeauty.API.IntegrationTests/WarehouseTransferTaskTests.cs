@@ -1,3 +1,4 @@
+using PianoBeauty.Infrastructure.Persistence.Repositories;
 using System.Security.Claims;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Http;
@@ -20,7 +21,7 @@ public sealed class WarehouseTransferTaskTests : IDisposable
     private WarehouseTransferTaskStore Store() => new(db, new TestEnvironment { ContentRootPath = root });
     private WarehouseTransferTasksController Controller(long id, string role)
     {
-        var controller = new WarehouseTransferTasksController(Store(), db, new Actor(id), null!);
+        var controller = new WarehouseTransferTasksController(ControllerTestSender.Create(db, new Actor(id), Store()));
         controller.ControllerContext = new ControllerContext { HttpContext = new DefaultHttpContext
         { User = new ClaimsPrincipal(new ClaimsIdentity([new Claim(ClaimTypes.Role, role)], "test")) } };
         return controller;
@@ -96,7 +97,7 @@ public sealed class WarehouseTransferTaskTests : IDisposable
     {
         await SeedArrangement();
         var manager = Controller(1, "MANAGER");
-        var input = new WarehouseTransferTasksController.ArrangementAssignment(Guid.NewGuid(), "MANUAL", 7,
+        var input = new PianoBeauty.Application.Features.WarehouseTransferTasks.ArrangementAssignment(Guid.NewGuid(), "MANUAL", 7,
             DateTimeOffset.UtcNow.AddHours(2), [new(20, 11, 12), new(30, 12, 11)]);
         var task = Assert.IsType<WarehouseTransferTask>(Assert.IsType<OkObjectResult>(await manager.AssignArrangement(input, default)).Value);
         var retry = Assert.IsType<WarehouseTransferTask>(Assert.IsType<OkObjectResult>(await manager.AssignArrangement(input, default)).Value);
@@ -122,7 +123,7 @@ public sealed class WarehouseTransferTaskTests : IDisposable
     {
         await SeedArrangement();
         var manager = Controller(1, "WAREHOUSE_MANAGER");
-        var plan = new WarehouseTransferTasksController.ArrangementAssignment(Guid.NewGuid(), "SMART", 7,
+        var plan = new PianoBeauty.Application.Features.WarehouseTransferTasks.ArrangementAssignment(Guid.NewGuid(), "SMART", 7,
             DateTimeOffset.UtcNow.AddHours(2), [new(20, 11, 13), new(30, 12, 15)]);
         Assert.IsType<ForbidResult>(await Controller(7, "WAREHOUSE_STAFF").AssignArrangement(plan, default));
         Assert.IsType<ObjectResult>(await manager.AssignArrangement(plan with { Deadline = DateTimeOffset.UtcNow.AddMinutes(-1) }, default)).StatusCode.Should().Be(400);

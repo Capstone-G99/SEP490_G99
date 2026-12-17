@@ -98,7 +98,7 @@ public partial class BusinessOperationsTests : IAsyncLifetime
         var second = new Instrument { InstrumentId = 2, ModelId = 1, InstrumentTypeId = 1, InventoryNumber = "PRICE-2", SerialNumber = "1gt", Condition = "Used", Status = "Repaired", PurchasePrice = 200, CurrentCostPrice = 230 };
         var differentStatus = new Instrument { InstrumentId = 3, ModelId = 1, InstrumentTypeId = 1, InventoryNumber = "PRICE-3", Condition = "Used", Status = "Out-for-repair", PurchasePrice = 300 };
         db.AddRange(first, second, differentStatus); await Save(db);
-        var controller = As(new InstrumentSellingPricesController(db, new Actor(1)), "BUSINESS_OWNER");
+        var controller = As(new InstrumentSellingPricesController(ControllerTestSender.Create(db, new Actor(1))), "BUSINESS_OWNER");
 
         (await controller.SetPrice(new(1, "Used", 500, 1), default)).Should().BeOfType<OkObjectResult>();
         await InstrumentSellingPrices.ApplyAsync(db, [first, second, differentStatus]);
@@ -131,7 +131,7 @@ public partial class BusinessOperationsTests : IAsyncLifetime
         db.Brands.Add(new Brand { BrandId = 2, BrandName = "Other brand" });
         db.InstrumentModels.Add(new InstrumentModel { ModelId = 2, BrandId = 2, ModelName = "Model", InstrumentTypeId = 1 });
         db.InstrumentModels.Add(new InstrumentModel { ModelId = 3, BrandId = 1, ModelName = "Other model", InstrumentTypeId = 1 }); await Save(db);
-        var controller = As(new InstrumentSellingPricesController(db, new Actor(1)), "BUSINESS_OWNER");
+        var controller = As(new InstrumentSellingPricesController(ControllerTestSender.Create(db, new Actor(1))), "BUSINESS_OWNER");
         (await controller.SetPrice(new(1, "New", 100, 1), default)).Should().BeOfType<OkObjectResult>();
         (await controller.SetPrice(new(1, "Used", 200, 1), default)).Should().BeOfType<OkObjectResult>();
         (await controller.SetPrice(new(1, "Unrepairable", 50, 1), default)).Should().BeOfType<OkObjectResult>();
@@ -163,7 +163,7 @@ public partial class BusinessOperationsTests : IAsyncLifetime
     public async Task SellingPriceRejectsNegativeAmountsAndMoreThanTwoDecimalPlaces(int amount, int scale)
     {
         await using var db = Database(); await Seed(db);
-        var controller = As(new InstrumentSellingPricesController(db, new Actor(1)), "BUSINESS_OWNER");
+        var controller = As(new InstrumentSellingPricesController(ControllerTestSender.Create(db, new Actor(1))), "BUSINESS_OWNER");
         var price = scale == 0 ? amount : amount / 1000m;
         (await controller.SetPrice(new(1, "New", price, 1), default)).Should().BeOfType<BadRequestObjectResult>();
         (await db.InstrumentSellingPriceGroups.CountAsync()).Should().Be(0);
@@ -202,7 +202,7 @@ public partial class BusinessOperationsTests : IAsyncLifetime
     public async Task SellingPriceRejectsInvalidConditionAndMismatchedBrand(string condition, long brandId)
     {
         await using var db = Database(); await Seed(db);
-        var owner = As(new InstrumentSellingPricesController(db, new Actor(1)), "BUSINESS_OWNER");
+        var owner = As(new InstrumentSellingPricesController(ControllerTestSender.Create(db, new Actor(1))), "BUSINESS_OWNER");
         (await owner.SetPrice(new(1, condition, 100, brandId), default)).Should().BeOfType<BadRequestObjectResult>();
         (await db.InstrumentSellingPriceGroups.CountAsync()).Should().Be(0);
     }
@@ -268,7 +268,7 @@ public partial class BusinessOperationsTests : IAsyncLifetime
                     InventoryNumber = $"DISPATCH-{index}", Condition = conditions[index], Status = statuses[index], LocationId = index == 2 ? 1 : null }
             });
         db.Add(order); await Save(db);
-        var accounting = As(new AccountingController(db, new Actor(1)), "ACCOUNTANT");
+        var accounting = As(new AccountingController(ControllerTestSender.Create(db, new Actor(1))), "ACCOUNTANT");
 
         (await accounting.Delivery(1, default)).Should().BeOfType<OkResult>();
 
@@ -295,7 +295,7 @@ public partial class BusinessOperationsTests : IAsyncLifetime
         var order = new OutboundOrder { OutboundOrderId = 1, OrderCode = "DISPATCH-RECONCILE", Status = "Completed", CreatedBy = 1 };
         order.Items.Add(new OutboundOrderItem { OutboundOrderItemId = 1, InstrumentId = 1, Instrument = instrument, FromLocationId = 1, WasIssued = true, CostPrice = 40 });
         db.Add(order); await Save(db);
-        var accounting = As(new AccountingController(db, new Actor(1)), "BUSINESS_OWNER");
+        var accounting = As(new AccountingController(ControllerTestSender.Create(db, new Actor(1))), "BUSINESS_OWNER");
 
         (await accounting.ReconcileHistory(1, new("Retail", DateTime.UtcNow, [new(1, 100, 40)]), default)).Should().BeOfType<OkResult>();
 
@@ -312,7 +312,7 @@ public partial class BusinessOperationsTests : IAsyncLifetime
         var item = new OutboundOrderItem { OutboundOrderItemId = 1, OutboundOrder = order, OutboundOrderId = 1, Instrument = instrument, InstrumentId = 1,
             FromLocationId = 1, SalePrice = 100, CostPrice = 40, WasIssued = true };
         db.Add(item); await Save(db);
-        var accounting = As(new AccountingController(db, new Actor(1)), "ACCOUNTANT");
+        var accounting = As(new AccountingController(ControllerTestSender.Create(db, new Actor(1))), "ACCOUNTANT");
         (await accounting.RecordCash(new("sale", 1, "In", "SalePayment", 100, DateTime.UtcNow, 1, null, "Retail", ""), default)).Should().BeOfType<OkObjectResult>();
         var request = As(BusinessInventoryControllerFactory.Create(db, new Actor(1)), "ACCOUNTANT");
         (await request.RequestReturn(new("return", 1, "Changed mind"), default)).Should().BeOfType<OkResult>();
@@ -335,7 +335,7 @@ public partial class BusinessOperationsTests : IAsyncLifetime
     public async Task SalarySnapshotDoesNotChangeWhenOwnerUpdatesSalary()
     {
         await using var db = Database(); await Seed(db);
-        var accounting = As(new AccountingController(db, new Actor(1)), "BUSINESS_OWNER");
+        var accounting = As(new AccountingController(ControllerTestSender.Create(db, new Actor(1))), "BUSINESS_OWNER");
         (await accounting.Salary(new(1, 100, new DateTime(2026, 1, 1)), default)).Should().BeOfType<OkObjectResult>();
         await accounting.GeneratePayroll(new(2026, 1), default);
         await accounting.Salary(new(1, 200, new DateTime(2026, 2, 1)), default);
@@ -435,7 +435,7 @@ public partial class BusinessOperationsTests : IAsyncLifetime
         db.Add(new OutboundOrderItem { OutboundOrderItemId = 1, OutboundOrder = order, InstrumentId = 1, WasIssued = true, FromLocationId = 1,
             Instrument = new Instrument { InstrumentId = 1, ModelId = 1, InstrumentTypeId = 1, InventoryNumber = "HISTORICAL-INS", Condition = "New", Status = "Sold" } });
         await Save(db);
-        var accounting = As(new AccountingController(db, new Actor(1)), "BUSINESS_OWNER");
+        var accounting = As(new AccountingController(ControllerTestSender.Create(db, new Actor(1))), "BUSINESS_OWNER");
         (await accounting.Completion(1, new(true), default)).Should().BeOfType<ConflictObjectResult>();
         (await accounting.ReconcileHistory(1, new("Wholesale", DateTime.UtcNow, [new(1, 100, 60)]), default)).Should().BeOfType<OkResult>();
         order.SalesChannel.Should().Be("Wholesale"); order.Items.Single().SalePrice.Should().Be(100); order.Items.Single().CostPrice.Should().Be(60);

@@ -1,3 +1,4 @@
+using PianoBeauty.Infrastructure.Persistence.Repositories;
 using MediatR;
 using Microsoft.Extensions.DependencyInjection;
 using PianoBeauty.API.Controllers;
@@ -17,8 +18,7 @@ internal static class InventoryAuditControllerFactory
         services.AddSingleton(actor);
         services.AddSingleton<ICurrentUserService>(actor);
         services.AddSingleton(new InventoryAuditStore(db));
-        services.AddSingleton<InventoryAuditTaskOperations>();
-        services.AddSingleton<IInventoryAuditTaskWorkflow, InventoryAuditTaskWorkflowService>();
+        services.AddSingleton<IInventoryAuditTaskRepository, InventoryAuditTaskRepository>();
         services.AddApplicationServices();
         return new InventoryAuditTasksController(services.BuildServiceProvider().GetRequiredService<ISender>());
     }

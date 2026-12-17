@@ -12,7 +12,7 @@ public sealed class SparePartPurchaseTests : IDisposable
 {
     private readonly PianoBeautyDbContext db = new(new DbContextOptionsBuilder<PianoBeautyDbContext>()
         .UseInMemoryDatabase(Guid.NewGuid().ToString()).Options);
-    private SparePartPurchasesController Controller => new(db, new Actor());
+    private SparePartPurchasesController Controller => new(ControllerTestSender.Create(db, new Actor()));
     private sealed class Actor : ICurrentUserService { public long? UserId => 1; public bool IsAuthenticated => true; }
     private async Task Seed(int stock = 100, decimal cost = 1000)
     {
@@ -21,9 +21,9 @@ public sealed class SparePartPurchaseTests : IDisposable
             Unit = "Cái", StockQuantity = stock, UnitPrice = cost, LocationId = 1, CreatedAt = DateTime.UtcNow, UpdatedAt = DateTime.UtcNow });
         await db.SaveChangesAsync();
     }
-    private static SparePartPurchasesController.LineInput Line(long? id, int quantity, decimal boxPrice) =>
+    private static PianoBeauty.Application.Features.SparePartPurchases.LineInput Line(long? id, int quantity, decimal boxPrice) =>
         new(id, "Phím đàn", "Phím", "Cái", [new(quantity, boxPrice, 1)]);
-    private static SparePartPurchasesController.PurchaseInput Input(decimal shipping, params SparePartPurchasesController.LineInput[] lines) =>
+    private static PianoBeauty.Application.Features.SparePartPurchases.PurchaseInput Input(decimal shipping, params PianoBeauty.Application.Features.SparePartPurchases.LineInput[] lines) =>
         new(Guid.NewGuid().ToString(), "Shopee", "ORDER-1", DateTime.UtcNow, shipping, "Test", [.. lines]);
     private static JsonElement Result(IActionResult result) => JsonSerializer.SerializeToElement(Assert.IsType<OkObjectResult>(result).Value,
         new JsonSerializerOptions(JsonSerializerDefaults.Web));
@@ -141,7 +141,7 @@ public sealed class SparePartPurchaseTests : IDisposable
     {
         await Seed();
         Assert.IsType<ObjectResult>(await Controller.Receive(Input(0, Line(1, 0, 1000)), default)).StatusCode.Should().Be(400);
-        var line = new SparePartPurchasesController.LineInput(1, null, null, null, [new(10, 1000, 999)]);
+        var line = new PianoBeauty.Application.Features.SparePartPurchases.LineInput(1, null, null, null, [new(10, 1000, 999)]);
         Assert.IsType<ObjectResult>(await Controller.Receive(Input(0, line), default)).StatusCode.Should().Be(409);
         (await Part()).StockQuantity.Should().Be(100); (await db.SparePartPurchaseReceipts.CountAsync()).Should().Be(0);
     }
@@ -192,7 +192,7 @@ public sealed class SparePartPurchaseTests : IDisposable
         db.Accessories.Add(new Accessory { AccessoryId = 7, AccessoryCode = "BENCH", AccessoryName = "Ghế đàn",
             Unit = "Cái", StockQuantity = 10, PurchasePrice = 1000, LocationId = 2, CreatedAt = DateTime.UtcNow, UpdatedAt = DateTime.UtcNow });
         await db.SaveChangesAsync();
-        var line = new SparePartPurchasesController.LineInput(null, null, null, null, [new(10, 30000, 2)])
+        var line = new PianoBeauty.Application.Features.SparePartPurchases.LineInput(null, null, null, null, [new(10, 30000, 2)])
             { ItemType = "ACCESSORY", AccessoryId = 7 };
 
         var result = Result(await Controller.Receive(Input(0, line), default));
@@ -211,7 +211,7 @@ public sealed class SparePartPurchaseTests : IDisposable
         await Seed();
         db.WarehouseLocations.Add(new WarehouseLocation { LocationId = 2, LocationCode = "PK-A1", LocationType = "INSTRUMENT", Zone = "Phụ kiện", IsActive = true });
         await db.SaveChangesAsync();
-        var line = new SparePartPurchasesController.LineInput(null, "Khăn phủ đàn", "Bảo vệ", "Cái", [new(5, 50000, 2)])
+        var line = new PianoBeauty.Application.Features.SparePartPurchases.LineInput(null, "Khăn phủ đàn", "Bảo vệ", "Cái", [new(5, 50000, 2)])
             { ItemType = "ACCESSORY" };
 
         var result = Result(await Controller.Receive(Input(0, line), default));

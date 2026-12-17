@@ -26,7 +26,7 @@ public class CancelledInvoiceReimportTests
         await db.SaveChangesAsync();
         using var services = new ServiceCollection().AddLogging().AddApplicationServices()
             .AddSingleton<IInboundDocumentRepository>(new InboundDocumentRepository(db)).BuildServiceProvider();
-        var controller = new InvoicesController(null!, services.GetRequiredService<ISender>());
+        var controller = new InvoicesController(services.GetRequiredService<ISender>());
         var result = statusOnly
             ? await controller.UpdateStatus("5", new InvoicesController.UpdateInvoiceStatusDto { Status = "WaitingDelivery" })
             : await controller.UpdateInvoice("5", new UpdateInvoiceDto { Status = "WaitingDelivery" });
@@ -55,7 +55,7 @@ public class CancelledInvoiceReimportTests
 
         using var services = new ServiceCollection().AddLogging().AddApplicationServices()
             .AddSingleton<IInboundDocumentRepository>(new InboundDocumentRepository(db)).BuildServiceProvider();
-        var controller = new InvoicesController(null!, services.GetRequiredService<ISender>());
+        var controller = new InvoicesController(services.GetRequiredService<ISender>());
         var result = await controller.Save(new CommercialInvoiceDto
         {
             InvoiceNo = "EP-261003", ContractNo = " ep-261003 ", ContractId = 5,

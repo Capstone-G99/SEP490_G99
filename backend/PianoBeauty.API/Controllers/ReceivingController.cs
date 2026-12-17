@@ -49,19 +49,19 @@ public sealed class ReceivingController : ControllerBase
     /// <summary>UC-56 — full receiving record aggregate including lines and the latest inspection.</summary>
     [HttpGet("details")]
     [ProducesResponseType(typeof(IReadOnlyList<ReceivingRecordDto>), StatusCodes.Status200OK)]
-    public async Task<IActionResult> GetDetails([FromQuery] long[] ids, CancellationToken ct)
+    public async Task<IActionResult> GetDetails([FromQuery] long[] ids, CancellationToken cancellationToken)
     {
         if (ids.Length > 100) return BadRequest(new { error = new { code = ErrorCode, message = "Tá»‘i Ä‘a 100 phiáº¿u má»—i láº§n táº£i." } });
-        var result = await _mediator.Send(new GetReceivingRecordsByIdsQuery(ids), ct);
+        var result = await _mediator.Send(new GetReceivingRecordsByIdsQuery(ids), cancellationToken);
         return result.IsSuccess ? Ok(result.Data) : Failure(result.StatusCode, result.Error);
     }
 
     [HttpGet("{id:long}")]
     [ProducesResponseType(typeof(ReceivingRecordDto), StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status404NotFound)]
-    public async Task<IActionResult> GetById(long id, CancellationToken ct)
+    public async Task<IActionResult> GetById(long id, CancellationToken cancellationToken)
     {
-        var result = await _mediator.Send(new GetReceivingRecordByIdQuery(id), ct);
+        var result = await _mediator.Send(new GetReceivingRecordByIdQuery(id), cancellationToken);
         return result.IsSuccess ? Ok(result.Data) : Failure(result.StatusCode, result.Error);
     }
 
@@ -276,6 +276,8 @@ public sealed class ReceivingController : ControllerBase
             : Failure(result.StatusCode, result.Error);
     }
 
-    private ActionResult Failure(int statusCode, string? message) =>
-        StatusCode(statusCode, new { error = new { code = ErrorCode, message } });
+    private ActionResult Failure(int statusCode, string? message)
+    {
+        return StatusCode(statusCode, new { error = new { code = ErrorCode, message } });
+    }
 }

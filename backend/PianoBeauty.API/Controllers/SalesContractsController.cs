@@ -1,6 +1,6 @@
+using PianoBeauty.Application.Features.Receiving.Commands;
 using PianoBeauty.Application.Features.Receiving.Queries;
 using MediatR;
-using PianoBeauty.Application.Features.Receiving.Commands;
 using PianoBeauty.Application.Features.Receiving.DTOs;
 using System;
 using System.IO;
@@ -20,19 +20,10 @@ namespace PianoBeauty.API.Controllers;
 public class SalesContractsController : ControllerBase
 {
     private readonly ISender _sender;
-    private readonly IWebHostEnvironment _environment;
 
-    public SalesContractsController(IWebHostEnvironment environment, ISender sender)
+    public SalesContractsController(ISender sender)
     {
-        _environment = environment;
         _sender = sender;
-    }
-
-    private string GetOriginalPdfPath(long contractId, bool createDirectory = false)
-    {
-        var directory = Path.Combine(_environment.ContentRootPath, "App_Data", "sales-contract-pdfs");
-        if (createDirectory) Directory.CreateDirectory(directory);
-        return Path.Combine(directory, $"{contractId}.pdf");
     }
 
     [HttpGet]
@@ -54,10 +45,10 @@ public class SalesContractsController : ControllerBase
     [PermissionAuthorize(PermissionCodes.SalesContractManage)]
     [Consumes("multipart/form-data")]
     [RequestSizeLimit(50 * 1024 * 1024)]
-    public async Task<IActionResult> UploadOriginalPdf(string id, IFormFile file, CancellationToken ct)
+    public async Task<IActionResult> UploadOriginalPdf(string id, IFormFile file, CancellationToken cancellationToken)
     {
         using var stream = file?.OpenReadStream();
-        var result = await _sender.Send(new UploadContractOriginalCommand(id, file?.FileName ?? "", file?.ContentType, file?.Length ?? 0, stream), ct);
+        var result = await _sender.Send(new UploadContractOriginalCommand(id, file?.FileName ?? "", file?.ContentType, file?.Length ?? 0, stream), cancellationToken);
         if (result.IsSuccess) return Ok(result.Data);
         var message = result.Error switch
         {
@@ -86,8 +77,8 @@ public class SalesContractsController : ControllerBase
         }
 
         // Compatibility for files uploaded before durable database storage was added.
-        var filePath = GetOriginalPdfPath(contract.ContractId);
-        if (!System.IO.File.Exists(filePath))
+        var filePath = await _sender.Send(new FindContractPdfQuery(contract.ContractId));
+        if (filePath == null)
         {
             return NotFound(new { error = new { code = "ORIGINAL_PDF_NOT_FOUND", message = "Hợp đồng chưa có file PDF gốc" } });
         }
@@ -97,9 +88,9 @@ public class SalesContractsController : ControllerBase
 
     [HttpPost]
     [PermissionAuthorize(PermissionCodes.SalesContractManage)]
-    public async Task<IActionResult> Save([FromBody] SalesContractDto contract, CancellationToken ct = default)
+    public async Task<IActionResult> Save([FromBody] SalesContractDto contract, CancellationToken cancellationToken = default)
     {
-        var result = await _sender.Send(new SaveSalesContractCommand(contract), ct);
+        var result = await _sender.Send(new SaveSalesContractCommand(contract), cancellationToken);
         if (!result.IsSuccess)
             return BadRequest(new { error = new { code = "INVALID_CONTRACT_NO", message = result.Error } });
         return result.StatusCode == 201
@@ -109,10 +100,10 @@ public class SalesContractsController : ControllerBase
 
     [HttpPut("{id}/status")]
     [PermissionAuthorize(PermissionCodes.SalesContractManage)]
-    public async Task<IActionResult> UpdateStatus(string id, [FromBody] StatusUpdateRequest request, CancellationToken ct)
+    public async Task<IActionResult> UpdateStatus(string id, [FromBody] StatusUpdateRequest request, CancellationToken cancellationToken)
     {
         var result = await _sender.Send(new UpdateSalesContractStatusCommand(id, request.Status,
-            request.ShortageNotes, request.TotalAmount, request.TotalUnits), ct);
+            request.ShortageNotes, request.TotalAmount, request.TotalUnits), cancellationToken);
         return result.IsSuccess ? Ok(result.Data) : NotFound(new { error = new { code = "NOT_FOUND", message = result.Error } });
     }
 
@@ -135,16 +126,7 @@ public class SalesContractsController : ControllerBase
     {
         var deletionCounts = await _sender.Send(new ClearInboundWorkflowCommand());
 
-        var pdfDirectory = Path.Combine(_environment.ContentRootPath, "App_Data", "sales-contract-pdfs");
-        var deletedPdfFiles = 0;
-        if (Directory.Exists(pdfDirectory))
-        {
-            foreach (var filePath in Directory.EnumerateFiles(pdfDirectory, "*.pdf", SearchOption.TopDirectoryOnly))
-            {
-                System.IO.File.Delete(filePath);
-                deletedPdfFiles++;
-            }
-        }
+        var deletedPdfFiles = await _sender.Send(new DeleteLegacyContractFilesCommand());
 
         return Ok(new
         {

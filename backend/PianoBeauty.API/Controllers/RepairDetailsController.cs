@@ -1,6 +1,5 @@
 using MediatR;
 using Microsoft.AspNetCore.Mvc;
-using Microsoft.EntityFrameworkCore;
 using PianoBeauty.API.Authorization;
 using PianoBeauty.Application.Common.Security;
 using PianoBeauty.Application.Features.Repairs.Commands;
@@ -8,7 +7,6 @@ using PianoBeauty.Application.Features.Repairs.DTOs;
 using PianoBeauty.Application.Features.Repairs.Queries;
 using PianoBeauty.Application.Common.Interfaces;
 using PianoBeauty.Domain.Entities;
-using PianoBeauty.Infrastructure.Persistence;
 
 namespace PianoBeauty.API.Controllers;
 
@@ -60,16 +58,14 @@ public sealed class RepairDetailsController : ControllerBase
     [ProducesResponseType(typeof(RepairDetailDto), StatusCodes.Status201Created)]
     public async Task<IActionResult> Create(
         [FromBody] CreateRepairDetailDto dto,
-        [FromServices] PianoBeautyDbContext db,
-        [FromServices] ICurrentUserService actor,
         CancellationToken cancellationToken)
     {
         if (User.IsInRole("REPAIR_TECHNICIAN"))
         {
-            var order = await db.RepairOrders.AsNoTracking().Include(o => o.AssignmentItem).ThenInclude(i => i!.Assignment)
-                .SingleOrDefaultAsync(o => o.RepairOrderId == dto.RepairOrderId, cancellationToken);
-            if (order?.IsAssignedTo(actor.UserId) != true) return Forbid();
-            if (order.IsOverdue(DateTime.UtcNow)) return Conflict(Error(RepairOrder.OverdueMessage));
+            var access = await _mediator.Send(
+                new GetRepairWriteAccessQuery(RepairTarget.Order, dto.RepairOrderId), cancellationToken);
+            if (access == RepairWriteAccess.Forbidden) return Forbid();
+            if (access == RepairWriteAccess.Overdue) return Conflict(Error(RepairOrder.OverdueMessage));
         }
         var result = await _mediator.Send(
             new CreateRepairDetailCommand(dto),
@@ -86,12 +82,10 @@ public sealed class RepairDetailsController : ControllerBase
     public async Task<IActionResult> Update(
         long id,
         [FromBody] UpdateRepairDetailDto dto,
-        [FromServices] PianoBeautyDbContext db,
-        [FromServices] ICurrentUserService actor,
         CancellationToken cancellationToken)
     {
-        var blocked = await RepairAssignmentAccess.CheckWriteAsync(User, actor.UserId,
-            db.RepairDetails.Where(detail => detail.RepairDetailId == id).Select(detail => detail.RepairOrder), cancellationToken);
+        var blocked = await RepairAssignmentAccess.CheckWriteAsync(User, _mediator,
+            RepairTarget.Detail, id, cancellationToken);
         if (blocked != null) return blocked;
 
         var result = await _mediator.Send(
@@ -108,12 +102,10 @@ public sealed class RepairDetailsController : ControllerBase
     [ProducesResponseType(StatusCodes.Status204NoContent)]
     public async Task<IActionResult> Delete(
         long id,
-        [FromServices] PianoBeautyDbContext db,
-        [FromServices] ICurrentUserService actor,
         CancellationToken cancellationToken)
     {
-        var blocked = await RepairAssignmentAccess.CheckWriteAsync(User, actor.UserId,
-            db.RepairDetails.Where(detail => detail.RepairDetailId == id).Select(detail => detail.RepairOrder), cancellationToken);
+        var blocked = await RepairAssignmentAccess.CheckWriteAsync(User, _mediator,
+            RepairTarget.Detail, id, cancellationToken);
         if (blocked != null) return blocked;
 
         var result = await _mediator.Send(

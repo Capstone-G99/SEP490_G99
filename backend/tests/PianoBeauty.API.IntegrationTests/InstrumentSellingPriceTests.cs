@@ -1,6 +1,7 @@
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
 using PianoBeauty.API.Controllers;
+using PianoBeauty.Application.Features.Inventory.DTOs;
 using PianoBeauty.Domain.Entities;
 using PianoBeauty.Infrastructure.Persistence;
 using PianoBeauty.Infrastructure.Persistence.Repositories;
@@ -22,7 +23,7 @@ public partial class BusinessOperationsTests
         await using var db = Database(); await Seed(db);
         var first = PricedInstrument(1); var second = PricedInstrument(2, "Repaired");
         db.AddRange(first, second); await Save(db);
-        var owner = As(new InstrumentSellingPricesController(db, new Actor(1)), "BUSINESS_OWNER");
+        var owner = As(new InstrumentSellingPricesController(ControllerTestSender.Create(db, new Actor(1))), "BUSINESS_OWNER");
         (await owner.SetPrice(new(1, "Used", 500, 1), default)).Should().BeOfType<OkObjectResult>();
         (await owner.SetInstrumentPrice(1, new(450), default)).Should().BeOfType<OkObjectResult>();
         (await owner.SetPrice(new(1, "Repaired", 600, 1), default)).Should().BeOfType<OkObjectResult>();
@@ -42,7 +43,7 @@ public partial class BusinessOperationsTests
     {
         await using var db = Database(); await Seed(db);
         var instrument = PricedInstrument(1); db.Add(instrument); await Save(db);
-        var owner = As(new InstrumentSellingPricesController(db, new Actor(1)), "BUSINESS_OWNER");
+        var owner = As(new InstrumentSellingPricesController(ControllerTestSender.Create(db, new Actor(1))), "BUSINESS_OWNER");
         await owner.SetPrice(new(1, "Used", 500), default);
         await owner.SetInstrumentPrice(1, new(450), default);
         await owner.SetPrice(new(1, "Used", 700), default);
@@ -64,7 +65,7 @@ public partial class BusinessOperationsTests
         await using var db = Database(); await Seed(db);
         var first = PricedInstrument(1); var second = PricedInstrument(2);
         db.AddRange(first, second); await Save(db);
-        var owner = As(new InstrumentSellingPricesController(db, new Actor(1)), "BUSINESS_OWNER");
+        var owner = As(new InstrumentSellingPricesController(ControllerTestSender.Create(db, new Actor(1))), "BUSINESS_OWNER");
         (await owner.SetInstrumentPrice(1, new(0), default)).Should().BeOfType<OkObjectResult>();
         await InstrumentSellingPrices.ApplyAsync(db, [first, second]);
         first.SellingPrice.Should().Be(0); first.GroupSellingPrice.Should().BeNull();
@@ -85,7 +86,7 @@ public partial class BusinessOperationsTests
     {
         await using var db = Database(); await Seed(db);
         db.Add(PricedInstrument(1)); await Save(db);
-        var owner = As(new InstrumentSellingPricesController(db, new Actor(1)), "BUSINESS_OWNER");
+        var owner = As(new InstrumentSellingPricesController(ControllerTestSender.Create(db, new Actor(1))), "BUSINESS_OWNER");
         await owner.SetPrice(new(1, "Used", 500), default);
         await owner.SetInstrumentPrice(1, new(450), default);
         var invalid = decimal.Parse(amount, System.Globalization.CultureInfo.InvariantCulture);
@@ -99,7 +100,7 @@ public partial class BusinessOperationsTests
     public async Task InstrumentSellingPrice_MissingAmountAndUnknownInstrumentAreRejected()
     {
         await using var db = Database(); await Seed(db);
-        var owner = As(new InstrumentSellingPricesController(db, new Actor(1)), "BUSINESS_OWNER");
+        var owner = As(new InstrumentSellingPricesController(ControllerTestSender.Create(db, new Actor(1))), "BUSINESS_OWNER");
         (await owner.SetPrice(new(1, "Used", null), default)).Should().BeOfType<BadRequestObjectResult>();
         (await owner.SetInstrumentPrice(999, new(null), default)).Should().BeOfType<BadRequestObjectResult>();
         (await owner.SetInstrumentPrice(999, new(100), default)).Should().BeOfType<NotFoundObjectResult>();
@@ -108,11 +109,37 @@ public partial class BusinessOperationsTests
     }
 
     [Fact]
+    public async Task InstrumentGroups_FiltersStockAndOrdersEachGroupByReceiptThenId()
+    {
+        await using var db = Database();
+        await Seed(db);
+        var items = Enumerable.Range(1, 9).Select(id => PricedInstrument(id)).ToArray();
+        items[0].ReceivedAt = new DateTime(2026, 1, 2);
+        items[1].ReceivedAt = items[2].ReceivedAt = new DateTime(2026, 1, 1);
+        items[3].IsSurplus = true;
+        items[4].PurchasePrice = 200;
+        items[5].Status = "Sold";
+        items[6].Status = "Lost";
+        items[7].Status = "Scrapped";
+        items[8].Status = "Dispatching";
+        db.AddRange(items);
+        await Save(db);
+
+        var controller = As(BusinessInventoryControllerFactory.Create(db, new Actor(1)), "SALE_STAFF");
+        var result = (await controller.InstrumentGroups(default)).Should().BeOfType<OkObjectResult>().Subject;
+        var groups = result.Value.Should().BeAssignableTo<IReadOnlyList<InstrumentGroupDto>>().Subject;
+        groups.Should().HaveCount(3);
+        groups.Sum(g => g.Quantity).Should().Be(5);
+        var standard = groups.Single(g => !g.IsSurplus && g.PurchasePrice == 100);
+        standard.Instruments.Select(i => i.InstrumentId).Should().Equal(2L, 3L, 1L);
+    }
+
+    [Fact]
     public async Task InstrumentSellingPrice_GroupApiDoesNotHidePerInstrumentOverrides()
     {
         await using var db = Database(); await Seed(db);
         db.AddRange(PricedInstrument(1), PricedInstrument(2)); await Save(db);
-        var owner = As(new InstrumentSellingPricesController(db, new Actor(1)), "BUSINESS_OWNER");
+        var owner = As(new InstrumentSellingPricesController(ControllerTestSender.Create(db, new Actor(1))), "BUSINESS_OWNER");
         await owner.SetPrice(new(1, "Used", 500), default);
         await owner.SetInstrumentPrice(1, new(450), default);
         var inventory = As(BusinessInventoryControllerFactory.Create(db, new Actor(1)), "BUSINESS_OWNER");
@@ -128,7 +155,7 @@ public partial class BusinessOperationsTests
     {
         await using var db = Database(); await Seed(db);
         var instrument = PricedInstrument(1); db.Add(instrument); await Save(db);
-        var owner = As(new InstrumentSellingPricesController(db, new Actor(1)), "BUSINESS_OWNER");
+        var owner = As(new InstrumentSellingPricesController(ControllerTestSender.Create(db, new Actor(1))), "BUSINESS_OWNER");
         await owner.SetPrice(new(1, "Used", 500), default);
         await owner.SetInstrumentPrice(1, new(450), default);
         await InstrumentSellingPrices.ApplyAsync(db, [instrument]);

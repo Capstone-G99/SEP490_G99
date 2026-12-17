@@ -211,6 +211,8 @@ public sealed class InventoryController : ControllerBase
             : Failure(result.StatusCode, result.Error);
     }
 
-    private ActionResult Failure(int statusCode, string? message) =>
-        StatusCode(statusCode, new { error = new { code = ErrorCode, message } });
+    private ActionResult Failure(int statusCode, string? message)
+    {
+        return StatusCode(statusCode, new { error = new { code = ErrorCode, message } });
+    }
 }
