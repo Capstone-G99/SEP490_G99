@@ -645,6 +645,32 @@ public sealed class InspectReceivingRecordCommandTests
             t.TransactionType == "Receipt" && t.ReferenceId == 1 && t.InstrumentId == line.MaterialisedInstrumentId), default), Times.Once);
     }
 
+    [Fact]
+    public async Task OccupiedLocations_ReportEveryRackIncludingFirstRowWhenIdDiffersFromRack()
+    {
+        SetupInspectorExists();
+        var first = BuildLine(11, "SN-1");
+        first.LocationId = 501;
+        var second = BuildLine(12, "SN-2");
+        second.LocationId = 10;
+        SetupRecord(BuildRecord("Draft", first, second));
+        var locations = new Mock<IWarehouseLocationRepository>();
+        locations.Setup(r => r.GetByStatusAsync(true)).ReturnsAsync([
+            new WarehouseLocation { LocationId = 501, Zone = "Đàn cơ", Aisle = "C-1", Rack = "200" },
+            new WarehouseLocation { LocationId = 10, Zone = "Đàn cơ", Aisle = "C-1", Rack = "Ô 10" }
+        ]);
+        _uow.SetupGet(u => u.WarehouseLocations).Returns(locations.Object);
+        _instruments.Setup(r => r.GetOccupiedLocationIdsAsync(
+            It.Is<IEnumerable<long>>(ids => ids.Contains(501L) && ids.Contains(10L)), null, default))
+            .ReturnsAsync(new HashSet<long> { 501, 10 });
+
+        var result = await _sut.Handle(Command((11, "Passed", null), (12, "Passed", null)), default);
+
+        result.StatusCode.Should().Be(409);
+        result.Error.Should().Contain("Đàn cơ › C-1 › Ô 200").And.Contain("Đàn cơ › C-1 › Ô 10");
+        _instruments.Verify(r => r.AddAsync(It.IsAny<Instrument>(), default), Times.Never);
+    }
+
     [Theory]
     [InlineData("inactive")] // UT-INSP-033
     [InlineData("spare part")] // UT-INSP-034

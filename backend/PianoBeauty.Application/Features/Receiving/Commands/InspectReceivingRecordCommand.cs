@@ -214,8 +214,21 @@ public class InspectReceivingRecordCommandHandler
                 ?? new HashSet<long>();
             if (occupiedLocationIds.Count > 0)
             {
+                var locationsById = activeLocations?.ToDictionary(location => location.LocationId);
+                var conflicts = occupiedLocationIds.OrderBy(id => id).Select(id =>
+                {
+                    var location = locationsById?.GetValueOrDefault(id);
+                    if (location is null) return $"Vị trí #{id}";
+
+                    var rack = location.Rack?.Trim();
+                    var slot = string.IsNullOrEmpty(rack)
+                        ? location.LocationName ?? location.LocationCode ?? $"Vị trí #{id}"
+                        : rack.StartsWith("Ô", StringComparison.OrdinalIgnoreCase) ? rack : $"Ô {rack}";
+                    return string.Join(" › ", new[] { location.Zone, location.Aisle, slot }
+                        .Where(part => !string.IsNullOrWhiteSpace(part)));
+                });
                 return Result<ReceivingRecordDto>.Failure(
-                    $"Các ô {string.Join(", ", occupiedLocationIds.OrderBy(id => id))} đã có đàn. Mỗi ô chỉ chứa một cây đàn", 409);
+                    $"Vị trí đã có đàn hoặc đang được giữ chỗ: {string.Join("; ", conflicts)}. Mỗi ô chỉ chứa một cây đàn.", 409);
             }
         }
 

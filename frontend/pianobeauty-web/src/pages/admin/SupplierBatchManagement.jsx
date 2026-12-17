@@ -28,7 +28,13 @@ import { groupSpareParts } from "../../services/sparePartGrouping";
 import { invoiceService, isBenchItem } from "../../services/invoiceService";
 import { isActiveInvoice } from "../../services/invoiceLifecycle.js";
 import { findInvoiceReceivingRecord } from "../../services/invoiceReceivingLifecycle.js";
-import { buildInvoiceReceivingDraftRecord, readInvoiceReceivingDraftRecords, isInvoiceReceivingDraft } from "../../services/invoiceReceivingDraft.js";
+import {
+  buildInvoiceReceivingDraftRecord,
+  readInvoiceReceivingDraftRecords,
+  isInvoiceReceivingDraft,
+  otherDraftPianoLocations,
+  pianoReservationTimes,
+} from "../../services/invoiceReceivingDraft.js";
 import { resolveReceivingMasterData } from "../../services/receivingMasterData";
 import { formatCalendarDate, formatDateTime, parseApiDate } from "../../utils/dateUtils";
 import { getReceivingCondition, getReceivingLocation, formatReceivingLocation, snapshotReceivingLocation } from "../../services/receivingSnapshot";
@@ -1021,14 +1027,57 @@ export default function SupplierBatchManagement() {
     [sparePartLocationsList, pianoAndAccessoryLocations]
   );
 
+  const [storedDrafts, setStoredDrafts] = useState([]);
+  const refreshStoredDrafts = useCallback(() => {
+    const drafts = readInvoiceReceivingDraftRecords(invoiceService.getAll());
+    setStoredDrafts(drafts);
+    return drafts;
+  }, []);
+
+  useEffect(() => {
+    if (!isInvoiceReceivingPage || !invoiceForReceiving) return;
+    let active = true;
+    const refreshAvailability = async () => {
+      refreshStoredDrafts();
+      try {
+        const response = await warehouseLocationService.getOptions();
+        const options = Array.isArray(response) ? response : response?.items;
+        if (active && Array.isArray(options)) setLocations(options);
+      } catch (error) {
+        console.warn("Không tải được vị trí kho mới nhất", error);
+      }
+    };
+    refreshAvailability();
+    const handleStorage = (event) => {
+      if (event.key && !event.key.startsWith("pb_invoice_receiving_draft_v1:")) return;
+      if (event.newValue == null) refreshAvailability();
+      else refreshStoredDrafts();
+    };
+    window.addEventListener("storage", handleStorage);
+    window.addEventListener("focus", refreshAvailability);
+    return () => {
+      active = false;
+      window.removeEventListener("storage", handleStorage);
+      window.removeEventListener("focus", refreshAvailability);
+    };
+  }, [isInvoiceReceivingPage, invoiceForReceiving, refreshStoredDrafts]);
+
+  const draftPianoLocations = useMemo(() =>
+    otherDraftPianoLocations(invoiceForReceiving, storedDrafts, receivingRecords, detectItemCategory),
+  [invoiceForReceiving, storedDrafts, receivingRecords]);
+
   const getReservedPianoLocationIds = useCallback((currentItem, containerItems = invoiceItemsWithLocation) => {
     const items = [...containerItems, ...extraItems];
     if (isAddingExtraItem) items.push(extraItemForm);
 
-    return new Set(items
-      .filter((item) => item !== currentItem && item.locationId && (item.category || detectItemCategory(item)) === "PIANO")
-      .map((item) => Number(item.locationId)));
-  }, [invoiceItemsWithLocation, extraItems, isAddingExtraItem, extraItemForm]);
+    const reserved = new Set(draftPianoLocations.keys());
+    for (const item of items) {
+      if (item !== currentItem && item.locationId && (item.category || detectItemCategory(item)) === "PIANO") {
+        reserved.add(Number(item.locationId));
+      }
+    }
+    return reserved;
+  }, [invoiceItemsWithLocation, extraItems, isAddingExtraItem, extraItemForm, draftPianoLocations]);
 
   const getLocationsForItem = useCallback(
     (item) => {
@@ -2240,7 +2289,7 @@ export default function SupplierBatchManagement() {
         condition: it.condition || "Used",
         price: Number(it.price || 0),
         category: cat,
-        locationId: savedItem?.locationId || it.locationId || null,
+        locationId: savedItem ? savedItem.locationId ?? null : it.locationId || null,
         ...(Array.isArray(savedItem?.boxes) ? { boxes: savedItem.boxes } : (Array.isArray(it.boxes) ? { boxes: it.boxes } : {})),
       };
     });
@@ -2316,6 +2365,7 @@ export default function SupplierBatchManagement() {
         createdAt: previous?.createdAt || previous?.updatedAt || new Date().toISOString(),
         updatedAt: new Date().toISOString(),
       };
+      draft.pianoReservedAt = pianoReservationTimes(draft, previous, detectItemCategory);
       localStorage.setItem(draftKey, JSON.stringify(draft));
       const record = buildInvoiceReceivingDraftRecord(invoiceForReceiving, draft);
       if (record) {
@@ -2536,12 +2586,22 @@ export default function SupplierBatchManagement() {
     const pianosToStore = [...invoiceItemsWithLocation, ...extraItems].filter((item) =>
       (item.category || detectItemCategory(item)) === "PIANO" && item.locationId
     );
+    const heldByDraft = otherDraftPianoLocations(
+      invoiceForReceiving, refreshStoredDrafts(), receivingRecords, detectItemCategory
+    );
+    const conflicts = pianosToStore.filter(item => heldByDraft.has(Number(item.locationId)));
+    if (conflicts.length) {
+      const details = conflicts.map(item =>
+        `${formatReceivingLocation(item, availableLocationsList)} (phiếu ${heldByDraft.get(Number(item.locationId))})`
+      );
+      await modal.alert(`Ô đã được giữ trong bản nháp khác: ${details.join("; ")}. Vui lòng chọn lại vị trí.`,
+        "Trùng vị trí nhập kho", { variant: "warning" });
+      return;
+    }
     const exclusiveLocationIds = new Set();
     const invalidPianoAllocation = pianosToStore.some((item) => {
       const locationId = Number(item.locationId);
-      const location = pianoAndAccessoryLocations.find((loc) => Number(loc.locationId) === locationId);
-      const invalid = Number(item.quantity || 1) > 1 || !location || !isEmptyInstrumentLocation(location) ||
-        exclusiveLocationIds.has(locationId);
+      const invalid = Number(item.quantity || 1) > 1 || exclusiveLocationIds.has(locationId);
       exclusiveLocationIds.add(locationId);
       return invalid;
     });
@@ -2552,6 +2612,20 @@ export default function SupplierBatchManagement() {
 
     setIsSubmittingReceiving(true);
     try {
+      if (pianosToStore.length) {
+        const response = await warehouseLocationService.getOptions();
+        const latest = Array.isArray(response) ? response : response?.items;
+        if (!Array.isArray(latest)) throw new Error("Không kiểm tra được vị trí kho. Vui lòng thử lại.");
+        setLocations(latest);
+        const emptyIds = new Set(latest.filter(isEmptyInstrumentLocation).map(loc => Number(loc.locationId)));
+        const unavailable = pianosToStore.filter(item => !emptyIds.has(Number(item.locationId)));
+        if (unavailable.length) {
+          const labels = unavailable.map(item => formatReceivingLocation(item, latest));
+          await modal.alert(`Vị trí không còn trống hoặc đã ngừng sử dụng: ${labels.join("; ")}. Vui lòng chọn ô khác.`,
+            "Kiểm tra vị trí nhập kho", { variant: "warning" });
+          return;
+        }
+      }
       const recDate = invoiceReceivingForm.receivedDate || new Date().toISOString().split("T")[0];
 
       // Missing items: Chưa chọn vị trí = không có trong container (NCC giao thiếu)
@@ -5992,7 +6066,8 @@ export default function SupplierBatchManagement() {
                       ) : (
                         paginatedModalItems.map((item, idx) => {
                           const cat = item.category || detectItemCategory(item);
-                          const isAssigned = Boolean(
+                          const reservedBy = cat === "PIANO" && draftPianoLocations.get(Number(item.locationId));
+                          const isAssigned = !reservedBy && Boolean(
                             item.locationId &&
                             availableLocationsList.some((l) => Number(l.locationId) === Number(item.locationId))
                           );
@@ -6088,6 +6163,11 @@ export default function SupplierBatchManagement() {
                                   disabledLocationIds={getReservedPianoLocationIds(item)}
                                   isCompact
                                 />
+                                {reservedBy && (
+                                  <div role="alert" style={{ color: "#b91c1c", marginTop: 4 }}>
+                                    Phiếu {reservedBy} đã giữ ô này. Vui lòng chọn ô khác.
+                                  </div>
+                                )}
                               </td>
                             </tr>
                           );
