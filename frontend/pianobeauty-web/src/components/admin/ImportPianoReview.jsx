@@ -83,7 +83,7 @@ export function ImportHeaderField({ draft, field, label, onChange, required, dis
   </label>;
 }
 
-export default function ImportPianoReview({ draft, items = draft?.items, reconciliation, onChange, onInvalid, children, disabled, session, showHeader = true }) {
+export default function ImportPianoReview({ draft, items = draft?.items, reconciliation, onChange, onInvalid, children, disabled, session, showHeader = true, renderSerialNote }) {
   const reviewId = useId();
   const recoveredPdf = usePdfPassword("review-ocr");
   const root = useRef(null);
@@ -408,6 +408,7 @@ export default function ImportPianoReview({ draft, items = draft?.items, reconci
           onClick={() => { returnFocus.current = `${index}-${field}`; setEdit({ index, field, text: String(value) }); }}>
           <ReconciliationValue field={field} value={value} currency={draft.currency} />
         </button>}
+          {field === "serialNo" && renderSerialNote?.(item, index + 1)}
           {pdfOpen && review?.pages.find(p => p.number === meta?.page)?.status === "pending" && (meta?.reviewFields?.includes(field) || meta?.cells?.[field]?.alternative) &&
             <small title={`OCR: ${meta.cells?.[field]?.text || "—"}`}>Cần kiểm tra</small>}
           {pdfOpen && meta?.cells?.[field]?.alternative?.text && <small>

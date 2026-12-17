@@ -86,11 +86,23 @@ public class SalesContractsController : ControllerBase
         return PhysicalFile(filePath, "application/pdf", $"{contract.ContractNo}.pdf", enableRangeProcessing: true);
     }
 
+    [HttpPost("validate-serials")]
+    [PermissionAuthorize(PermissionCodes.SalesContractManage)]
+    public async Task<IActionResult> ValidateSerials([FromBody] List<ContractSerialLine> lines, CancellationToken cancellationToken)
+    {
+        if (lines.Any(line => line is null || line.LineNo <= 0))
+            return BadRequest(new { error = new { message = "Số dòng hợp đồng không hợp lệ." } });
+        var conflicts = await _sender.Send(new ValidateContractSerialsQuery(lines), cancellationToken);
+        return Ok(new { conflicts });
+    }
+
     [HttpPost]
     [PermissionAuthorize(PermissionCodes.SalesContractManage)]
     public async Task<IActionResult> Save([FromBody] SalesContractDto contract, CancellationToken cancellationToken = default)
     {
         var result = await _sender.Send(new SaveSalesContractCommand(contract), cancellationToken);
+        if (result is ContractSerialConflictResult conflict)
+            return Conflict(new { error = new { code = "CONTRACT_SERIAL_CONFLICT", message = conflict.Error, conflicts = conflict.Conflicts } });
         if (!result.IsSuccess)
             return BadRequest(new { error = new { code = "INVALID_CONTRACT_NO", message = result.Error } });
         return result.StatusCode == 201

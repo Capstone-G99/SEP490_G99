@@ -1,3 +1,6 @@
+import { detectItemCategory } from "../../services/contractItemCategory.js";
+import { getPendingCompensation, matchCompensationItems } from "../../services/compensationMatching.js";
+import { useContractSerialCheck } from "../../services/useContractSerialCheck.js";
 import ReconciliationItemCells, { ReconciliationColumnHeaders, reconciliationFields } from "./ReconciliationItemCells.jsx";
 import { shortageReminderKey, readAcknowledgedShortages, acknowledgeShortage } from "../../services/shortageReminder.js";
 import { getCurrentUser } from "../../api/authStorage.js";
@@ -55,7 +58,7 @@ import {
 } from "lucide-react";
 import { salesContractService, validateContractFileName, cleanContainerName } from "../../services/salesContractService";
 import { invoiceService, EPCO_INVOICE_INITIAL, generateDemoDiscrepancyInvoice, validateInvoiceFileName } from "../../services/invoiceService";
-import { batchService, supplierService } from "../../api/supplyService";
+import { batchService } from "../../api/supplyService";
 import modal from "../../services/modalService";
 import { formatCalendarDate } from "../../utils/dateUtils";
 import { isInvoiceImportAllowed, findActiveInvoice, getInvoiceReconciliationKind, hasPendingInvoiceCompensation, isActiveInvoice } from "../../services/invoiceLifecycle.js";
@@ -93,50 +96,7 @@ export const getContractContainerName = (contract) => {
   return cleanContainerName(contract?.containerName || contract?.containerDetails || contract?.containerInfo);
 };
 
-export const detectItemCategory = (item) => {
-  if (!item) return "PIANO";
-  const explicitCategory = String(item.category || item.itemCategory || item.itemType || "").trim().toUpperCase();
-  if (
-    item.isSparePart === true ||
-    item.sparePartId != null ||
-    explicitCategory === "SPARE_PART" ||
-    explicitCategory === "LINH_KIEN" ||
-    explicitCategory === "COMPONENT" ||
-    item.isAccessory === true ||
-    item.accessoryId != null ||
-    explicitCategory === "ACCESSORY" ||
-    explicitCategory === "PHU_KIEN"
-  ) {
-    return "ACCESSORY";
-  }
-  if (explicitCategory === "PIANO" || explicitCategory === "INSTRUMENT") return "PIANO";
-
-  const name = [item.usedInstrument, item.name, item.itemDescription, item.partName, item.partCategory, item.category]
-    .filter(Boolean)
-    .join(" ")
-    .toUpperCase();
-  const maker = String(item.maker || item.brand || "").trim();
-  const model = String(item.modelNo || item.model || "").trim();
-  const serial = String(item.serialNo || item.serial || "").trim();
-  const qty = Number(item.quantity || item.qty || 1);
-
-  const isAccessoryKeyword =
-    /BENCH|GHẾ|COVER|KHĂN PHỦ|HEATER|ỐNG SẤY|METRONOME|MÁY ĐẬP NHỊP|CASTER|CHÉN KÊ|PEDAL|PHỤ KIỆN|ACCESSORY|STOOL|CHAIR|STAND|HEADPHONE|ADAPTER/i.test(name) ||
-    /BENCH|GHẾ|COVER|KHĂN PHỦ|HEATER|ỐNG SẤY|PHỤ KIỆN/i.test(model) ||
-    /BENCH|GHẾ/i.test(maker);
-
-  const isSparePartKeyword =
-    /HAMMER|BÚA|STRING|DÂY ĐÀN|ACTION|TUNING PIN|CHỐT PIN|TRỤC PIN|DAMPER|FELT|NỈ|KEYTOP|PHÍM ĐÀN|FLANGE|SPRING|LÒ XO|LINH KIỆN|SPARE PART|PHỤ TÙNG|COMPONENT/i.test(name) ||
-    /HAMMER|STRING|ACTION|TUNING PIN|DAMPER|FELT|LINH KIỆN|PHỤ TÙNG/i.test(model);
-
-  const hasNoMaker = !maker || maker === "—" || maker === "-" || maker.toUpperCase() === "UNKNOWN";
-  const hasNoModel = !model || model === "—" || model === "-" || model.toUpperCase() === "STANDARD";
-  const hasNoSerial = !serial || serial === "—" || serial === "-";
-  const isGenericBulk = hasNoMaker && hasNoModel && hasNoSerial && qty > 1;
-
-  if (isSparePartKeyword || isAccessoryKeyword || isGenericBulk) return "ACCESSORY";
-  return "PIANO";
-};
+export { detectItemCategory };
 
 export const cleanVal = (val) => {
   if (val == null) return "";
@@ -182,7 +142,21 @@ const compareShortageItem = (shortageItem, newItem) => {
   return hasMissingField || !hasPianoIdentity ? "possible" : "exact";
 };
 
-export const isMatchingShortageItem = (shortageItem, newItem) => compareShortageItem(shortageItem, newItem) === "exact";
+export const isMatchingShortageItem = (shortageItem, newItem) =>
+  matchCompensationItems([shortageItem], [newItem], detectItemCategory, compareShortageItem).newToMissingMap.has(newItem);
+
+function ContractSerialFeedback({ check }) {
+  if (check.pending) return <p role="status">Đang kiểm tra serial trong kho…</p>;
+  if (check.failed) return (
+    <p role="alert">Chưa kiểm tra được serial trong kho. <button type="button" onClick={check.retry}>Thử lại</button></p>
+  );
+  if (!check.conflicts.length) return null;
+  return (
+    <ul role="alert" style={{ color: "#b91c1c" }}>
+      {check.conflicts.map(({ lineNo, code, message }) => <li key={`${lineNo}-${code}`}>Dòng {lineNo} · {message}</li>)}
+    </ul>
+  );
+}
 
 /**
  * Kiểm tra xem một hợp đồng có thực sự đã được import Commercial Invoice trong hệ thống hay chưa.
@@ -492,7 +466,6 @@ export default function SalesContractManagement({
   types = [],
   models = [],
   receivingRecords = [],
-  onSupplierAdded,
   onConvertToBatchSuccess,
   onNavigateToInvoices,
   onCreateReceiving,
@@ -1416,6 +1389,8 @@ export default function SalesContractManagement({
 
   // Manual / Edit state
   const [editingContract, setEditingContract] = useState(null);
+  const importSerialCheck = useContractSerialCheck(importPreview?.items);
+  const manualSerialCheck = useContractSerialCheck(isManualModalOpen ? editingContract?.items : null);
 
   // PO Conversion state
   const [poForm, setPoForm] = useState({
@@ -1507,168 +1482,12 @@ export default function SalesContractManagement({
   }, [searchQuery, statusFilter, contractPageSize]);
 
   // ================= KIỂM TRA HÀNG THIẾU TỪ ĐỢT TRƯỚC CỦA NHÀ CUNG CẤP =================
-  const getPreviousShortageForSupplier = (sellerName) => {
-    if (!sellerName) return null;
-    const target = sellerName.trim().toLowerCase();
+  const getPreviousShortageForSupplier = (sellerName, supplierId) => getPendingCompensation(
+    { sellerName, supplierId }, invoicesList || [], receivingRecords || [], contracts || []
+  );
 
-    const matchesSupplier = (name) => {
-      if (!name) return false;
-      const s = name.trim().toLowerCase();
-      return s === target || s.includes(target) || target.includes(s);
-    };
-
-    // 1. Kiểm tra trong danh sách Phiếu Nhập Kho (bao gồm cả pb_custom_receivings)
-    let allReceivings = Array.isArray(receivingRecords) ? [...receivingRecords] : [];
-    try {
-      const custom = JSON.parse(localStorage.getItem("pb_custom_receivings") || "[]");
-      if (Array.isArray(custom)) {
-        custom.forEach((c) => {
-          if (!allReceivings.some((r) => r.receivingRecordId === c.receivingRecordId)) {
-            allReceivings.push(c);
-          }
-        });
-      }
-    } catch {
-      // bỏ qua nếu lỗi parse
-    }
-
-    const matchingReceivings = allReceivings.filter((r) => {
-      const supName = r.supplierName || r.invoice?.sellerName || r.invoice?.supplierName || r.sellerName || "";
-      const isMatch = matchesSupplier(supName);
-      const hasShortage =
-        r.compensationStatus === "PendingCompensation" ||
-        r.shortageResolution === "compensation" ||
-        (Array.isArray(r.pendingCompensationItems) && r.pendingCompensationItems.length > 0) ||
-        (Array.isArray(r.missingItems) && r.missingItems.length > 0) ||
-        Number(r.shortageCount) > 0 ||
-        Number(r.shortageDeductedAmount) > 0;
-      return isMatch && hasShortage;
-    });
-
-    // 2. Kiểm tra trong danh sách Hóa đơn thương mại
-    const allInvoices = invoicesList || [];
-    const matchingInvoices = allInvoices.filter((inv) => {
-      const isMatch = matchesSupplier(inv.sellerName || inv.supplierName);
-      const hasShortage =
-        inv.compensationStatus === "PendingCompensation" ||
-        inv.shortageResolution === "compensation" ||
-        (Array.isArray(inv.pendingCompensationItems) && inv.pendingCompensationItems.length > 0) ||
-        (Array.isArray(inv.missingItems) && inv.missingItems.length > 0) ||
-        Number(inv.shortageCount) > 0;
-      return isMatch && hasShortage;
-    });
-
-    // 3. Kiểm tra trong các Hợp đồng trước đây
-    const allContracts = contracts || [];
-    const matchingContracts = allContracts.filter((c) => {
-      const isMatch = matchesSupplier(c.sellerName);
-      const hasShortage =
-        c.compensationStatus === "PendingCompensation" ||
-        (Array.isArray(c.pendingCompensationItems) && c.pendingCompensationItems.length > 0) ||
-        c.shortageResolution === "NextBatch" ||
-        (c.shortageNotes && c.shortageNotes.toLowerCase().includes("thiếu"));
-      return isMatch && hasShortage;
-    });
-
-    if (matchingReceivings.length === 0 && matchingInvoices.length === 0 && matchingContracts.length === 0) {
-      return null;
-    }
-
-    // Thu thập danh sách sản phẩm giao thiếu và nguồn phát sinh
-    let missingItems = [];
-    let sourceLabels = [];
-    let relatedContractNos = [];
-    let resolution = "compensation";
-    let notes = [];
-
-    const addContractNo = (cNo) => {
-      if (!cNo) return;
-      const clean = String(cNo).trim();
-      if (clean && !relatedContractNos.includes(clean)) {
-        relatedContractNos.push(clean);
-      }
-    };
-
-    matchingReceivings.forEach((r) => {
-      const cNo = r.contractNo || r.salesContractNo || r.invoice?.contractNo || r.invoice?.salesContractNo || (r.batchCode && !r.batchCode.startsWith("REC-") ? r.batchCode : null);
-      if (cNo) addContractNo(cNo);
-      else {
-        const foundC = allContracts.find((c) => c.contractId === r.contractId || (c.sellerName && matchesSupplier(c.sellerName)));
-        if (foundC?.contractNo) addContractNo(foundC.contractNo);
-      }
-      const label = cNo ? `HĐ ${cNo}` : (r.receivingCode || r.receivingRecordId || r.invoiceNo || "Đợt trước");
-      if (!sourceLabels.includes(label)) sourceLabels.push(label);
-      if (Array.isArray(r.pendingCompensationItems) && r.pendingCompensationItems.length > 0) {
-        missingItems = [...missingItems, ...r.pendingCompensationItems];
-      } else if (Array.isArray(r.missingItems) && r.missingItems.length > 0) {
-        missingItems = [...missingItems, ...r.missingItems];
-      }
-      if (r.shortageResolution) resolution = r.shortageResolution;
-      if (r.notes) notes.push(r.notes);
-      if (r.compensationNote) notes.push(r.compensationNote);
-    });
-
-    matchingInvoices.forEach((inv) => {
-      const cNo = inv.contractNo || inv.salesContractNo || (inv.contractId ? allContracts.find((c) => c.contractId === inv.contractId)?.contractNo : null);
-      if (cNo) addContractNo(cNo);
-      const label = cNo ? `HĐ ${cNo}` : (inv.invoiceNo || "Hóa đơn trước");
-      if (!sourceLabels.includes(label)) sourceLabels.push(label);
-      if (Array.isArray(inv.pendingCompensationItems) && inv.pendingCompensationItems.length > 0) {
-        inv.pendingCompensationItems.forEach((it) => {
-          if (!missingItems.some((m) => m.serialNo && m.serialNo === it.serialNo)) {
-            missingItems.push(it);
-          }
-        });
-      }
-      if (inv.compensationNote && !notes.includes(inv.compensationNote)) notes.push(inv.compensationNote);
-    });
-
-    matchingContracts.forEach((c) => {
-      const cNo = c.contractNo;
-      if (cNo) addContractNo(cNo);
-      const label = cNo ? `HĐ ${cNo}` : "HĐ trước";
-      if (!sourceLabels.includes(label)) sourceLabels.push(label);
-      if (Array.isArray(c.pendingCompensationItems) && c.pendingCompensationItems.length > 0) {
-        c.pendingCompensationItems.forEach((it) => {
-          if (!missingItems.some((m) => m.serialNo && m.serialNo === it.serialNo)) {
-            missingItems.push(it);
-          }
-        });
-      }
-      if (c.shortageNotes && !notes.includes(c.shortageNotes)) notes.push(c.shortageNotes);
-    });
-
-    // Nếu chưa lấy được số hợp đồng cụ thể, lấy từ hợp đồng gần nhất của nhà cung cấp này
-    if (relatedContractNos.length === 0) {
-      const supContract = allContracts.find((c) => matchesSupplier(c.sellerName) && c.contractNo);
-      if (supContract?.contractNo) {
-        addContractNo(supContract.contractNo);
-      }
-    }
-
-    const contractNoStr = relatedContractNos.length > 0 ? relatedContractNos.join(", ") : "";
-
-    const totalMissingCount =
-      missingItems.length ||
-      matchingReceivings.reduce((sum, r) => sum + (Number(r.shortageCount) || 1), 0) ||
-      matchingInvoices.reduce((sum, inv) => sum + (Number(inv.shortageCount) || 1), 0) ||
-      1;
-
-    return {
-      supplierName: sellerName,
-      totalMissingCount,
-      missingItems,
-      sourceLabel: contractNoStr ? `HĐ ${contractNoStr}` : (sourceLabels.join(", ") || "Đợt nhập trước"),
-      contractNo: contractNoStr,
-      relatedContractNos,
-      resolution,
-      notes: notes.filter(Boolean).join("; "),
-    };
-  };
-
-  // Thông tin thiếu hàng của NCC đang import
   const previousShortageInfo = useMemo(() => {
-    return importPreview ? getPreviousShortageForSupplier(importPreview.sellerName) : null;
+    return importPreview ? getPreviousShortageForSupplier(importPreview.sellerName, importPreview.supplierId) : null;
   }, [importPreview, receivingRecords, invoicesList, contracts]);
 
   // Shortage items pagination & search in Import Preview Modal (Page size = 6: 2 cột x 3 dòng)
@@ -1702,57 +1521,22 @@ export default function SalesContractManagement({
   }, [filteredShortageItems, shortagePage]);
 
   // Phân tích đối chiếu 1:1 hàng nhập bù và phát hiện hàng bù nhưng vẫn bị tính tiền
-  const shortageMatchInfo = useMemo(() => {
-    const missing = previousShortageInfo?.missingItems || [];
-    const newItems = importPreview?.items || [];
-
-    const missingToNewMap = new Map();
-    const newToMissingMap = new Map();
-    const matchedNewSet = new Set();
-    let charged = 0;
-    let free = 0;
-
-    missing.forEach((mItem) => {
-      // Tìm các ứng viên trong newItems khớp với mItem
-      const candidates = [];
-      newItems.forEach((it) => {
-        if (!matchedNewSet.has(it) && isMatchingShortageItem(mItem, it)) {
-          candidates.push(it);
-        }
-      });
-
-      if (candidates.length > 0) {
-        // Ưu tiên sản phẩm có đơn giá = 0 (hàng bù thực sự theo thỏa thuận ngoại thương)
-        const freeCandidate = candidates.find((it) => Number(it.price || 0) === 0);
-        const chosen = freeCandidate || candidates[0];
-
-        matchedNewSet.add(chosen);
-        missingToNewMap.set(mItem, chosen);
-        newToMissingMap.set(chosen, mItem);
-
-        if (Number(chosen.price || 0) > 0) {
-          charged++;
-        } else {
-          free++;
-        }
-      }
-    });
-
-    const possibleChargedItems = new Set(newItems.filter((item) =>
-      !matchedNewSet.has(item) && Number(item.price) > 0 &&
-      missing.some((missingItem) => !missingToNewMap.has(missingItem) && compareShortageItem(missingItem, item) === "possible")
-    ));
-
-    return {
-      missingToNewMap,
-      newToMissingMap,
-      possibleChargedItems,
-      chargedCount: charged,
-      freeCount: free,
-    };
-  }, [previousShortageInfo?.missingItems, importPreview?.items]);
+  const shortageMatchInfo = useMemo(() => matchCompensationItems(
+    previousShortageInfo?.missingItems || [], importPreview?.items || [], detectItemCategory, compareShortageItem
+  ), [previousShortageInfo, importPreview?.items]);
 
   const shortageCompensationStats = shortageMatchInfo;
+  const renderImportSerialNote = (item, lineNo) => {
+    const count = shortageMatchInfo.compensationByNew.get(item);
+    const conflicts = importSerialCheck.conflicts.filter((error) => error.lineNo === lineNo);
+    return <>
+      {count > 0 && <small style={{ display: "block" }}>
+        Bù {count}/{item.quantity || 1} cây · {Number(item.price || 0) > 0 ? "Có tính tiền" : "Miễn phí"}
+        {" · "}{[...(shortageMatchInfo.sourcesByNew.get(item) || [])].join(", ")}
+      </small>}
+      {conflicts.map(({ code, message }) => <small key={code} style={{ display: "block", color: "#b91c1c" }}>{message}</small>)}
+    </>;
+  };
 
   // ================= IMPORT HANDLING =================
   const closeContractImport = () => {
@@ -1867,89 +1651,8 @@ export default function SalesContractManagement({
   };
 
   // Đảm bảo nhà cung cấp trên hợp đồng được lưu vào hệ thống
-  const ensureSupplierExists = async (sellerData) => {
-    const rawName = (sellerData.sellerName || "").trim();
-    if (!rawName) return null;
-
-    const norm = (str) => (str || "").trim().toLowerCase();
-
-    // 1. Kiểm tra danh sách nhà cung cấp trong props
-    const existingInProps = (suppliers || []).find(
-      (s) => norm(s.supplierName) === norm(rawName)
-    );
-    if (existingInProps) return null; // Đã tồn tại
-
-    // 2. Tải danh sách nhà cung cấp mới nhất từ API để tránh trùng lặp
-    let existingApiSuppliers = [];
-    try {
-      const res = await supplierService.getAll();
-      existingApiSuppliers = Array.isArray(res) ? res : (res?.items || []);
-    } catch {
-      existingApiSuppliers = suppliers || [];
-    }
-
-    const existingInApi = existingApiSuppliers.find(
-      (s) => norm(s.supplierName) === norm(rawName)
-    );
-    if (existingInApi) {
-      if (onSupplierAdded) onSupplierAdded(existingInApi);
-      return null;
-    }
-
-    // 3. Tự động lưu nhà cung cấp mới vào hệ thống
-    try {
-      const clean = rawName
-        .normalize("NFD")
-        .replace(/[\u0300-\u036f]/g, "")
-        .replace(/[^a-zA-Z0-9\s]/g, "")
-        .trim();
-      const words = clean.split(/\s+/).filter(Boolean);
-      let codePart = "SUP";
-      if (words.length >= 2) {
-        codePart = words.map((w) => w[0]).join("").toUpperCase();
-      } else if (words.length === 1) {
-        codePart = words[0].slice(0, 6).toUpperCase();
-      }
-      const randomSuffix = Math.floor(100 + Math.random() * 900);
-      const supplierCode = `NCC-${codePart}-${randomSuffix}`;
-
-      const payload = {
-        supplierCode,
-        supplierName: rawName,
-        phone: (sellerData.sellerPhone || sellerData.sellerTel || "").slice(0, 30) || null,
-        email: sellerData.sellerEmail || null,
-        address: (sellerData.sellerAddress || "").slice(0, 500) || null,
-        status: "Active",
-      };
-
-      const created = await supplierService.create(payload);
-      const newSup = created?.data || created || {
-        ...payload,
-        supplierId: Date.now(),
-      };
-
-      if (onSupplierAdded) {
-        onSupplierAdded(newSup);
-      }
-      return newSup;
-    } catch (err) {
-      console.warn("Could not auto-create supplier via API:", err);
-      const localSup = {
-        supplierId: Date.now(),
-        supplierCode: `NCC-AUTO-${Math.floor(100 + Math.random() * 900)}`,
-        supplierName: rawName,
-        phone: (sellerData.sellerPhone || sellerData.sellerTel || "").slice(0, 30) || null,
-        address: (sellerData.sellerAddress || "").slice(0, 500) || null,
-        status: "Active",
-      };
-      if (onSupplierAdded) {
-        onSupplierAdded(localSup);
-      }
-      return localSup;
-    }
-  };
-
   const handleSaveImportedContract = async (event) => {
+    if (importSerialCheck.blocked) return;
     if (importReviewIssue(importPreview)) { focusImportReview(event); return; }
     if (!importPreview) return;
     const issue = importReviewIssue(importPreview);
@@ -1987,11 +1690,6 @@ export default function SalesContractManagement({
         status: "Confirmed",
         shortageNotes: "",
       };
-      // Tự động kiểm tra và lưu nhà cung cấp nếu chưa có trong hệ thống
-      if (contractToSave.sellerName) {
-        await ensureSupplierExists(contractToSave);
-      }
-
       saved = await salesContractService.save(contractToSave);
       if (originalContractPdf) {
         await salesContractService.saveOriginalPdf(saved.contractId, originalContractPdf);
@@ -2004,6 +1702,7 @@ export default function SalesContractManagement({
 
       notify("success", `Đã lưu hợp đồng số ${saved.contractNo} thành công!`);
     } catch (err) {
+      importSerialCheck.showSaveConflicts(err.conflicts);
       notify("error", saved
         ? `Hợp đồng số ${saved.contractNo} đã được lưu nhưng không thể lưu file PDF gốc. Vui lòng thử lại: ${err.message}`
         : "Không thể lưu hợp đồng: " + err.message);
@@ -2059,6 +1758,7 @@ export default function SalesContractManagement({
   };
 
   const handleSaveManualContract = async () => {
+    if (manualSerialCheck.blocked) return;
     if (!editingContract.contractNo?.trim()) {
       return notify("error", "Vui lòng nhập Số hợp đồng (Contract No).");
     }
@@ -2087,20 +1787,15 @@ export default function SalesContractManagement({
     }
 
     try {
+      const saved = await salesContractService.save(editingContract);
       setIsManualModalOpen(false);
-      const contractToSave = editingContract;
       setEditingContract(null);
-
-      if (contractToSave.sellerName) {
-        await ensureSupplierExists(contractToSave);
-      }
-
-      const saved = await salesContractService.save(contractToSave);
       setContracts(salesContractService.getAll());
       await loadContracts();
 
       notify("success", `Đã lưu hợp đồng số ${saved.contractNo} thành công!`);
     } catch (err) {
+      manualSerialCheck.showSaveConflicts(err.conflicts);
       notify("error", "Lỗi lưu hợp đồng: " + err.message);
     }
   };
@@ -3175,7 +2870,8 @@ export default function SalesContractManagement({
                   </div>
 
                   {/* Thông báo nhắc nhở đợt trước NCC giao thiếu hàng */}
-                  {previousShortageInfo && !acknowledgedShortages.has(reminderKeyFor(previousShortageInfo)) && (
+                  {previousShortageInfo?.needsReview && <p role="status">Cần kiểm tra chứng từ gốc để xác định số đàn còn chờ giao bù.</p>}
+                  {previousShortageInfo?.missingItems.length > 0 && !acknowledgedShortages.has(reminderKeyFor(previousShortageInfo)) && (
                     <div className="sc-shortage-alert-card">
                       <div style={{ display: "flex", alignItems: "flex-start", gap: "12px" }}>
                         <div
@@ -3248,6 +2944,7 @@ export default function SalesContractManagement({
                                 Nhập bù nhưng tính tiền: {shortageCompensationStats.chargedCount}
                               </span>
 
+                              <span>Còn thiếu dự kiến {shortageCompensationStats.remainingCount} sản phẩm</span>
                               {shortageCompensationStats.freeCount > 0 && (
                                 <span
                                   style={{
@@ -3610,6 +3307,7 @@ export default function SalesContractManagement({
                   {/* Items Preview Table */}
                   <div className="sc-import-preview-table-shell">
                     <ImportPianoReview session={pdfSession.current} draft={importPreview} showHeader={false} items={importCategoryTab === "PIANO" ? paginatedPreviewItems : []}
+                      renderSerialNote={renderImportSerialNote}
                       onInvalid={setInvalidItem} onChange={setImportPreview}>
                     <div className="sc-import-preview-table-scroll">
                       <table className="sc-table" style={{ fontSize: "12px" }}>
@@ -3650,7 +3348,7 @@ export default function SalesContractManagement({
                             </tr>
                           ) : (
                             paginatedPreviewItems.map((it, idx) => {
-                              const actualIdx = (previewPage - 1) * previewPageSize + idx + 1;
+                              const actualIdx = importPreview.items.indexOf(it) + 1;
                               const isNew = it.condition === "New";
 
                               const matchedShortageItem = shortageMatchInfo.newToMissingMap.get(it);
@@ -3810,7 +3508,11 @@ export default function SalesContractManagement({
                                       )}
                                     </div>
                                   </td>
-                                  <td data-label="Số Serial" data-field="serial" style={{ fontFamily: "monospace", fontWeight: 700 }}>{it.serialNo || "—"}</td>
+                                  <td data-label="Số Serial" data-field="serial" style={{ fontFamily: "monospace", fontWeight: 700,
+                                    color: importSerialCheck.conflicts.some((error) => error.lineNo === actualIdx) ? "#b91c1c" : undefined }}>
+                                    {it.serialNo || "—"}
+                                    {renderImportSerialNote(it, actualIdx)}
+                                  </td>
                                   <td data-label="Năm sản xuất" data-field="year" style={{ textAlign: "center" }}>{it.year || "—"}</td>
                                   <td data-label="Xuất xứ" data-field="origin" style={{ textAlign: "center" }}>{it.origin || "—"}</td>
                                   <td data-label="Đơn giá" data-field="price"
@@ -3848,6 +3550,7 @@ export default function SalesContractManagement({
               )}
             </ImportPdfPanel>
 
+            {importPreview && <ContractSerialFeedback check={importSerialCheck} />}
             <div className="sc-modal-footer">
               <button
                 type="button"
@@ -3861,7 +3564,7 @@ export default function SalesContractManagement({
                   type="button"
                   className="sbm-btn sc-btn-primary"
                   onClick={handleSaveImportedContract}
-                  disabled={invalidItem || (isDuplicateContractNo && existingContractHasInvoice)}
+                  disabled={importSerialCheck.blocked || invalidItem || (isDuplicateContractNo && existingContractHasInvoice)}
                   style={
                     isDuplicateContractNo && existingContractHasInvoice
                       ? { opacity: 0.5, cursor: "not-allowed", backgroundColor: "#94a3b8", borderColor: "#94a3b8" }
@@ -4304,10 +4007,12 @@ export default function SalesContractManagement({
                 type="button"
                 className="sbm-btn sc-btn-success"
                 onClick={handleSaveManualContract}
+                disabled={manualSerialCheck.blocked}
               >
                 <CheckCircle2 size={16} /> Lưu Hợp Đồng
               </button>
             </div>
+            <ContractSerialFeedback check={manualSerialCheck} />
           </div>
         </div>
       )}

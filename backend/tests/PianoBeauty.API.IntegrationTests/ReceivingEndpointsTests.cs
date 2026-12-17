@@ -8,6 +8,7 @@ using System.Threading.Tasks;
 using FluentAssertions;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
+using PianoBeauty.Application.Common.Security;
 using PianoBeauty.Domain.Entities;
 using PianoBeauty.Infrastructure.Persistence;
 
@@ -58,6 +59,62 @@ public sealed class ReceivingEndpointsTests : IClassFixture<ReceivingWorkflowApi
 
     private HttpClient ReadOnlyClient() =>
         _factory.CreateAuthenticatedClient(_factory.Seeded.ReadOnlyUserId, ReadOnlyRole);
+
+    [Fact]
+    public async Task ContractSerialPrecheck_BlocksExistingStock_AndCorrectedContractCanImportInvoice()
+    {
+        if (Skip) return;
+        using var scope = _factory.Services.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<PianoBeautyDbContext>();
+        var role = await db.Roles.SingleAsync(role => role.RoleCode == ManagerRole);
+        foreach (var code in new[] { PermissionCodes.SalesContractRead, PermissionCodes.SalesContractManage })
+        {
+            var permission = await db.Permissions.SingleOrDefaultAsync(permission => permission.PermissionCode == code);
+            if (permission is null)
+            {
+                permission = new Permission { PermissionCode = code, PermissionName = code };
+                db.Permissions.Add(permission);
+                await db.SaveChangesAsync();
+            }
+            if (!await db.RolePermissions.AnyAsync(entry => entry.RoleId == role.RoleId && entry.PermissionId == permission.PermissionId))
+                db.RolePermissions.Add(new RolePermission { RoleId = role.RoleId, PermissionId = permission.PermissionId });
+        }
+        await db.SaveChangesAsync();
+
+        using var client = ManagerClient();
+        const string endpoint = "/api/v1/sales-contracts";
+        var contractNo = $"LOCAL-{Guid.NewGuid():N}";
+        var existing = await db.Instruments.Where(item => item.InstrumentId == _factory.Seeded.InstrumentId)
+            .Select(item => item.SerialNumber).SingleAsync();
+        var duplicate = $" {existing!.ToLowerInvariant()} ";
+        var preview = await client.PostAsJsonAsync($"{endpoint}/validate-serials", new[] { new { lineNo = 1, serialNo = duplicate } });
+        preview.StatusCode.Should().Be(HttpStatusCode.OK, await preview.Content.ReadAsStringAsync());
+        var previewBody = await preview.Content.ReadFromJsonAsync<JsonElement>();
+        previewBody.GetProperty("conflicts")[0].GetProperty("code").GetString().Should().Be("SERIAL_ALREADY_IN_STOCK");
+
+        object Contract(string serial) => new
+        {
+            contractNo,
+            sellerName = contractNo,
+            itemsJson = JsonSerializer.Serialize(new[] { new { isPiano = true, modelNo = "U3", serialNo = serial } })
+        };
+        var rejected = await client.PostAsJsonAsync(endpoint, Contract(duplicate));
+        rejected.StatusCode.Should().Be(HttpStatusCode.Conflict, await rejected.Content.ReadAsStringAsync());
+        var rejectedBody = await rejected.Content.ReadFromJsonAsync<JsonElement>();
+        rejectedBody.GetProperty("error").GetProperty("code").GetString().Should().Be("CONTRACT_SERIAL_CONFLICT");
+        (await db.SalesContracts.AnyAsync(contract => contract.ContractNo == contractNo)).Should().BeFalse();
+        (await db.Suppliers.AnyAsync(supplier => supplier.SupplierName == contractNo)).Should().BeFalse();
+
+        var validSerial = $"S-{Guid.NewGuid():N}";
+        var created = await client.PostAsJsonAsync(endpoint, Contract(validSerial));
+        created.StatusCode.Should().Be(HttpStatusCode.Created, await created.Content.ReadAsStringAsync());
+        var body = await created.Content.ReadFromJsonAsync<JsonElement>();
+        var invoice = await client.PostAsJsonAsync("/api/v1/invoices", new
+        {
+            invoiceNo = contractNo, contractNo, contractId = body.GetProperty("contractId").GetInt64()
+        });
+        invoice.StatusCode.Should().Be(HttpStatusCode.Created, await invoice.Content.ReadAsStringAsync());
+    }
 
     [Theory]
     [InlineData("full", false)]

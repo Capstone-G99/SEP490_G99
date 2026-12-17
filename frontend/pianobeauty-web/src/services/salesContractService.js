@@ -6,6 +6,7 @@ import * as pdfjsLib from "pdfjs-dist";
 import pdfWorker from "pdfjs-dist/build/pdf.worker.min.mjs?url";
 import { EPCO_SALES_CONTRACT_INITIAL } from "./salesContractSampleData.js";
 import axiosClient from "../api/axiosClient.js";
+import { detectItemCategory } from "./contractItemCategory.js";
 import { parseSalesContractPdfRow } from "./salesContractPdfText.js";
 import { findActiveInvoice, isActiveInvoice, clearContractInvoiceLink } from "./invoiceLifecycle.js";
 
@@ -376,12 +377,13 @@ export const salesContractService = {
 
     const mappedItems = items.map((it, idx) => ({
       no: idx + 1,
+      isPiano: detectItemCategory(it) === "PIANO",
       ...(it.manuallyReviewed && { manuallyReviewed: true }),
       usedInstrument: it.usedInstrument || "UPRIGHT PIANO",
       condition: it.condition || (/new|mới/i.test(it.usedInstrument || "") ? "New" : "Used"),
       maker: (it.maker || "").trim(),
       modelNo: (it.modelNo || "").trim(),
-      serialNo: (it.serialNo || "").trim(),
+      serialNo: String(it.serialNo || it.serial || "").trim(),
       quantity: Number(it.quantity || 1),
       year: it.year ? Number(it.year) : null,
       origin: (it.origin || "").trim(),
@@ -443,7 +445,9 @@ export const salesContractService = {
         || err?.response?.data?.message
         || err?.message
         || "Không thể lưu hợp đồng vào cơ sở dữ liệu.";
-      throw new Error(message);
+      const error = new Error(message);
+      error.conflicts = err?.response?.data?.error?.conflicts;
+      throw error;
     }
 
     const savedContract = {

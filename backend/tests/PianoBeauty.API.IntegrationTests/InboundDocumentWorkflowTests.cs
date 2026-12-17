@@ -2,6 +2,8 @@ using System.Text;
 using Microsoft.EntityFrameworkCore;
 using PianoBeauty.Application.Features.Receiving.Commands;
 using PianoBeauty.Application.Features.Receiving.DTOs;
+using PianoBeauty.Application.Features.Receiving.Queries;
+using PianoBeauty.Domain.Entities;
 using PianoBeauty.Infrastructure.Persistence;
 using PianoBeauty.Infrastructure.Persistence.Repositories;
 
@@ -10,13 +12,59 @@ namespace PianoBeauty.API.IntegrationTests;
 public sealed class InboundDocumentWorkflowTests
 {
     [Fact]
+    public async Task ContractPreviewAndSave_ReportConflicts_AndCorrectedContractCanOpenInvoice()
+    {
+        var options = new DbContextOptionsBuilder<PianoBeautyDbContext>()
+            .UseInMemoryDatabase(Guid.NewGuid().ToString()).Options;
+        await using var db = new PianoBeautyDbContext(options);
+        db.Instruments.Add(new Instrument
+        {
+            InventoryNumber = "INV-PIANO", SerialNumber = "JALMO2192", Condition = "Used", Status = "Available"
+        });
+        await db.SaveChangesAsync();
+
+        var instruments = new InstrumentRepository(db);
+        var documents = new InboundDocumentRepository(db);
+        var preview = new ValidateContractSerialsQueryHandler(instruments);
+        var save = new SaveSalesContractCommandHandler(documents, instruments);
+        var conflicts = await preview.Handle(new([new(1, " jalmo2192 "), new(2, "0002"), new(3, "0002")]), default);
+        Assert.Equal(new[] { "SERIAL_ALREADY_IN_STOCK", "SERIAL_DUPLICATED_IN_CONTRACT", "SERIAL_DUPLICATED_IN_CONTRACT" },
+            conflicts.Select(conflict => conflict.Code));
+        var contract = new SalesContractDto
+        {
+            ContractNo = "SC-CONFLICT", SellerName = "Supplier A",
+            ItemsJson = """[{"modelNo":"U3","serialNo":" jalmo2192 "},{"serialNo":"0002"},{"serialNo":"0002"}]"""
+        };
+        var rejected = Assert.IsType<ContractSerialConflictResult>(await save.Handle(new(contract), default));
+        Assert.Equal(409, rejected.StatusCode);
+        Assert.Equal(conflicts, rejected.Conflicts);
+        Assert.Empty(await db.SalesContracts.ToListAsync());
+        Assert.Empty(await db.Suppliers.ToListAsync());
+
+        contract.ItemsJson = """[{"category":"PIANO","modelNo":"U3","serialNo":"0002"},{"category":"ACCESSORY","serialNo":"JALMO2192"}]""";
+        var created = await save.Handle(new(contract), default);
+        Assert.Equal(201, created.StatusCode);
+        var validItems = contract.ItemsJson;
+        contract.ItemsJson = """[{"serialNo":"JALMO2192"}]""";
+        Assert.Equal(409, (await save.Handle(new(contract), default)).StatusCode);
+        Assert.Equal(validItems, (await db.SalesContracts.SingleAsync()).ItemsJson);
+
+        var invoice = await new SaveCommercialInvoiceCommandHandler(documents).Handle(new(new CommercialInvoiceDto
+        {
+            InvoiceNo = "INV-VALID", ContractNo = contract.ContractNo, ContractId = created.Data!.ContractId
+        }), default);
+        Assert.Equal(201, invoice.StatusCode);
+        Assert.Single(await db.Instruments.ToListAsync());
+    }
+
+    [Fact]
     public async Task SaveImportAndOpen_RecordDocumentsWithoutPostingStock()
     {
         var options = new DbContextOptionsBuilder<PianoBeautyDbContext>()
             .UseInMemoryDatabase(Guid.NewGuid().ToString()).Options;
         await using var db = new PianoBeautyDbContext(options);
         var documents = new InboundDocumentRepository(db);
-        var save = new SaveSalesContractCommandHandler(documents);
+        var save = new SaveSalesContractCommandHandler(documents, new InstrumentRepository(db));
         var contract = new SalesContractDto { ContractNo = "SC-1", SellerName = "Supplier A" };
         var ct = CancellationToken.None;
         var created = await save.Handle(new(contract), ct);

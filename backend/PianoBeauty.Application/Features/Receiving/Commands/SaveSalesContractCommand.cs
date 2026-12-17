@@ -1,4 +1,6 @@
 using MediatR;
+using System.Text.Json;
+using PianoBeauty.Application.Features.Receiving.Queries;
 using FluentValidation;
 using Mapster;
 using PianoBeauty.Application.Common.Interfaces;
@@ -16,12 +18,23 @@ public sealed class SaveSalesContractCommandValidator : AbstractValidator<SaveSa
         .WithMessage("Mã số hợp đồng không được để trống");
 }
 
-public sealed class SaveSalesContractCommandHandler(IInboundDocumentRepository store) : IRequestHandler<SaveSalesContractCommand, Result<SalesContractDto>>
+public sealed class SaveSalesContractCommandHandler(IInboundDocumentRepository store, IInstrumentRepository instruments) : IRequestHandler<SaveSalesContractCommand, Result<SalesContractDto>>
 {
     /// <summary>Save the inbound document and preserve its import lifecycle. A new document returns 201.</summary>
     public async Task<Result<SalesContractDto>> Handle(SaveSalesContractCommand request, CancellationToken ct)
     {
         var contract = request.Document.Adapt<SalesContract>();
+        IReadOnlyList<ContractSerialLine> lines;
+        try
+        {
+            lines = ContractSerialValidation.ReadLines(contract.ItemsJson);
+        }
+        catch (JsonException)
+        {
+            return Result<SalesContractDto>.Failure("Danh sách dòng hợp đồng không hợp lệ.");
+        }
+        var conflicts = await ContractSerialValidation.CheckAsync(instruments, lines, ct);
+        if (conflicts.Count > 0) return new ContractSerialConflictResult(conflicts);
 
         // Tự động lưu nhà cung cấp vào hệ thống nếu chưa tồn tại
         await EnsureSupplierExistsAsync(contract.SellerName, contract.SellerPhone, contract.SellerAddress, ct);
