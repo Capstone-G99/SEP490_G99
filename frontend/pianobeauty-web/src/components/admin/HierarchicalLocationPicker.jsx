@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { ChevronDown } from "lucide-react";
-import { isEmptyInstrumentLocation } from "../../utils/storageLocations";
+import { isEmptyInstrumentLocation, pianoMechanism } from "../../utils/storageLocations";
 import { floorCategory, openFloorZoneName } from "../../utils/warehouseFloorPlan";
 
 const getLocationZoneInfo = (loc) => {
@@ -56,10 +56,8 @@ export default function HierarchicalLocationPicker({
   const isSparePart = cat === "SPARE_PART";
   const isPiano = !isAccessory && !isSparePart;
   const slotName = isSparePart ? "kệ" : "ô";
-  const pianoName = cat === "PIANO" ? String(itemName || "").trim().toLocaleLowerCase("vi") : "";
-  const requiredZoneKey = pianoName.includes("electric")
-    ? "PIANO_ELECTRIC"
-    : pianoName.includes("digital") ? "PIANO_ACOUSTIC" : "";
+  const mechanism = cat === "PIANO" ? pianoMechanism(itemName) : null;
+  const requiredZoneKey = mechanism ? `PIANO_${mechanism}` : "";
 
   const triggerRef = useRef(null);
   const popoverRef = useRef(null);

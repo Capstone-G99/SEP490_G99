@@ -1,6 +1,14 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { archivedCellsInActiveRows, isAvailableLiquidationLocation, storageLocationLabel } from './storageLocations.js';
+import { archivedCellsInActiveRows, isAvailableLiquidationLocation, pianoMechanism, storageLocationLabel } from './storageLocations.js';
+
+test('receiving separates digital and acoustic upright pianos without forcing unknown models', () => {
+  for (const name of ['DIGITAL PIANO', 'Digital Upright Piano', 'ELECTRIC ORGAN', 'Đàn điện'])
+    assert.equal(pianoMechanism(name), 'ELECTRIC', name);
+  for (const name of ['UPRIGHT PIANO', 'Acoustic piano', 'Đàn cơ'])
+    assert.equal(pianoMechanism(name), 'ACOUSTIC', name);
+  assert.equal(pianoMechanism('CA93'), null);
+});
 
 test('shows location names without technical codes', () => {
   assert.equal(storageLocationLabel({ zone: 'Khu vực Phụ kiện', locationCode: 'PK-123', locationName: 'PK-123' }), 'Khu vực Phụ kiện');

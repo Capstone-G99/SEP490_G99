@@ -28,7 +28,10 @@ public partial class BusinessOperationsTests
 
     [Theory]
     [InlineData("ELECTRIC UPRIGHT PIANO", "Digital Piano", "WORK_ELECTRIC", false)]
-    [InlineData("Digital Piano CA93", "Electric Piano", "WORK_ACOUSTIC", false)]
+    [InlineData("Digital Piano CA93", "Electric Piano", "WORK_ELECTRIC", false)]
+    [InlineData("AP200", "DIGITAL PIANO", "WORK_ELECTRIC", false)]
+    [InlineData("DIGITAL UPRIGHT PIANO", "Piano", "WORK_ELECTRIC", false)]
+    [InlineData("UPRIGHT PIANO", "Piano", "WORK_ACOUSTIC", false)]
     [InlineData("CLP", "Electric Piano", "WORK_ELECTRIC", true)]
     [InlineData("U3", "Upright Piano", "WORK_ACOUSTIC", false)]
     public async Task WorkshopLocationFollowsInspectionAndReturnsToAnAvailableStorageSlot(

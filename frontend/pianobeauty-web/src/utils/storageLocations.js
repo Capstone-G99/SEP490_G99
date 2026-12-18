@@ -1,3 +1,10 @@
+// Digital/electric upright pianos use the electric zone despite their cabinet shape.
+export function pianoMechanism(name) {
+  if (/electric|digital|đàn điện/i.test(name)) return 'ELECTRIC';
+  if (/upright|acoustic|đàn cơ/i.test(name)) return 'ACOUSTIC';
+  return null;
+}
+
 export const REPAIR_WORKSPACE_NAMES = {
   WORK_ACOUSTIC: 'Khu vực sửa đàn cơ',
   WORK_ELECTRIC: 'Khu vực sửa đàn điện',

@@ -1290,6 +1290,7 @@ export const invoiceService = {
     let beneficiaryName = fallback("EPCO Inc.");
     let beneficiaryAddress = fallback("1-21-10, CHUO, YASHIO-CITY, SAITAMA, 340-0816 JAPAN");
 
+    let inBuyerSection = false;
     for (const [index, line] of allLines.entries()) {
       if (/INVOICE\s+NO:\s*([A-Za-z0-9\-_]+)/i.test(line)) {
         const m = line.match(/INVOICE\s+NO:\s*([A-Za-z0-9\-_]+)/i);
@@ -1303,17 +1304,20 @@ export const invoiceService = {
         const dateText = line.trim().slice(dateLabel[0].length);
         invoiceDate = parseInvoiceDate(dateText || allLines[index + 1]);
       }
-      if (/MESSERS:\s*(.*)/i.test(line)) {
-        const m = line.match(/MESSERS:\s*(.*)/i);
-        if (m) buyerName = m[1].trim();
+      const buyer = line.match(/\bMESSERS\s*:\s*(.*)/i);
+      if (buyer) {
+        inBuyerSection = true;
+        buyerName = buyer[1].trim();
+      } else if (/^(?:SHIPPED\s+PER|FROM|TERMS\s+OF\s+PAYMENT|PAYING\s+BANK)\s*:/i.test(line.trim())) {
+        inBuyerSection = false;
       }
       if (/ADDRESS:\s*(.*)/i.test(line) && !buyerAddress) {
         const m = line.match(/ADDRESS:\s*(.*)/i);
         if (m) buyerAddress = m[1].trim();
       }
-      if (/TEL:\s*(\+?[0-9-]+)/i.test(line) && !buyerTel) {
-        const m = line.match(/TEL:\s*(\+?[0-9-]+)/i);
-        if (m) buyerTel = m[1].trim();
+      if (inBuyerSection && !buyerTel) {
+        const phone = line.match(/\bTEL\s*:\s*(\+?[0-9-]+)/i);
+        if (phone) buyerTel = phone[1];
       }
       if (/Email:\s*([^\s]+)/i.test(line)) {
         const m = line.match(/Email:\s*([^\s]+)/i);
@@ -1323,10 +1327,8 @@ export const invoiceService = {
         const m = line.match(/Tax code:\s*['"]?([0-9]+)/i);
         if (m) buyerTaxCode = m[1].trim();
       }
-      if (/FROM:\s*([A-Za-z\s]+)/i.test(line)) {
-        const m = line.match(/FROM:\s*([A-Za-z\s]+)/i);
-        if (m) portOfLoading = m[1].trim();
-      }
+      const loading = line.match(/\bFROM\s*:\s*(.*?)(?=\s+(?:DATE\s+OF\s+SHIPMENT|TO)\s*:|$)/i);
+      if (loading?.[1].trim()) portOfLoading = loading[1].trim();
       if (/TO:\s*([A-Za-z\s]+)/i.test(line)) {
         const m = line.match(/TO:\s*([A-Za-z\s]+)/i);
         if (m) portOfDischarge = m[1].trim();
@@ -1554,7 +1556,7 @@ export const invoiceService = {
       sellerPresident,
       buyerName: buyerName || fallback("SUNRISE IMPORT EXPORT TRADING DEVELOPMENT LIMITED COMPANY"),
       buyerAddress: buyerAddress || fallback("Lot GH 17, Tan Vien Resettlement Area, An Thang Commune, An Lao District, Hai Phong City, Vietnam"),
-      buyerTel: buyerTel || fallback("+84-0326630975"),
+      buyerTel,
       buyerEmail: buyerEmail || fallback("sunrise.ieco@gmail.com"),
       buyerTaxCode: buyerTaxCode || fallback("0202185970"),
       portOfLoading,

@@ -51,6 +51,11 @@ test('a real receipt supplies the initial location and timestamp without an extr
   assert.equal(+events[0].date, +new Date(receipt.transactionDate));
 });
 
+test('inferred repair location uses digital instrument type when the model is only a code', () => {
+  const events = build([receipt], [order], { ...item, raw: { ...item.raw, instrumentTypeName: 'DIGITAL PIANO' } });
+  assert.equal(events[1].to, 'Khu vực sửa đàn điện');
+});
+
 test('an older completed repair shows clearly marked inferred moves if both sides match', () => {
   const events = build([receipt], [order]);
   assert.deepEqual(events.map(event => [event.from, event.to]), [

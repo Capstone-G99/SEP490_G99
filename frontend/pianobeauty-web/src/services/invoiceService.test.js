@@ -129,6 +129,24 @@ test("previously imported model/serial/quantity concatenations no longer create 
   assert.equal(legacyItems[0].modelNo, "CA93 E053570 1", "reconciliation must not mutate its input");
 });
 
+test("invoice reads the buyer phone after MESSERS and stops the port before shipment date", () => {
+  const invoice = invoiceService.parseExtractedPdfLines([
+    "TEL:81-48-954-7577 FAX:81-48-954-7584",
+    "MESSERS: Import Company", "ADDRESS: Hai Phong", "TEL: +84-123456789",
+    "FROM: PORT KLANG DATE OF SHIPMENT: October , 2026",
+  ]);
+  assert.equal(invoice.buyerTel, "+84-123456789");
+  assert.equal(invoice.portOfLoading, "PORT KLANG");
+});
+
+test("missing buyer telephone stays blank even with seller and bank phones", () => {
+  const invoice = invoiceService.parseExtractedPdfLines([
+    "TEL:81-48-954-7577", "MESSERS: Import Company", "FROM: KOBE", "TEL:123456",
+  ]);
+  assert.equal(invoice.buyerTel, "");
+  assert.equal(invoice.portOfLoading, "KOBE");
+});
+
 test("text-only PDF fallback also returns a model without duplicated serial/quantity", () => {
   const invoice = invoiceService.parseExtractedPdfLines([
     "INVOICE NO: EP-261003",
@@ -148,6 +166,8 @@ test("uses the invoice date as printed, including when the date shares the invoi
     "FROM: FUKUOKA DATE OF SHIPMENT: October 13, 2026",
   ]);
   assert.equal(invoice.invoiceDate, "2026-09-12");
+  assert.equal(invoice.portOfLoading, "FUKUOKA");
+  assert.equal(invoice.shipmentDate, "October 13, 2026");
   assert.equal(invoiceService.parseExtractedPdfLines(["DATE OF SHIPMENT: October 13, 2026"]).invoiceDate, "");
   assert.equal(invoiceService.parseCsv("Invoice Date,12/09/2026").invoiceDate, "2026-09-12");
   assert.equal(invoiceService.parseCsv("Maker,Model,Serial").invoiceDate, "");

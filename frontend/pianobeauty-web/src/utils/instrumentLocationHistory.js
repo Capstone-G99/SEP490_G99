@@ -1,4 +1,4 @@
-import { isLiquidationStorageLocation, liquidationZoneLabel, REPAIR_WORKSPACE_NAMES as WORKSPACE_NAMES } from './storageLocations.js';
+import { isLiquidationStorageLocation, liquidationZoneLabel, pianoMechanism, REPAIR_WORKSPACE_NAMES as WORKSPACE_NAMES } from './storageLocations.js';
 import { formatInventoryMovementNote } from './inventoryMovementNotes.js';
 
 const eventLabels = {
@@ -30,10 +30,8 @@ const transferKey = transaction => JSON.stringify([
 
 function workspaceFor(item) {
   for (const value of [item.raw?.modelName || item.model, item.raw?.instrumentTypeName]) {
-    const name = value || "";
-    if (/electric/i.test(name)) return WORKSPACE_NAMES.WORK_ELECTRIC;
-    if (/digital|acoustic|đàn cơ/i.test(name)) return WORKSPACE_NAMES.WORK_ACOUSTIC;
-    if (/đàn điện/i.test(name)) return WORKSPACE_NAMES.WORK_ELECTRIC;
+    const mechanism = pianoMechanism(value);
+    if (mechanism) return WORKSPACE_NAMES['WORK_' + mechanism];
   }
   return WORKSPACE_NAMES.WORK_ACOUSTIC;
 }

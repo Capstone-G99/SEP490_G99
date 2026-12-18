@@ -108,11 +108,13 @@ public static class RepairWorkspaceLocation
     private static bool? IsElectric(string? name)
     {
         if (string.IsNullOrWhiteSpace(name)) return null;
-        if (name.Contains("Electric", StringComparison.OrdinalIgnoreCase)) return true;
-        if (name.Contains("Digital", StringComparison.OrdinalIgnoreCase)
+        if (name.Contains("Electric", StringComparison.OrdinalIgnoreCase)
+            || name.Contains("Digital", StringComparison.OrdinalIgnoreCase)
+            || name.Contains("Đàn điện", StringComparison.OrdinalIgnoreCase)) return true;
+        if (name.Contains("Upright", StringComparison.OrdinalIgnoreCase)
             || name.Contains("Acoustic", StringComparison.OrdinalIgnoreCase)
             || name.Contains("Đàn cơ", StringComparison.OrdinalIgnoreCase)) return false;
-        return name.Contains("Đàn điện", StringComparison.OrdinalIgnoreCase) ? true : null;
+        return null;
     }
 
     private static void RecordMovement(PianoBeautyDbContext db, Instrument instrument, RepairOrder order,
