@@ -311,7 +311,7 @@ public class CreateOutboundOrderCommandHandlerTests
 
         ArrangeStock(instrument);
 
-        _warehouseStaff.Role.RoleCode = "ACCOUNTANT";
+        _warehouseStaff.Role.RoleCode = "SALE_STAFF";
 
         var result = await _handler.Handle(
             CreateCommand(),

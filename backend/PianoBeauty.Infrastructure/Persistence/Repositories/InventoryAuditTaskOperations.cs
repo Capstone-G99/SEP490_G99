@@ -115,7 +115,7 @@ public sealed class InventoryAuditTaskOperations(
         var staff = await db.Users
             .Include(u => u.Role)
             .SingleOrDefaultAsync(u => u.UserId == staffId, ct);
-        if (staff is null || (!importing && !staff.IsActive) || staff.Role.RoleCode is not ("WAREHOUSE_STAFF" or "STAFF"))
+        if (staff is null || (!importing && !staff.IsActive) || staff.Role.RoleCode is not "WAREHOUSE_STAFF")
         {
             return null;
         }

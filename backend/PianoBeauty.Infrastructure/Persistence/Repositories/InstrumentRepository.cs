@@ -14,6 +14,29 @@ public class InstrumentRepository : IInstrumentRepository
         _context = context;
     }
 
+    public async Task<IEnumerable<long>> GetAuditUnlocatedIdsAsync(
+        IReadOnlyCollection<long> ids,
+        CancellationToken cancellationToken)
+    {
+        return await UnconfirmedLocations(_context)
+            .Where(entry => ids.Contains(entry.InstrumentId))
+            .Select(entry => entry.InstrumentId)
+            .ToListAsync(cancellationToken);
+    }
+
+    internal static IQueryable<InventoryTransaction> UnconfirmedLocations(PianoBeautyDbContext db)
+    {
+        return db.InventoryTransactions
+            .Where(entry => entry.Instrument.LocationId == null
+                && entry.TransactionType == "AuditLocationUnconfirmed")
+            .Where(entry => !db.InventoryTransactions.Any(next =>
+                next.InstrumentId == entry.InstrumentId
+                && (next.FromLocationId != null || next.ToLocationId != null)
+                && (next.TransactionDate > entry.TransactionDate
+                    || (next.TransactionDate == entry.TransactionDate
+                        && next.InventoryTransactionId > entry.InventoryTransactionId))));
+    }
+
     public async Task<Instrument?> GetByIdAsync(long id)
     {
         var instrument = await _context.Instruments.SingleOrDefaultAsync(i => i.InstrumentId == id);

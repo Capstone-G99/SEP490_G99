@@ -62,7 +62,7 @@ public sealed class RepairOrdersController(
     }
 
     [HttpGet("{id:long}/history")]
-    [Authorize(Roles = "BUSINESS_OWNER,OWNER,ADMIN")]
+    [Authorize(Roles = "BUSINESS_OWNER,ADMIN")]
     public async Task<IActionResult> GetHistory(long id, CancellationToken cancellationToken)
     {
         var result = await sender.Send(new GetRepairHistoryQuery(id), cancellationToken);
@@ -183,7 +183,7 @@ public sealed class RepairOrdersController(
     }
 
     [HttpGet("assignments/{id:long}/history")]
-    [Authorize(Roles = "BUSINESS_OWNER,OWNER,ADMIN")]
+    [Authorize(Roles = "BUSINESS_OWNER,ADMIN")]
     public async Task<IActionResult> GetAssignmentHistory(long id, CancellationToken cancellationToken)
     {
         var result = await sender.Send(new GetRepairAssignmentHistoryQuery(id), cancellationToken);
@@ -193,7 +193,7 @@ public sealed class RepairOrdersController(
     }
 
     [HttpPost("assignments")]
-    [Authorize(Roles = "BUSINESS_OWNER,OWNER")]
+    [Authorize(Roles = "BUSINESS_OWNER")]
     [PermissionAuthorize(PermissionCodes.RepairWrite)]
     public async Task<IActionResult> CreateAssignment(RepairAssignmentDto input, CancellationToken cancellationToken)
     {
@@ -213,7 +213,7 @@ public sealed class RepairOrdersController(
     public sealed record CancelAssignmentInput(long? RepairOrderId, string Reason);
 
     [HttpPost("assignments/{id:long}/cancel")]
-    [Authorize(Roles = "BUSINESS_OWNER,OWNER")]
+    [Authorize(Roles = "BUSINESS_OWNER")]
     [PermissionAuthorize(PermissionCodes.RepairWrite)]
     public async Task<IActionResult> CancelAssignment(long id, CancelAssignmentInput input, CancellationToken cancellationToken)
     {
@@ -246,7 +246,7 @@ public sealed class RepairOrdersController(
     }
 
     [HttpPost("assignments/{id:long}/overdue-resolution")]
-    [Authorize(Roles = "BUSINESS_OWNER,OWNER")]
+    [Authorize(Roles = "BUSINESS_OWNER")]
     [PermissionAuthorize(PermissionCodes.RepairWrite)]
     public async Task<IActionResult> ResolveOverdue(
         long id,

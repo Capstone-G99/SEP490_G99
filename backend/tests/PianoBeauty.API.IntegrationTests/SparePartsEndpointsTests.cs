@@ -20,7 +20,7 @@ namespace PianoBeauty.API.IntegrationTests;
 /// receiving and the spare-parts test classes, but the spare-parts endpoints
 /// require <c>master-data.read</c> / <c>master-data.write</c> which the seeded
 /// roles do not carry — so a fresh <see cref="SeedAsync"/> runs first that
-/// adds those permissions to the existing WAREHOUSE_MANAGER role.
+/// adds those permissions to the existing ADMIN role.
 ///
 /// All tests early-return when Docker is unavailable (same convention as the
 /// receiving suite) so the run stays green on machines without a Docker
@@ -29,7 +29,7 @@ namespace PianoBeauty.API.IntegrationTests;
 [Collection(SparePartsApiCollection.Name)]
 public sealed class SparePartsEndpointsTests : IAsyncLifetime
 {
-    private const string ManagerRole = "WAREHOUSE_MANAGER";
+    private const string ManagerRole = "ADMIN";
 
     private static readonly JsonSerializerOptions JsonOptions =
         new(JsonSerializerDefaults.Web);
@@ -76,7 +76,7 @@ public sealed class SparePartsEndpointsTests : IAsyncLifetime
     };
 
     /// <summary>
-    /// Grants the existing WAREHOUSE_MANAGER role the two master-data
+    /// Grants the existing ADMIN role the two master-data
     /// permissions the spare-parts endpoints demand. Idempotent: re-runs are
     /// safe because the helper only inserts rows that do not exist yet.
     /// </summary>

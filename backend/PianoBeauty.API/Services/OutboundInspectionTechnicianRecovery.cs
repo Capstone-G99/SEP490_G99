@@ -10,7 +10,7 @@ public sealed class OutboundInspectionTechnicianRecovery(PianoBeautyDbContext db
 {
     private static bool IsTechnician(string? roleCode)
     {
-        return roleCode is "REPAIR_TECHNICIAN" or "TECHNICIAN";
+        return roleCode is "REPAIR_TECHNICIAN";
     }
 
     public async Task<int> RunAsync(CancellationToken ct = default)

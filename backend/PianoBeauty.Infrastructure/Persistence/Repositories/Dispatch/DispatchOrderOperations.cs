@@ -64,7 +64,7 @@ internal sealed partial class DispatchOrderOperations(
             return Unauthorized();
         }
 
-        if (!new[] { "BUSINESS_OWNER", "ADMIN", "MANAGER", "WAREHOUSE_MANAGER", "ACCOUNTANT", "SALE_STAFF", "SALE" }.Any(caller.Roles.Contains))
+        if (!new[] { "BUSINESS_OWNER", "ADMIN", "SALE_STAFF" }.Any(caller.Roles.Contains))
         {
             return Forbid();
         }
@@ -315,8 +315,8 @@ internal sealed partial class DispatchOrderOperations(
 
         if (issuing || (wasIssued && status is "Approved" or "Reported"))
         {
-            var manager = new[] { "BUSINESS_OWNER", "ADMIN", "MANAGER", "WAREHOUSE_MANAGER" }.Any(caller.Roles.Contains);
-            if (!manager && (!new[] { "REPAIR_TECHNICIAN", "TECHNICIAN" }.Any(caller.Roles.Contains)
+            var manager = new[] { "BUSINESS_OWNER", "ADMIN" }.Any(caller.Roles.Contains);
+            if (!manager && (!caller.Roles.Contains("REPAIR_TECHNICIAN")
                 || previous?["staffId"]?.ToString() != actor.UserId?.ToString()))
             {
                 return Forbid();
@@ -876,7 +876,7 @@ internal sealed partial class DispatchOrderOperations(
         return match.Success && int.TryParse(match.Groups[1].Value, out var quantity) ? quantity : 0;
     }
 
-    private bool CanViewTechnicalReports => !new[] { "SALE_STAFF", "SALE" }.Any(caller.Roles.Contains);
+    private bool CanViewTechnicalReports => !caller.Roles.Contains("SALE_STAFF");
 
     private string? AfterSalesSectionForViewer(string? remarks, string section)
     {
@@ -1038,7 +1038,7 @@ internal sealed partial class DispatchOrderOperations(
     public async Task<DispatchResult> GetAll(CancellationToken ct)
     {
         var query = Query().AsNoTracking();
-        if (caller.Roles.Contains("SALE_STAFF") || caller.Roles.Contains("SALE"))
+        if (caller.Roles.Contains("SALE_STAFF"))
         {
             if (actor.UserId is not long userId)
             {
@@ -1173,7 +1173,7 @@ internal sealed partial class DispatchOrderOperations(
             var storedReturn = DispatchOrderCompletionPolicy.ReadSection(dispatch.OutboundOrder.WorkflowData, "DIRECT_RETURN");
             if (input.CancelReturn)
             {
-                if (!new[] { "BUSINESS_OWNER", "ADMIN", "MANAGER", "WAREHOUSE_MANAGER", "SALE_STAFF", "SALE" }.Any(caller.Roles.Contains))
+                if (!new[] { "BUSINESS_OWNER", "ADMIN", "SALE_STAFF" }.Any(caller.Roles.Contains))
                 {
                     failure = Forbid();
                     return;
@@ -1349,7 +1349,7 @@ internal sealed partial class DispatchOrderOperations(
             bool SelectedForReturn(long instrumentId) => selectedReturnIds == null || selectedReturnIds.Any(n => JsonInteger(n) == instrumentId);
             if (input.ReceiveReturnAccessoriesOnly)
             {
-                if (!new[] { "BUSINESS_OWNER", "ADMIN", "MANAGER", "WAREHOUSE_MANAGER", "SALE_STAFF", "SALE", "WAREHOUSE_STAFF", "STAFF" }.Any(caller.Roles.Contains))
+                if (!new[] { "BUSINESS_OWNER", "ADMIN", "SALE_STAFF", "WAREHOUSE_STAFF" }.Any(caller.Roles.Contains))
                 {
                     failure = Forbid();
                     return;
@@ -1439,7 +1439,7 @@ internal sealed partial class DispatchOrderOperations(
             }
             if (input.ReceiveIntoLiquidation)
             {
-                if (!new[] { "BUSINESS_OWNER", "ADMIN", "MANAGER", "WAREHOUSE_MANAGER", "SALE_STAFF", "SALE", "WAREHOUSE_STAFF", "STAFF" }.Any(caller.Roles.Contains))
+                if (!new[] { "BUSINESS_OWNER", "ADMIN", "SALE_STAFF", "WAREHOUSE_STAFF" }.Any(caller.Roles.Contains))
                 {
                     failure = Forbid();
                     return;
@@ -1496,7 +1496,7 @@ internal sealed partial class DispatchOrderOperations(
                     var technician = await db.Users
                         .Include(u => u.Role)
                         .SingleOrDefaultAsync(u => u.UserId == input.ReturnInspectionTechnicianId, ct);
-                    if (technician == null || !technician.IsActive || technician.Role.RoleCode is not ("REPAIR_TECHNICIAN" or "TECHNICIAN"))
+                    if (technician == null || !technician.IsActive || technician.Role.RoleCode is not "REPAIR_TECHNICIAN")
                     {
                         failure = BadRequest("Chọn kỹ thuật viên đang hoạt động để kiểm tra đàn mới nhận hoàn.");
                         return;
@@ -1543,7 +1543,7 @@ internal sealed partial class DispatchOrderOperations(
             }
             if (input.DirectReturn != null && (input.DirectReturn.Contains("\"status\":\"InspectionAssigned\"") || input.DirectReturn.Contains("\"status\": \"InspectionAssigned\"")))
             {
-                if (!new[] { "BUSINESS_OWNER", "OWNER", "ADMIN", "MANAGER", "WAREHOUSE_MANAGER" }.Any(caller.Roles.Contains))
+                if (!new[] { "BUSINESS_OWNER", "ADMIN" }.Any(caller.Roles.Contains))
                 {
                     failure = Forbid();
                     return;
@@ -1570,7 +1570,7 @@ internal sealed partial class DispatchOrderOperations(
                 var oldRepair = DispatchOrderCompletionPolicy.ReadSection(order.WorkflowData, "ON_SITE_REPAIR");
                 if (repairData["status"]?.ToString() == "Assigned")
                 {
-                    if (!new[] { "SALE_STAFF", "SALE" }.Any(caller.Roles.Contains))
+                    if (!caller.Roles.Contains("SALE_STAFF"))
                     {
                         failure = Forbid();
                         return;
@@ -1590,7 +1590,7 @@ internal sealed partial class DispatchOrderOperations(
                     var assignedTechnician = await db.Users
                         .Include(u => u.Role)
                         .SingleOrDefaultAsync(u => u.UserId == technicianId, ct);
-                    if (assignedTechnician?.IsActive != true || assignedTechnician.Role.RoleCode is not ("TECHNICIAN" or "REPAIR_TECHNICIAN"))
+                    if (assignedTechnician?.IsActive != true || assignedTechnician.Role.RoleCode is not "REPAIR_TECHNICIAN")
                     {
                         failure = BadRequest("Chọn KTV đang hoạt động.");
                         return;
@@ -1647,7 +1647,7 @@ internal sealed partial class DispatchOrderOperations(
                 }
                 else if (repairData["status"]?.ToString() == "Requested")
                 {
-                    if (!new[] { "SALE_STAFF", "SALE" }.Any(caller.Roles.Contains))
+                    if (!caller.Roles.Contains("SALE_STAFF"))
                     {
                         failure = Forbid();
                         return;
@@ -1679,7 +1679,7 @@ internal sealed partial class DispatchOrderOperations(
                 }
                 else if (repairData["status"]?.ToString() == "Approved" && oldRepair?["status"]?.ToString() == "Assigned")
                 {
-                    if (!new[] { "REPAIR_TECHNICIAN", "TECHNICIAN" }.Any(caller.Roles.Contains)
+                    if (!caller.Roles.Contains("REPAIR_TECHNICIAN")
                         || oldRepair["staffId"]?.ToString() != actor.UserId.Value.ToString())
                     {
                         failure = Forbid();
@@ -1710,7 +1710,7 @@ internal sealed partial class DispatchOrderOperations(
                 : DispatchOrderCompletionPolicy.ReadSection($"[ON_SITE_REPAIR:{onSiteRepairUpdate}:ON_SITE_REPAIR]", "ON_SITE_REPAIR");
             var technicianStoresFailedOnsiteRepair = input.OnSiteRepair != null
                 && input.ReturnLocationId.HasValue
-                && new[] { "REPAIR_TECHNICIAN", "TECHNICIAN" }.Any(caller.Roles.Contains)
+                && caller.Roles.Contains("REPAIR_TECHNICIAN")
                 && previousOnsite?["status"]?.ToString() == "Assigned"
                 && previousOnsite["staffId"]?.ToString() == actor.UserId.Value.ToString()
                 && reviewedOnsite?["status"]?.ToString() == "Approved"
@@ -1731,7 +1731,7 @@ internal sealed partial class DispatchOrderOperations(
                 }
             }
             var approvedOnsiteFailure = input.OnSiteRepair != null
-                && (technicianStoresFailedOnsiteRepair || new[] { "BUSINESS_OWNER", "ADMIN", "MANAGER", "WAREHOUSE_MANAGER" }.Any(caller.Roles.Contains))
+                && (technicianStoresFailedOnsiteRepair || new[] { "BUSINESS_OWNER", "ADMIN" }.Any(caller.Roles.Contains))
                 && previousOnsite?["status"]?.ToString() is "Assigned" or "Reported"
                 && reviewedOnsite?["status"]?.ToString() == "Approved" && reviewedOnsite["repairResult"]?.ToString() == "Unrepairable";
             if (nextStatus == "Returned" && dispatch.Status is "Delivering" or "Returning" && !input.ReceiveIntoLiquidation
@@ -1743,8 +1743,8 @@ internal sealed partial class DispatchOrderOperations(
             var inspectionDecisions = new List<(OutboundOrderItem Item, DispatchReturnInspectionDto Result, WarehouseLocation Location)>();
             if (input.ReturnInspectionResults != null)
             {
-                var manager = new[] { "BUSINESS_OWNER", "ADMIN", "MANAGER", "WAREHOUSE_MANAGER" }.Any(caller.Roles.Contains);
-                if (!manager && (!new[] { "REPAIR_TECHNICIAN", "TECHNICIAN" }.Any(caller.Roles.Contains)
+                var manager = new[] { "BUSINESS_OWNER", "ADMIN" }.Any(caller.Roles.Contains);
+                if (!manager && (!caller.Roles.Contains("REPAIR_TECHNICIAN")
                     || existingReturn?["technicianId"]?.ToString() != actor.UserId.Value.ToString()))
                 {
                     failure = Forbid();

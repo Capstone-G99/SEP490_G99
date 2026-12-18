@@ -32,7 +32,7 @@ public sealed class BusinessInventoryController(ISender sender) : ControllerBase
     }
 
     [HttpGet("repair-material-requests")]
-    [Authorize(Roles = "BUSINESS_OWNER,ADMIN,MANAGER,WAREHOUSE_MANAGER,REPAIR_TECHNICIAN,WAREHOUSE_STAFF,STAFF")]
+    [Authorize(Roles = "BUSINESS_OWNER,ADMIN,REPAIR_TECHNICIAN,WAREHOUSE_STAFF")]
     public async Task<IActionResult> MaterialRequests(CancellationToken cancellationToken)
     {
         var query = new GetRepairMaterialRequestsQuery();
@@ -41,7 +41,7 @@ public sealed class BusinessInventoryController(ISender sender) : ControllerBase
     }
 
     [HttpPost("repairs/{id:long}/issue-materials")]
-    [Authorize(Roles = "WAREHOUSE_STAFF,STAFF,ADMIN,REPAIR_TECHNICIAN,BUSINESS_OWNER,MANAGER,WAREHOUSE_MANAGER")]
+    [Authorize(Roles = "WAREHOUSE_STAFF,ADMIN,REPAIR_TECHNICIAN,BUSINESS_OWNER")]
     public async Task<IActionResult> IssueMaterials(
         long id,
         CancellationToken cancellationToken,
@@ -53,7 +53,7 @@ public sealed class BusinessInventoryController(ISender sender) : ControllerBase
     }
 
     [HttpGet("repairs/{id:long}/review")]
-    [Authorize(Roles = "BUSINESS_OWNER,ADMIN,MANAGER,WAREHOUSE_MANAGER,REPAIR_TECHNICIAN")]
+    [Authorize(Roles = "BUSINESS_OWNER,ADMIN,REPAIR_TECHNICIAN")]
     public async Task<IActionResult> RepairReview(long id, CancellationToken cancellationToken)
     {
         var query = new GetRepairReviewQuery(id);
@@ -71,7 +71,7 @@ public sealed class BusinessInventoryController(ISender sender) : ControllerBase
     }
 
     [HttpGet("repair-materials")]
-    [Authorize(Roles = "BUSINESS_OWNER,ADMIN,MANAGER,WAREHOUSE_MANAGER,REPAIR_TECHNICIAN,WAREHOUSE_STAFF,STAFF")]
+    [Authorize(Roles = "BUSINESS_OWNER,ADMIN,REPAIR_TECHNICIAN,WAREHOUSE_STAFF")]
     public async Task<IActionResult> RepairMaterials(
         CancellationToken cancellationToken,
         [FromQuery] long? repairOrderId = null)
@@ -82,7 +82,7 @@ public sealed class BusinessInventoryController(ISender sender) : ControllerBase
     }
 
     [HttpGet("on-site-repair-materials")]
-    [Authorize(Roles = "BUSINESS_OWNER,ADMIN,MANAGER,WAREHOUSE_MANAGER,REPAIR_TECHNICIAN,WAREHOUSE_STAFF,STAFF")]
+    [Authorize(Roles = "BUSINESS_OWNER,ADMIN,REPAIR_TECHNICIAN,WAREHOUSE_STAFF")]
     public async Task<IActionResult> OnSiteRepairMaterials(CancellationToken cancellationToken)
     {
         var query = new GetOnSiteRepairMaterialsQuery(User.IsInRole("REPAIR_TECHNICIAN"));
@@ -91,7 +91,7 @@ public sealed class BusinessInventoryController(ISender sender) : ControllerBase
     }
 
     [HttpGet("spare-part-issues")]
-    [Authorize(Roles = "BUSINESS_OWNER,ADMIN,MANAGER,WAREHOUSE_MANAGER,REPAIR_TECHNICIAN,WAREHOUSE_STAFF,STAFF")]
+    [Authorize(Roles = "BUSINESS_OWNER,ADMIN,REPAIR_TECHNICIAN,WAREHOUSE_STAFF")]
     public async Task<IActionResult> SparePartIssues(CancellationToken cancellationToken)
     {
         var query = new GetSparePartIssuesQuery(User.IsInRole("REPAIR_TECHNICIAN"));
@@ -124,7 +124,7 @@ public sealed class BusinessInventoryController(ISender sender) : ControllerBase
     }
 
     [HttpGet("instrument-groups")]
-    [Authorize(Roles = "BUSINESS_OWNER,ADMIN,WAREHOUSE_STAFF,STAFF,REPAIR_TECHNICIAN,ACCOUNTANT,SALE_STAFF,SALE")]
+    [Authorize(Roles = "BUSINESS_OWNER,ADMIN,WAREHOUSE_STAFF,REPAIR_TECHNICIAN,SALE_STAFF")]
     public async Task<IActionResult> InstrumentGroups(CancellationToken cancellationToken)
     {
         var query = new GetInstrumentGroupsQuery();
@@ -145,7 +145,7 @@ public sealed class BusinessInventoryController(ISender sender) : ControllerBase
     }
 
     [HttpGet("part-groups")]
-    [Authorize(Roles = "BUSINESS_OWNER,ADMIN,WAREHOUSE_STAFF,STAFF,REPAIR_TECHNICIAN,ACCOUNTANT")]
+    [Authorize(Roles = "BUSINESS_OWNER,ADMIN,WAREHOUSE_STAFF,REPAIR_TECHNICIAN")]
     public async Task<IActionResult> PartGroups(CancellationToken cancellationToken)
     {
         var query = new GetPartGroupsQuery();
@@ -154,7 +154,7 @@ public sealed class BusinessInventoryController(ISender sender) : ControllerBase
     }
 
     [HttpGet("part-recommendations/{id:long}")]
-    [Authorize(Roles = "BUSINESS_OWNER,ADMIN,WAREHOUSE_STAFF,STAFF,REPAIR_TECHNICIAN")]
+    [Authorize(Roles = "BUSINESS_OWNER,ADMIN,WAREHOUSE_STAFF,REPAIR_TECHNICIAN")]
     public async Task<IActionResult> Recommendations(long id, int quantity, CancellationToken cancellationToken)
     {
         var query = new GetPartRecommendationsQuery(id, quantity);
@@ -163,7 +163,7 @@ public sealed class BusinessInventoryController(ISender sender) : ControllerBase
     }
 
     [HttpGet("assessments")]
-    [Authorize(Roles = "BUSINESS_OWNER,ADMIN,REPAIR_TECHNICIAN,MANAGER,WAREHOUSE_MANAGER")]
+    [Authorize(Roles = "BUSINESS_OWNER,ADMIN,REPAIR_TECHNICIAN")]
     public async Task<IActionResult> Assessments(
         [FromQuery] long? repairOrderId = null,
         [FromQuery] long? instrumentId = null,
@@ -175,7 +175,7 @@ public sealed class BusinessInventoryController(ISender sender) : ControllerBase
     }
 
     [HttpPost("assessments")]
-    [Authorize(Roles = "REPAIR_TECHNICIAN,ADMIN,BUSINESS_OWNER,MANAGER,WAREHOUSE_MANAGER")]
+    [Authorize(Roles = "REPAIR_TECHNICIAN,ADMIN,BUSINESS_OWNER")]
     public async Task<IActionResult> Assessment(
         CreateInstrumentAssessmentDto input,
         CancellationToken cancellationToken)
@@ -186,7 +186,7 @@ public sealed class BusinessInventoryController(ISender sender) : ControllerBase
     }
 
     [HttpPost("assessments/{id:long}/review")]
-    [Authorize(Roles = "BUSINESS_OWNER,ADMIN,MANAGER")]
+    [Authorize(Roles = "BUSINESS_OWNER,ADMIN")]
     public async Task<IActionResult> ReviewAssessment(
         long id,
         ReviewBusinessInventoryDto input,
@@ -198,7 +198,7 @@ public sealed class BusinessInventoryController(ISender sender) : ControllerBase
     }
 
     [HttpPost("repair-orders/{repairOrderId:long}/review-unrepairable")]
-    [Authorize(Roles = "BUSINESS_OWNER,ADMIN,MANAGER")]
+    [Authorize(Roles = "BUSINESS_OWNER,ADMIN")]
     public async Task<IActionResult> ReviewUnrepairableOrder(
         long repairOrderId,
         ReviewBusinessInventoryDto input,
@@ -210,7 +210,7 @@ public sealed class BusinessInventoryController(ISender sender) : ControllerBase
     }
 
     [HttpGet("returns")]
-    [Authorize(Roles = "BUSINESS_OWNER,ADMIN,ACCOUNTANT,WAREHOUSE_STAFF,STAFF,REPAIR_TECHNICIAN")]
+    [Authorize(Roles = "BUSINESS_OWNER,ADMIN,WAREHOUSE_STAFF,REPAIR_TECHNICIAN")]
     public async Task<IActionResult> Returns(CancellationToken cancellationToken)
     {
         var query = new GetCustomerReturnsQuery();
@@ -219,7 +219,7 @@ public sealed class BusinessInventoryController(ISender sender) : ControllerBase
     }
 
     [HttpPost("returns")]
-    [Authorize(Roles = "BUSINESS_OWNER,ADMIN,ACCOUNTANT")]
+    [Authorize(Roles = "BUSINESS_OWNER,ADMIN")]
     public async Task<IActionResult> RequestReturn(
         CreateCustomerReturnDto input,
         CancellationToken cancellationToken)
@@ -230,7 +230,7 @@ public sealed class BusinessInventoryController(ISender sender) : ControllerBase
     }
 
     [HttpPost("returns/{id:long}/receive")]
-    [Authorize(Roles = "WAREHOUSE_STAFF,STAFF,ADMIN")]
+    [Authorize(Roles = "WAREHOUSE_STAFF,ADMIN")]
     public async Task<IActionResult> ReceiveReturn(
         long id,
         ReceiveCustomerReturnDto input,
@@ -254,7 +254,7 @@ public sealed class BusinessInventoryController(ISender sender) : ControllerBase
     }
 
     [HttpGet("stocktakes")]
-    [Authorize(Roles = "BUSINESS_OWNER,ADMIN,WAREHOUSE_STAFF,STAFF")]
+    [Authorize(Roles = "BUSINESS_OWNER,ADMIN,WAREHOUSE_STAFF")]
     public async Task<IActionResult> Stocktakes(CancellationToken cancellationToken)
     {
         var query = new GetStocktakesQuery(User.IsInRole("BUSINESS_OWNER") || User.IsInRole("ADMIN"));
@@ -272,7 +272,7 @@ public sealed class BusinessInventoryController(ISender sender) : ControllerBase
     }
 
     [HttpPost("stocktakes/{id:long}/submit")]
-    [Authorize(Roles = "WAREHOUSE_STAFF,STAFF,ADMIN")]
+    [Authorize(Roles = "WAREHOUSE_STAFF,ADMIN")]
     public async Task<IActionResult> SubmitCount(
         long id,
         List<StocktakeCountDto> input,
@@ -298,9 +298,7 @@ public sealed class BusinessInventoryController(ISender sender) : ControllerBase
     private bool CanAssessOthers()
     {
         return User.IsInRole("ADMIN")
-            || User.IsInRole("BUSINESS_OWNER")
-            || User.IsInRole("MANAGER")
-            || User.IsInRole("WAREHOUSE_MANAGER");
+            || User.IsInRole("BUSINESS_OWNER");
     }
 
     private IActionResult MapResponse(Result<BusinessInventoryResponseDto> result)

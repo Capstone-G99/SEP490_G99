@@ -53,7 +53,7 @@ public sealed partial class BusinessInventoryRepository
 
     public async Task<Result<BusinessInventoryResponseDto>> CreateStocktakeAsync(CreateStocktakeDto input, CancellationToken ct)
     {
-        if (!await db.Users.AnyAsync(u => u.UserId == input.AssignedTo && u.IsActive && (u.Role.RoleCode == "WAREHOUSE_STAFF" || u.Role.RoleCode == "STAFF"), ct))
+        if (!await db.Users.AnyAsync(u => u.UserId == input.AssignedTo && u.IsActive && u.Role.RoleCode == "WAREHOUSE_STAFF", ct))
         {
             return BadRequest("Nhân viên kho không hợp lệ.");
         }

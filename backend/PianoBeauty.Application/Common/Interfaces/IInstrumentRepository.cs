@@ -5,6 +5,7 @@ namespace PianoBeauty.Application.Common.Interfaces;
 public interface IInstrumentRepository
 {
     Task<Instrument?> GetByIdAsync(long id);
+    Task<IEnumerable<long>> GetAuditUnlocatedIdsAsync(IReadOnlyCollection<long> ids, CancellationToken cancellationToken);
     Task<Instrument?> GetByIdWithDetailsAsync(long id);
     Task<Instrument?> GetByInventoryNumberAsync(string inventoryNumber);
     Task<Instrument?> GetBySerialNumberAsync(string serialNumber);

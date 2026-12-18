@@ -78,6 +78,11 @@ public sealed class LoginCommandHandler : IRequestHandler<LoginCommand, Result<L
                 "Email hoặc mật khẩu không chính xác", 401);
         }
 
+        if (user.Role == null || !Domain.RoleCodes.IsSupported(user.Role.RoleCode))
+        {
+            return Result<LoginResponseDto>.Failure("Vai trò của tài khoản không còn được hỗ trợ", 403);
+        }
+
         user.FailedLoginAttempts = 0;
         user.LockedUntil = null;
         await _userRepository.UpdateAsync(user, cancellationToken);

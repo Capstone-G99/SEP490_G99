@@ -1066,7 +1066,7 @@ export default function InstrumentManagement() {
     if (isSoldInstrument(item)) {
       return 'Đã rời kho';
     }
-    if (isMissingInstrument(item)) {
+    if (isMissingInstrument(item) || item.raw?.locationUnconfirmedByAudit) {
       return 'Không xác định';
     }
     const locId = item.locationId || item.raw?.locationId;
@@ -3592,7 +3592,8 @@ export default function InstrumentManagement() {
                 }
 
                 if (!loc) {
-                  const isMissing = isMissingInstrument(locationModalItem);
+                  const isMissing =
+                    isMissingInstrument(locationModalItem) || locationModalItem.raw?.locationUnconfirmedByAudit;
                   return (
                     <div className="im-loc-empty-state">
                       <div className="im-loc-empty-icon">
@@ -3945,7 +3946,7 @@ export default function InstrumentManagement() {
                             }
                           >
                             <span className="im-route-label">
-                              {event.type === 'PickingCompleted'
+                              {event.type === 'AuditLocationUnconfirmed' || event.type === 'PickingCompleted'
                                 ? 'Trạng thái:'
                                 : event.isCurrent
                                   ? 'Đang lưu kho tại:'

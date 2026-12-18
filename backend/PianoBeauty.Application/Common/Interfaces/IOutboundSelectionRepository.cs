@@ -2,6 +2,7 @@ namespace PianoBeauty.Application.Common.Interfaces;
 
 public interface IOutboundSelectionRepository
 {
+    Task<string?> GetAuditConflictAsync(IReadOnlyCollection<long> instrumentIds, CancellationToken ct);
     Task<long[]> RefreshAsync(long userId, Guid session, CancellationToken ct);
     Task<(bool Success, string? Error)> HoldAsync(
         long userId,

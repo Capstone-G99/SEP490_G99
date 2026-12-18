@@ -30,8 +30,8 @@ namespace PianoBeauty.API.IntegrationTests;
 /// </summary>
 public sealed class ReceivingEndpointsTests : IClassFixture<ReceivingWorkflowApiFactory>, IAsyncLifetime
 {
-    private const string ManagerRole = "WAREHOUSE_MANAGER";
-    private const string ReadOnlyRole = "WAREHOUSE_STAFF";
+    private const string ManagerRole = "ADMIN";
+    private const string ReadOnlyRole = "SALE_STAFF";
 
     private static readonly JsonSerializerOptions JsonOptions = new(JsonSerializerDefaults.Web);
 
@@ -465,7 +465,7 @@ public sealed class ReceivingEndpointsTests : IClassFixture<ReceivingWorkflowApi
         if (Skip)
             return;
 
-        // WAREHOUSE_STAFF only holds inventory.read.
+        // SALE_STAFF only holds inventory.read.
         var response = await ReadOnlyClient().PostAsJsonAsync(
             "/api/v1/receiving/records",
             CreateRecordBody());

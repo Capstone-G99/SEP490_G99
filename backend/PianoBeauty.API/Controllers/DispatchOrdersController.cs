@@ -9,11 +9,11 @@ namespace PianoBeauty.API.Controllers;
 
 [ApiController]
 [Route("api/v1/dispatch-orders")]
-[Authorize(Roles = "BUSINESS_OWNER,ADMIN,MANAGER,WAREHOUSE_MANAGER,WAREHOUSE_STAFF,STAFF,ACCOUNTANT,REPAIR_TECHNICIAN,TECHNICIAN,SALE_STAFF,SALE")]
+[Authorize(Roles = "BUSINESS_OWNER,ADMIN,WAREHOUSE_STAFF,REPAIR_TECHNICIAN,SALE_STAFF")]
 public sealed class DispatchOrdersController(ISender sender) : ControllerBase
 {
     [NonAction]
-    [Authorize(Roles = "BUSINESS_OWNER,ADMIN,MANAGER,WAREHOUSE_MANAGER,ACCOUNTANT,SALE_STAFF,SALE")]
+    [Authorize(Roles = "BUSINESS_OWNER,ADMIN,SALE_STAFF")]
     public async Task<IActionResult> ConfirmRefundItems(
         long id,
         ConfirmDispatchRefundDto input,
@@ -39,7 +39,7 @@ public sealed class DispatchOrdersController(ISender sender) : ControllerBase
         CancellationToken cancellationToken)
     {
         if ((input.PaymentStatus != null || input.DepositAmount.HasValue)
-            && !new[] { "BUSINESS_OWNER", "ADMIN", "MANAGER", "WAREHOUSE_MANAGER", "ACCOUNTANT", "SALE_STAFF", "SALE" }
+            && !new[] { "BUSINESS_OWNER", "ADMIN", "SALE_STAFF" }
                 .Any(User.IsInRole))
         {
             return Forbid();
@@ -62,7 +62,7 @@ public sealed class DispatchOrdersController(ISender sender) : ControllerBase
     }
 
     [HttpPost("{id:long}/onsite-liquidation")]
-    [Authorize(Roles = "REPAIR_TECHNICIAN,TECHNICIAN")]
+    [Authorize(Roles = "REPAIR_TECHNICIAN")]
     public async Task<IActionResult> StoreOnSiteFailure(
         long id,
         StoreOnSiteFailureDto input,
@@ -74,7 +74,7 @@ public sealed class DispatchOrdersController(ISender sender) : ControllerBase
     }
 
     [HttpGet("{id:long}/return-tasks")]
-    [Authorize(Roles = "BUSINESS_OWNER,ADMIN,WAREHOUSE_STAFF,STAFF")]
+    [Authorize(Roles = "BUSINESS_OWNER,ADMIN,WAREHOUSE_STAFF")]
     public async Task<IActionResult> GetReturnTasks(long id, CancellationToken cancellationToken)
     {
         var query = new GetDispatchReturnTasksQuery(id, GetActor());
@@ -83,7 +83,7 @@ public sealed class DispatchOrdersController(ISender sender) : ControllerBase
     }
 
     [HttpPost("{id:long}/return-arrived")]
-    [Authorize(Roles = "SALE_STAFF,SALE")]
+    [Authorize(Roles = "SALE_STAFF")]
     public async Task<IActionResult> ConfirmReturnArrival(
         long id,
         ConfirmDispatchReturnArrivalDto input,
@@ -107,7 +107,7 @@ public sealed class DispatchOrdersController(ISender sender) : ControllerBase
     }
 
     [HttpPost("{id:long}/store-return")]
-    [Authorize(Roles = "WAREHOUSE_STAFF,STAFF")]
+    [Authorize(Roles = "WAREHOUSE_STAFF")]
     public async Task<IActionResult> StoreReturnedRepair(
         long id,
         StoreDispatchReturnDto input,
@@ -119,7 +119,7 @@ public sealed class DispatchOrdersController(ISender sender) : ControllerBase
     }
 
     [HttpPost("{id:long}/warranty")]
-    [Authorize(Roles = "SALE_STAFF,SALE")]
+    [Authorize(Roles = "SALE_STAFF")]
     public async Task<IActionResult> CreateWarranty(
         long id,
         CreateDispatchWarrantyDto input,
@@ -131,7 +131,7 @@ public sealed class DispatchOrdersController(ISender sender) : ControllerBase
     }
 
     [HttpPost("{id:long}/warranty/{requestId}/report")]
-    [Authorize(Roles = "REPAIR_TECHNICIAN,TECHNICIAN")]
+    [Authorize(Roles = "REPAIR_TECHNICIAN")]
     public async Task<IActionResult> ReportWarranty(
         long id,
         string requestId,
@@ -145,10 +145,9 @@ public sealed class DispatchOrdersController(ISender sender) : ControllerBase
 
     private DispatchOrderActorDto GetActor()
     {
-        var roles = new[] { "BUSINESS_OWNER", "ADMIN", "MANAGER", "WAREHOUSE_MANAGER", "WAREHOUSE_STAFF", "STAFF",
-            "ACCOUNTANT", "REPAIR_TECHNICIAN", "TECHNICIAN", "SALE_STAFF", "SALE" }
+        var roles = PianoBeauty.Domain.RoleCodes.All
             .Where(User.IsInRole)
-                .ToArray();
+            .ToArray();
         return new(roles, User.Identity?.Name ?? "Người dùng");
     }
 

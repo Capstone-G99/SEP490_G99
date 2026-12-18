@@ -45,7 +45,7 @@ public sealed class WarehouseTransferTasksRepository(
         var staff = await db.Users
             .AsNoTracking()
             .Where(user => user.IsActive
-                    && (user.Role.RoleCode == "WAREHOUSE_STAFF" || user.Role.RoleCode == "STAFF"))
+                    && user.Role.RoleCode == "WAREHOUSE_STAFF")
                     .OrderBy(user => user.FullName)
                         .ThenBy(user => user.UserId)
                     .Select(user => new { user.UserId, user.FullName, user.Username })
@@ -92,7 +92,7 @@ public sealed class WarehouseTransferTasksRepository(
                 .AsNoTracking()
                 .Include(user => user.Role)
                 .SingleOrDefaultAsync(user => user.UserId == input.AssignedStaffId, ct);
-            if (staff is null || !staff.IsActive || staff.Role.RoleCode is not ("WAREHOUSE_STAFF" or "STAFF"))
+            if (staff is null || !staff.IsActive || staff.Role.RoleCode is not "WAREHOUSE_STAFF")
             {
                 return Error(400, "Chọn nhân viên kho đang hoạt động.");
             }
@@ -148,7 +148,7 @@ public sealed class WarehouseTransferTasksRepository(
         var staff = await db.Users
             .Include(u => u.Role)
             .SingleOrDefaultAsync(u => u.UserId == input.AssignedStaffId, ct);
-        if (staff is null || !staff.IsActive || staff.Role.RoleCode is not ("WAREHOUSE_STAFF" or "STAFF"))
+        if (staff is null || !staff.IsActive || staff.Role.RoleCode is not "WAREHOUSE_STAFF")
         {
             return Error(400, "Nhân viên được giao không phải tài khoản kho đang hoạt động.");
         }
@@ -245,7 +245,7 @@ public sealed class WarehouseTransferTasksRepository(
             var staff = await db.Users
                 .Include(u => u.Role)
                 .SingleOrDefaultAsync(u => u.UserId == actor.UserId, ct);
-            if (staff is null || !staff.IsActive || staff.Role.RoleCode is not ("WAREHOUSE_STAFF" or "STAFF"))
+            if (staff is null || !staff.IsActive || staff.Role.RoleCode is not "WAREHOUSE_STAFF")
             {
                 return OperationOutcome.Denied();
             }

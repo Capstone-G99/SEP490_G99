@@ -143,7 +143,7 @@ public sealed class OrderHandoversController : ControllerBase
     }
 
     [HttpPost("{id:long}/finalize")]
-    [Microsoft.AspNetCore.Authorization.Authorize(Roles = "SALE_STAFF,SALE")]
+    [Microsoft.AspNetCore.Authorization.Authorize(Roles = "SALE_STAFF")]
     public async Task<IActionResult> Finalize(long id, CancellationToken cancellationToken)
     {
         if (IsSale() && !await OwnsOrder(id, cancellationToken))
@@ -171,7 +171,7 @@ public sealed class OrderHandoversController : ControllerBase
 
     private bool IsSale()
     {
-        return User.IsInRole("SALE_STAFF") || User.IsInRole("SALE");
+        return User.IsInRole("SALE_STAFF");
     }
 
     private Task<bool> OwnsOrder(long id, CancellationToken cancellationToken)

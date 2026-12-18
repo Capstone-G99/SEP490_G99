@@ -123,6 +123,22 @@ if (string.IsNullOrWhiteSpace(jwtOptions.Issuer)
 builder.Services.AddAuthentication(JwtBearerDefaults.AuthenticationScheme)
     .AddJwtBearer(options =>
     {
+        options.Events = new JwtBearerEvents
+        {
+            OnTokenValidated = context =>
+            {
+                var roles = context.Principal?.Claims
+                    .Where(claim => claim.Type is System.Security.Claims.ClaimTypes.Role or "role")
+                    .Select(claim => claim.Value)
+                    .ToArray();
+                if (roles == null || roles.Length == 0 || !roles.All(PianoBeauty.Domain.RoleCodes.IsSupported))
+                {
+                    context.Fail("Unsupported role");
+                }
+
+                return Task.CompletedTask;
+            }
+        };
         options.TokenValidationParameters = new TokenValidationParameters
         {
             ValidateIssuer = true,

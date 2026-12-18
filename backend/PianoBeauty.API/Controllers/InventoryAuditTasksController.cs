@@ -102,8 +102,8 @@ public sealed class InventoryAuditTasksController(ISender sender) : ControllerBa
     private InventoryAuditActorDto GetActor()
     {
         return new(
-            User.IsInRole("BUSINESS_OWNER") || User.IsInRole("OWNER") || User.IsInRole("ADMIN"),
-            User.IsInRole("WAREHOUSE_STAFF") || User.IsInRole("STAFF"),
+            User.IsInRole("BUSINESS_OWNER") || User.IsInRole("ADMIN"),
+            User.IsInRole("WAREHOUSE_STAFF"),
             User.Identity?.Name ?? "Người dùng");
     }
 

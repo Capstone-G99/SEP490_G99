@@ -122,7 +122,7 @@ public sealed class WarehouseTransferTaskTests : IDisposable
     public async Task ManagerAssignsSwap_OnlyAssigneeCanComplete_BothMovesCommitOnce()
     {
         await SeedArrangement();
-        var manager = Controller(1, "MANAGER");
+        var manager = Controller(1, "ADMIN");
         var input = new PianoBeauty.Application.Features.WarehouseTransferTasks.ArrangementAssignment(
             Guid.NewGuid(),
             "MANUAL",
@@ -152,7 +152,7 @@ public sealed class WarehouseTransferTaskTests : IDisposable
     public async Task OutdatedArrangement_RejectsCompletionWithoutPartialMoves_AndCanBeCancelled()
     {
         await SeedArrangement();
-        var manager = Controller(1, "WAREHOUSE_MANAGER");
+        var manager = Controller(1, "ADMIN");
         var plan = new PianoBeauty.Application.Features.WarehouseTransferTasks.ArrangementAssignment(
             Guid.NewGuid(),
             "SMART",

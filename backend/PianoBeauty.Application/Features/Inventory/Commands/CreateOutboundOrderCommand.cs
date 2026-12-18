@@ -79,7 +79,7 @@ public sealed class CreateOutboundOrderCommandHandler
             return Result<OutboundOrderSummaryDto>.Failure("Nhân viên được phân công không hợp lệ", 400);
         }
 
-        if (staff.Role.RoleCode is not ("WAREHOUSE_STAFF" or "STAFF" or "REPAIR_TECHNICIAN" or "TECHNICIAN"))
+        if (staff.Role.RoleCode is not ("WAREHOUSE_STAFF" or "REPAIR_TECHNICIAN"))
         {
             return Result<OutboundOrderSummaryDto>.Failure("Nhân viên phụ trách đơn xuất phải là Nhân viên kho hoặc Kỹ thuật viên", 400);
         }
@@ -90,19 +90,19 @@ public sealed class CreateOutboundOrderCommandHandler
             if (request.Dto.TechnicianId.HasValue && request.Dto.TechnicianId.Value > 0)
             {
                 technician = await _users.GetByIdAsync(request.Dto.TechnicianId.Value, cancellationToken);
-                if (technician is null || !technician.IsActive || technician.Role.RoleCode is not ("REPAIR_TECHNICIAN" or "TECHNICIAN"))
+                if (technician is null || !technician.IsActive || technician.Role.RoleCode is not "REPAIR_TECHNICIAN")
                 {
                     return Result<OutboundOrderSummaryDto>.Failure("Kỹ thuật viên sửa chữa được chỉ định không hợp lệ", 400);
                 }
             }
-            else if (staff.Role.RoleCode is ("REPAIR_TECHNICIAN" or "TECHNICIAN"))
+            else if (staff.Role.RoleCode is "REPAIR_TECHNICIAN")
             {
                 technician = staff;
             }
             else
             {
                 var allUsers = await _users.GetAllAsync(cancellationToken);
-                technician = allUsers.FirstOrDefault(u => u.IsActive && u.Role.RoleCode is ("REPAIR_TECHNICIAN" or "TECHNICIAN"));
+                technician = allUsers.FirstOrDefault(u => u.IsActive && u.Role.RoleCode is "REPAIR_TECHNICIAN");
                 if (technician is null)
                 {
                     return Result<OutboundOrderSummaryDto>.Failure("Đơn xuất có đàn cũ chưa sửa chữa cần phân công Kỹ thuật viên sửa chữa (Repair Technician)", 400);

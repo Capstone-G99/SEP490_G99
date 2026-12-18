@@ -1,4 +1,5 @@
 import axiosClient from './axiosClient';
+import { getAccessToken } from './authStorage';
 import { API_ENDPOINTS } from './endpoints';
 
 const url = API_ENDPOINTS.outboundOrders;
@@ -23,6 +24,18 @@ const outboundOrderService = {
   async releaseSelection(session, instrumentId) {
     const path = `${url}/selection/${session}`;
     await axiosClient.delete(instrumentId == null ? path : `${path}/${instrumentId}`);
+  },
+  releaseOnExit(session) {
+    const token = getAccessToken();
+    if (!token) {
+      return;
+    }
+    const endpoint = axiosClient.getUri({ url: `${url}/selection/${session}` });
+    void fetch(endpoint, {
+      method: 'DELETE',
+      headers: { Authorization: `Bearer ${token}` },
+      keepalive: true,
+    }).catch(() => {});
   },
   async getById(id) {
     const { data } = await axiosClient.get(`${url}/${id}`);

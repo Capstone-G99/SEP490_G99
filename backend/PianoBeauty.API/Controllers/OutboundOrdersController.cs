@@ -42,7 +42,7 @@ public sealed class OutboundOrdersController : ControllerBase
     }
 
     [HttpPost]
-    [Microsoft.AspNetCore.Authorization.Authorize(Roles = "SALE_STAFF,SALE,BUSINESS_OWNER,OWNER,ADMIN,MANAGER,WAREHOUSE_MANAGER,WAREHOUSE_STAFF,STAFF")]
+    [Microsoft.AspNetCore.Authorization.Authorize(Roles = "SALE_STAFF,BUSINESS_OWNER,ADMIN,WAREHOUSE_STAFF")]
     public async Task<IActionResult> Create(
         [FromBody] CreateOutboundOrderDto dto,
         [FromQuery] Guid? selectionSession,
@@ -101,7 +101,7 @@ public sealed class OutboundOrdersController : ControllerBase
     }
 
     [HttpPut("{id:long}")]
-    [Microsoft.AspNetCore.Authorization.Authorize(Roles = "BUSINESS_OWNER,OWNER,ADMIN,MANAGER,WAREHOUSE_MANAGER,WAREHOUSE_STAFF,STAFF,REPAIR_TECHNICIAN,TECHNICIAN,SALE_STAFF,SALE")]
+    [Microsoft.AspNetCore.Authorization.Authorize(Roles = "BUSINESS_OWNER,ADMIN,WAREHOUSE_STAFF,REPAIR_TECHNICIAN,SALE_STAFF")]
     public async Task<IActionResult> Update(
         long id,
         [FromBody] UpdateOutboundOrderDto dto,
@@ -110,10 +110,10 @@ public sealed class OutboundOrdersController : ControllerBase
         var access = await _mediator.Send(new PrepareOutboundUpdateCommand(
             id,
             dto,
-            User.IsInRole("BUSINESS_OWNER") || User.IsInRole("OWNER") || User.IsInRole("ADMIN"),
+            User.IsInRole("BUSINESS_OWNER") || User.IsInRole("ADMIN"),
             IsSale(),
-                User.IsInRole("WAREHOUSE_STAFF") || User.IsInRole("STAFF")
-                || User.IsInRole("REPAIR_TECHNICIAN") || User.IsInRole("TECHNICIAN")), cancellationToken);
+                User.IsInRole("WAREHOUSE_STAFF")
+                || User.IsInRole("REPAIR_TECHNICIAN")), cancellationToken);
         if (access == OutboundUpdateAccess.Missing)
         {
             return NotFound();
@@ -141,7 +141,7 @@ public sealed class OutboundOrdersController : ControllerBase
     }
 
     [HttpPost("{id:long}/confirm-restock")]
-    [Microsoft.AspNetCore.Authorization.Authorize(Roles = "WAREHOUSE_STAFF,STAFF")]
+    [Microsoft.AspNetCore.Authorization.Authorize(Roles = "WAREHOUSE_STAFF")]
     [PermissionAuthorize(PermissionCodes.InventoryWrite)]
     public async Task<IActionResult> ConfirmRestock(long id, CancellationToken cancellationToken)
     {
@@ -150,7 +150,7 @@ public sealed class OutboundOrdersController : ControllerBase
     }
 
     [HttpPost("{id:long}/finalize")]
-    [Microsoft.AspNetCore.Authorization.Authorize(Roles = "SALE_STAFF,SALE")]
+    [Microsoft.AspNetCore.Authorization.Authorize(Roles = "SALE_STAFF")]
     public async Task<IActionResult> Finalize(long id, CancellationToken cancellationToken)
     {
         var result = await _mediator.Send(new FinalizeOrderHandoverCommand(id), cancellationToken);
@@ -170,7 +170,7 @@ public sealed class OutboundOrdersController : ControllerBase
     }
 
     [HttpPost("{id:long}/cancel-missing")]
-    [Microsoft.AspNetCore.Authorization.Authorize(Roles = "SALE_STAFF,SALE")]
+    [Microsoft.AspNetCore.Authorization.Authorize(Roles = "SALE_STAFF")]
     public async Task<IActionResult> CancelMissing(
         long id,
         [FromBody] CancelMissingRequest? input,
@@ -196,7 +196,7 @@ public sealed class OutboundOrdersController : ControllerBase
 
     private bool IsSale()
     {
-        return User.IsInRole("SALE_STAFF") || User.IsInRole("SALE");
+        return User.IsInRole("SALE_STAFF");
     }
 
     private Task<bool> OwnsOrder(long id, CancellationToken cancellationToken)

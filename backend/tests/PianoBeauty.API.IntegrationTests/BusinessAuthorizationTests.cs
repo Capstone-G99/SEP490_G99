@@ -30,10 +30,18 @@ public class BusinessAuthorizationTests : IClassFixture<ApiFactory>
         return client;
     }
 
+    [Fact]
+    public async Task SignedTokenWithUnsupportedRoleIsRejected()
+    {
+        using var client = Client(Guid.NewGuid().ToString("N"));
+        var response = await client.GetAsync("/api/v1/accounting/entries");
+        response.StatusCode.Should().Be(HttpStatusCode.Unauthorized);
+    }
+
     [Theory]
     [InlineData("WAREHOUSE_STAFF")]
     [InlineData("REPAIR_TECHNICIAN")]
-    [InlineData("WAREHOUSE_MANAGER")]
+    [InlineData("SALE_STAFF")]
     public async Task InventoryRolesCannotAccessAccounting(string role)
     {
         using var client = Client(role);
@@ -41,9 +49,9 @@ public class BusinessAuthorizationTests : IClassFixture<ApiFactory>
     }
 
     [Fact]
-    public async Task AccountantCannotConfigureSalary()
+    public async Task SaleStaffCannotConfigureSalary()
     {
-        using var client = Client("ACCOUNTANT");
+        using var client = Client("SALE_STAFF");
         (await client.PostAsJsonAsync("/api/v1/accounting/salaries", new
         {
             userId = 1,
@@ -69,7 +77,7 @@ public class BusinessAuthorizationTests : IClassFixture<ApiFactory>
     }
 
     [Theory]
-    [InlineData("ACCOUNTANT")]
+    [InlineData("SALE_STAFF")]
     [InlineData("WAREHOUSE_STAFF")]
     [InlineData("REPAIR_TECHNICIAN")]
     public async Task OnlyOwnerAndAdminCanConfigureInstrumentGroupSellingPrice(string role)
@@ -86,7 +94,6 @@ public class BusinessAuthorizationTests : IClassFixture<ApiFactory>
     }
 
     [Theory]
-    [InlineData("ACCOUNTANT")]
     [InlineData("WAREHOUSE_STAFF")]
     [InlineData("REPAIR_TECHNICIAN")]
     [InlineData("SALE_STAFF")]
@@ -123,9 +130,9 @@ public class BusinessAuthorizationTests : IClassFixture<ApiFactory>
     }
 
     [Fact]
-    public async Task AccountantCannotCreateOutboundOrder()
+    public async Task WarehouseStaffCannotCreateOutboundOrder()
     {
-        using var client = Client("ACCOUNTANT");
+        using var client = Client("WAREHOUSE_STAFF");
         (await client.PostAsJsonAsync("/api/v1/outbound-orders", new
         {
         }))

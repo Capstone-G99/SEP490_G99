@@ -20,6 +20,7 @@ public class InstrumentDto
     public string PriceGroupCondition => PianoBeauty.Domain.InstrumentPricing.ConditionKey(Condition);
     public string Status { get; set; } = null!;
     public long? LocationId { get; set; }
+    public bool LocationUnconfirmedByAudit { get; set; }
     public string? LocationCode { get; set; }
     public string? LocationName { get; set; }
     public string? Notes { get; set; }

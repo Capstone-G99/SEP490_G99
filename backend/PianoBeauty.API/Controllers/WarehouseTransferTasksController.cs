@@ -14,9 +14,8 @@ public sealed class WarehouseTransferTasksController(ISender sender) : Controlle
 {
     private TransferCaller GetCaller()
     {
-        var isOwner = User.IsInRole("BUSINESS_OWNER") || User.IsInRole("OWNER") || User.IsInRole("ADMIN");
-        var canArrange = isOwner || User.IsInRole("MANAGER") || User.IsInRole("WAREHOUSE_MANAGER");
-        return new TransferCaller(isOwner, canArrange, User.Identity?.Name);
+        var isOwner = User.IsInRole("BUSINESS_OWNER") || User.IsInRole("ADMIN");
+        return new TransferCaller(isOwner, isOwner, User.Identity?.Name);
     }
 
     [HttpGet]

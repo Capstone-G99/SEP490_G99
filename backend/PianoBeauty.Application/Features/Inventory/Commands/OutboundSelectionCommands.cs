@@ -74,6 +74,15 @@ public sealed class CreateSelectedOrderHandler(
         IRequest<Result<T>> command,
         CancellationToken ct)
     {
+        if (ids.Length > 0 && actor.UserId.HasValue)
+        {
+            var auditConflict = await selections.GetAuditConflictAsync(ids, ct);
+            if (auditConflict != null)
+            {
+                return Result<T>.Failure(auditConflict, 409);
+            }
+        }
+
         if (!await selections.ValidateAsync(session, actor.UserId, ids, ct))
         {
             return Result<T>.Failure("Giữ chỗ đã hết hạn hoặc đàn đang được chọn trong đơn khác. Vui lòng bỏ chọn rồi chọn lại.", 409);

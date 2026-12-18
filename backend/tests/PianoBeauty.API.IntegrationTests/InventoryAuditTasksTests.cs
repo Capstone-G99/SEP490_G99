@@ -640,6 +640,11 @@ public sealed class InventoryAuditTasksTests : IDisposable
         {
             InstrumentId = 20,
             InventoryNumber = "INS-20",
+            Model = new InstrumentModel
+            {
+                ModelName = "132SW",
+                Brand = new Brand { BrandName = "DIAPASON" }
+            },
             SerialNumber = "123",
             Condition = "Used",
             Status = "Available",
@@ -653,14 +658,38 @@ public sealed class InventoryAuditTasksTests : IDisposable
         report["findings"]!["wrongLocationInstruments"]![0]!["instrumentId"]!.GetValue<int>().Should().Be(20);
         report["findings"]!["lostCount"]!.GetValue<int>().Should().Be(0);
         report["findings"]!["lostInstruments"]!.AsArray().Should().BeEmpty();
-        await Controller(1, "BUSINESS_OWNER").Update(id, new()
+        (await db.Instruments.SingleAsync()).LocationId.Should().Be(21);
+        (await db.InventoryTransactions.AnyAsync()).Should().BeFalse();
+        Task(await Controller(1, "BUSINESS_OWNER").Update(id, new()
         {
             ["status"] = "approved"
-        });
+        }));
+        db.ChangeTracker.Clear();
         var piano = await db.Instruments.SingleAsync();
         piano.Status.Should().Be("Available");
-        piano.LocationId.Should().Be(21);
+        piano.LocationId.Should().BeNull();
         piano.Condition.Should().Be("Used");
+        var movement = await db.InventoryTransactions.SingleAsync();
+        movement.InstrumentId.Should().Be(20);
+        movement.FromLocationId.Should().Be(21);
+        movement.ToLocationId.Should().BeNull();
+        movement.TransactionType.Should().Be("AuditLocationUnconfirmed");
+        movement.ReferenceType.Should().Be("InventoryAudit");
+        movement.Notes.Should().Contain(id);
+        var repository = new InstrumentRepository(db);
+        (await repository.GetAuditUnlocatedIdsAsync([20], default)).Should().Equal(20L);
+        var selection = new OutboundSelectionRepository(db);
+        var conflict = await selection.GetAuditConflictAsync([20], default);
+        var submitted = DateTimeOffset.Parse(report["submittedAt"]!.ToString()).ToOffset(TimeSpan.FromHours(7));
+        conflict.Should().Contain("DIAPASON 132SW").And.Contain("serial 123").And.Contain("Staff")
+            .And.Contain($"gửi báo cáo lúc {submitted:HH:mm:ss dd/MM/yyyy}");
+        var groups = new InstrumentGroupRepository(db);
+        (await groups.GetPricedInstrumentsAsync(default)).Should().BeEmpty();
+
+        piano.LocationId = 21;
+        await db.SaveChangesAsync();
+        (await repository.GetAuditUnlocatedIdsAsync([20], default)).Should().BeEmpty();
+        (await selection.GetAuditConflictAsync([20], default)).Should().BeNull();
     }
 
     private async Task<string> AssignTraceTask()

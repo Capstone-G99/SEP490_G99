@@ -262,6 +262,17 @@ public class GetAllInstrumentsQueryHandler : IRequestHandler<GetAllInstrumentsQu
             .Take(pageSize)
             .ToList();
 
+        var unlocatedIds = pagedInstruments
+            .Where(instrument => instrument.LocationId == null)
+            .Select(instrument => instrument.InstrumentId)
+            .ToArray();
+        HashSet<long> unconfirmedIds = [];
+        if (unlocatedIds.Length > 0)
+        {
+            var ids = await _instrumentRepository.GetAuditUnlocatedIdsAsync(unlocatedIds, cancellationToken);
+            unconfirmedIds = ids.ToHashSet();
+        }
+
         var dtos = pagedInstruments
             .Select(i => new InstrumentDto
         {
@@ -282,6 +293,7 @@ public class GetAllInstrumentsQueryHandler : IRequestHandler<GetAllInstrumentsQu
             SellingPriceOverride = i.SellingPriceOverride,
             Status = i.Status,
             LocationId = i.LocationId,
+            LocationUnconfirmedByAudit = unconfirmedIds.Contains(i.InstrumentId),
             LocationCode = i.Location?.LocationCode,
             LocationName = i.Location?.LocationName,
             Notes = i.Notes,

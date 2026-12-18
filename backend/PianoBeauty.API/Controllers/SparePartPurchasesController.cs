@@ -7,7 +7,7 @@ namespace PianoBeauty.API.Controllers;
 
 [ApiController]
 [Route("api/v1/spare-part-purchases")]
-[Authorize(Roles = "BUSINESS_OWNER,OWNER")]
+[Authorize(Roles = "BUSINESS_OWNER")]
 public sealed class SparePartPurchasesController(ISender sender) : ControllerBase
 {
     [HttpGet]

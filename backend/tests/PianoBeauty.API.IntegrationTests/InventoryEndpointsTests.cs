@@ -29,9 +29,9 @@ namespace PianoBeauty.API.IntegrationTests;
 [Collection(ReceivingApiCollection.Name)]
 public sealed class InventoryEndpointsTests : IAsyncLifetime
 {
-    private const string ManagerRole = "WAREHOUSE_MANAGER";
-    private const string ReadOnlyRole = "WAREHOUSE_STAFF";
-    private const string AdjusterRole = "WAREHOUSE_CLERK";
+    private const string ManagerRole = "ADMIN";
+    private const string ReadOnlyRole = "SALE_STAFF";
+    private const string AdjusterRole = "WAREHOUSE_STAFF";
 
     private static readonly JsonSerializerOptions JsonOptions = new(JsonSerializerDefaults.Web);
 
@@ -732,7 +732,7 @@ public sealed class InventoryEndpointsTests : IAsyncLifetime
         // A JWT whose role holds no inventory permission proves the
         // PermissionPolicyProvider gate without adding another fixture role.
         var response = await _factory.CreateAuthenticatedClient(
-                _factory.Seeded.AdjusterUserId, "ROLE_WITHOUT_INVENTORY_PERMISSIONS")
+                _factory.Seeded.AdjusterUserId, "REPAIR_TECHNICIAN")
             .GetAsync("/api/v1/inventory/transactions");
 
         response.StatusCode.Should().Be(HttpStatusCode.Forbidden);

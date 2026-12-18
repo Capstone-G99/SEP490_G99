@@ -8,6 +8,27 @@ namespace PianoBeauty.Application.UnitTests.Features.Inventory;
 
 public class OutboundSelectionTests
 {
+    [Fact]
+    public async Task MissingInstrumentAfterSelectionBlocksCreationAndExplainsTheAudit()
+    {
+        var selections = new Mock<IOutboundSelectionRepository>();
+        var actor = new Mock<ICurrentUserService>();
+        actor.SetupGet(user => user.UserId).Returns(7);
+        var sender = new Mock<ISender>(MockBehavior.Strict);
+        var session = Guid.NewGuid();
+        var dto = new CreateOutboundOrderDto { Items = [new() { InstrumentId = 42 }] };
+        const string message = "DIAPASON 132SW (serial 90892) không được tìm thấy khi kiểm kê.";
+        selections.Setup(repo => repo.GetAuditConflictAsync(new long[] { 42 }, default)).ReturnsAsync(message);
+        selections.Setup(repo => repo.ValidateAsync(session, 7, new long[] { 42 }, default)).ReturnsAsync(true);
+
+        var handler = new CreateSelectedOrderHandler(selections.Object, actor.Object, sender.Object);
+        var result = await handler.Handle(new CreateSelectedOutboundOrderCommand(dto, session), default);
+
+        result.StatusCode.Should().Be(409);
+        result.Error.Should().Be(message);
+        sender.VerifyNoOtherCalls();
+    }
+
     [Theory]
     [InlineData(false, false, 409)]
     [InlineData(true, false, 400)]

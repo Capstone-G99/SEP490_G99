@@ -43,12 +43,12 @@ public sealed class InventoryAuditStockUpdater(PianoBeautyDbContext db)
     {
         return status?.Trim().ToLowerInvariant() is "lost" or "không tìm thấy" or "bị mất";
     }
-    private static bool HasUnfoundInstrument(JsonObject task, JsonObject report)
+    private static IEnumerable<JsonObject> UnfoundInstruments(JsonObject task, JsonObject report)
     {
         return ((report["items"] ?? task["items"]) as JsonArray ?? new JsonArray())
             .OfType<JsonObject>()
             .Where(item => Text(item, "type") == "INSTRUMENT")
-            .Any(item => report["instrumentResults"]?[Text(item, "instrumentId")] is JsonObject result
+            .Where(item => report["instrumentResults"]?[Text(item, "instrumentId")] is JsonObject result
                 && Text(result, "conditionStatus") is "wrong_location" or "lost"
                 && Text(result["locationTrace"] as JsonObject ?? new JsonObject(), "outcome") != "found");
     }
@@ -84,7 +84,7 @@ public sealed class InventoryAuditStockUpdater(PianoBeautyDbContext db)
             application = await db.InventoryAuditStockApplications.SingleOrDefaultAsync(a => a.ReportId == reportId, ct);
             var previousChanges = application == null ? [] : JsonSerializer.Deserialize<List<Change>>(application.ChangesJson, Json) ?? [];
             if (application != null && (previousChanges.Any(change => change.InstrumentId.HasValue)
-                || (!InventoryAuditInstrumentLocations.HasCompletedTrace(report) && !HasUnfoundInstrument(task, report))))
+                || (!InventoryAuditInstrumentLocations.HasCompletedTrace(report) && !UnfoundInstruments(task, report).Any())))
             {
                 return;
             }
@@ -270,21 +270,29 @@ public sealed class InventoryAuditStockUpdater(PianoBeautyDbContext db)
 
             var locationMoves = await new InventoryAuditInstrumentLocations(db).Plan(task, report, application?.AppliedAt, ct);
 
-            // Older audit reports recorded only `wrong_location`/`lost` without a
-            // location trace. They are still authoritative once the Owner approves
-            // the report, so clear the stale slot and mark the piano as not found.
+            // A confirmed destination from another trace takes precedence over absence at the original slot.
             var plannedInstrumentIds = locationMoves.Select(move => move.Instrument.InstrumentId).ToHashSet();
-            var legacyUnfoundItems = ((report["items"] ?? task["items"]) as JsonArray ?? new JsonArray())
-                .OfType<JsonObject>()
-                .Where(item => Text(item, "type") == "INSTRUMENT")
-                .Where(item => report["instrumentResults"]?[Text(item, "instrumentId")] is JsonObject result
-                    && Text(result, "conditionStatus") == "lost"
-                    && Text(result["locationTrace"] as JsonObject ?? new JsonObject(), "outcome") != "found")
+            var legacyUnfoundItems = UnfoundInstruments(task, report)
                 .Where(item => Id(item, "instrumentId") is long id && !plannedInstrumentIds.Contains(id))
                 .ToList();
             if (legacyUnfoundItems.Count > 0)
             {
                 var legacyIds = legacyUnfoundItems.Select(item => Id(item, "instrumentId")!.Value).ToList();
+                // An older approved report must not clear a slot that was assigned again later.
+                var since = application?.AppliedAt;
+                if (DateTime.TryParse(Text(report, "submittedAt"), CultureInfo.InvariantCulture,
+                    DateTimeStyles.AdjustToUniversal | DateTimeStyles.AssumeUniversal, out var submittedAt))
+                {
+                    since = submittedAt;
+                }
+
+                if (since.HasValue && await db.InventoryTransactions.AnyAsync(entry =>
+                    legacyIds.Contains(entry.InstrumentId) && entry.TransactionDate > since.Value
+                    && (entry.FromLocationId != null || entry.ToLocationId != null), ct))
+                {
+                    throw new StockConflict("Đàn đã di chuyển sau khi kiểm kê. Cần kiểm kê lại trước khi cập nhật vị trí.");
+                }
+
                 var instruments = await db.Instruments
                     .Where(instrument => legacyIds.Contains(instrument.InstrumentId))
                     .ToDictionaryAsync(instrument => instrument.InstrumentId, ct);
@@ -306,7 +314,9 @@ public sealed class InventoryAuditStockUpdater(PianoBeautyDbContext db)
                         throw new StockConflict("Đàn hoặc vị trí đang được giữ chỗ cho sửa chữa/soạn hàng. Cần kiểm kê lại.");
                     }
 
-                    locationMoves.Add(new InventoryAuditInstrumentLocations.Move(instrument, expectedLocationId, null, true));
+                    var result = report["instrumentResults"]![Text(item, "instrumentId")]!.AsObject();
+                    var markLost = Text(result, "conditionStatus") == "lost";
+                    locationMoves.Add(new InventoryAuditInstrumentLocations.Move(instrument, expectedLocationId, null, markLost));
                 }
             }
 

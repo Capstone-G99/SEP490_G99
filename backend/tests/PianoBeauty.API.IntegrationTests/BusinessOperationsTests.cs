@@ -356,7 +356,7 @@ public partial class BusinessOperationsTests : IAsyncLifetime
             });
         db.Add(order);
         await Save(db);
-        var accounting = As(new AccountingController(ControllerTestSender.Create(db, new Actor(1))), "ACCOUNTANT");
+        var accounting = As(new AccountingController(ControllerTestSender.Create(db, new Actor(1))), "BUSINESS_OWNER");
 
         (await accounting.Delivery(1, default)).Should().BeOfType<OkResult>();
 
@@ -414,9 +414,9 @@ public partial class BusinessOperationsTests : IAsyncLifetime
         };
         db.Add(item);
         await Save(db);
-        var accounting = As(new AccountingController(ControllerTestSender.Create(db, new Actor(1))), "ACCOUNTANT");
+        var accounting = As(new AccountingController(ControllerTestSender.Create(db, new Actor(1))), "BUSINESS_OWNER");
         (await accounting.RecordCash(new("sale", 1, "In", "SalePayment", 100, DateTime.UtcNow, 1, null, "Retail", ""), default)).Should().BeOfType<OkObjectResult>();
-        var request = As(BusinessInventoryControllerFactory.Create(db, new Actor(1)), "ACCOUNTANT");
+        var request = As(BusinessInventoryControllerFactory.Create(db, new Actor(1)), "BUSINESS_OWNER");
         (await request.RequestReturn(new("return", 1, "Changed mind"), default)).Should().BeOfType<OkResult>();
         var record = await db.CustomerReturns.SingleAsync();
         var warehouse = As(BusinessInventoryControllerFactory.Create(db, new Actor(1)), "WAREHOUSE_STAFF");

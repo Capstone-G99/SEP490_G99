@@ -41,7 +41,7 @@ public sealed class GetOutboundOrdersQueryHandler
 
     public static bool IsRepairTechnician(User? user)
     {
-        return user?.Role?.RoleCode is "REPAIR_TECHNICIAN" or "TECHNICIAN";
+        return user?.Role?.RoleCode is "REPAIR_TECHNICIAN";
     }
 
     private static string EffectiveStatus(OutboundOrder order)

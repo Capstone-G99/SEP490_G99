@@ -136,7 +136,7 @@ public sealed class UpdateOutboundOrderCommandHandler : IRequestHandler<UpdateOu
         var newlyPickedItems = new List<OutboundOrderItem>();
         var currentActor = _currentUser?.UserId is long currentUserId && _users is not null
             ? await _users.GetByIdAsync(currentUserId, cancellationToken) : null;
-        var isWarehouseStaff = currentActor?.Role?.RoleCode?.Trim().ToUpperInvariant() is "WAREHOUSE_STAFF" or "STAFF";
+        var isWarehouseStaff = currentActor?.Role?.RoleCode?.Trim().ToUpperInvariant() is "WAREHOUSE_STAFF";
 
         if (request.Dto.Items is not null && request.Dto.Items.Count > 0)
         {
@@ -471,7 +471,7 @@ public sealed class UpdateOutboundOrderCommandHandler : IRequestHandler<UpdateOu
         var accessoryQuantitiesChanged = accessoriesToSave is not null &&
             (HasAccessoryAddition(previousAccessories.Where(item => item.Notes?.Contains("[REMOVED_FROM_HANDOVER]", StringComparison.Ordinal) != true), accessoriesToSave)
             || HasAccessoryAddition(accessoriesToSave, previousAccessories.Where(item => item.Notes?.Contains("[REMOVED_FROM_HANDOVER]", StringComparison.Ordinal) != true)));
-        var saleChangedProducts = currentActor?.Role?.RoleCode?.Trim().ToUpperInvariant() is "SALE_STAFF" or "SALE"
+        var saleChangedProducts = currentActor?.Role?.RoleCode?.Trim().ToUpperInvariant() is "SALE_STAFF"
             && newStatus != "Cancelled" && (itemsToRemove.Count > 0 || instrumentsToAdd.Count > 0 || accessoryQuantitiesChanged);
         if (accessoriesToSave is not null)
         {
@@ -569,7 +569,7 @@ public sealed class UpdateOutboundOrderCommandHandler : IRequestHandler<UpdateOu
                 return Result<OutboundOrderSummaryDto>.Failure("Nhân viên được phân công không hợp lệ", 400);
             }
 
-            if (targetStaff.Role.RoleCode is not ("WAREHOUSE_STAFF" or "STAFF" or "REPAIR_TECHNICIAN" or "TECHNICIAN"))
+            if (targetStaff.Role.RoleCode is not ("WAREHOUSE_STAFF" or "REPAIR_TECHNICIAN"))
             {
                 return Result<OutboundOrderSummaryDto>.Failure("Nhân viên phụ trách đơn xuất phải là Nhân viên kho hoặc Kỹ thuật viên", 400);
             }
@@ -582,7 +582,7 @@ public sealed class UpdateOutboundOrderCommandHandler : IRequestHandler<UpdateOu
         if (request.Dto.TechnicianId.HasValue && request.Dto.TechnicianId.Value > 0 && _users != null)
         {
             targetTechnician = await _users.GetByIdAsync(request.Dto.TechnicianId.Value, cancellationToken);
-            if (targetTechnician is null || !targetTechnician.IsActive || targetTechnician.Role.RoleCode is not ("REPAIR_TECHNICIAN" or "TECHNICIAN"))
+            if (targetTechnician is null || !targetTechnician.IsActive || targetTechnician.Role.RoleCode is not "REPAIR_TECHNICIAN")
             {
                 return Result<OutboundOrderSummaryDto>.Failure("Kỹ thuật viên sửa chữa được chỉ định không hợp lệ", 400);
             }
@@ -609,7 +609,7 @@ public sealed class UpdateOutboundOrderCommandHandler : IRequestHandler<UpdateOu
                 var sourceTechnician = _users == null
                                     ? null
                                     : await _users.GetByIdAsync(sourceRepair.TechnicianId, cancellationToken);
-                if (_users != null && sourceTechnician?.Role?.RoleCode is not ("REPAIR_TECHNICIAN" or "TECHNICIAN"))
+                if (_users != null && sourceTechnician?.Role?.RoleCode is not "REPAIR_TECHNICIAN")
                 {
                     continue;
                 }
@@ -619,7 +619,7 @@ public sealed class UpdateOutboundOrderCommandHandler : IRequestHandler<UpdateOu
             }
         }
         if (!inspectionTechnicianId.HasValue
-            && order.AssignedStaff?.Role?.RoleCode is ("REPAIR_TECHNICIAN" or "TECHNICIAN"))
+            && order.AssignedStaff?.Role?.RoleCode is "REPAIR_TECHNICIAN")
         {
             inspectionTechnicianId = order.AssignedTo;
         }
@@ -633,7 +633,7 @@ public sealed class UpdateOutboundOrderCommandHandler : IRequestHandler<UpdateOu
 
         if (string.Equals(newStatus, "Picking", StringComparison.OrdinalIgnoreCase) && _currentUser?.UserId != null && _users != null)
         {
-            if (currentActor?.Role?.RoleCode is ("WAREHOUSE_STAFF" or "STAFF"))
+            if (currentActor?.Role?.RoleCode is "WAREHOUSE_STAFF")
             {
                 order.AssignedTo = currentActor.UserId;
                 order.AssignedStaff = currentActor;
@@ -1657,7 +1657,7 @@ public sealed class SwapOutboundOrderItemCommandHandler : IRequestHandler<SwapOu
                         techId = ro.TechnicianId;
                     }
                 }
-                else if (order.AssignedStaff?.Role?.RoleCode is ("REPAIR_TECHNICIAN" or "TECHNICIAN"))
+                else if (order.AssignedStaff?.Role?.RoleCode is "REPAIR_TECHNICIAN")
                 {
                     techId = order.AssignedTo ?? actor;
                 }

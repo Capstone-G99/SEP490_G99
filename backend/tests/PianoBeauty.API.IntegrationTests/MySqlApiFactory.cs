@@ -228,22 +228,10 @@ public class MySqlApiFactory : WebApplicationFactory<Program>, IAsyncLifetime
             await context.SaveChangesAsync();
         }
 
-        var managerRole = await EnsureRoleAsync("WAREHOUSE_MANAGER", "Warehouse Manager");
-        var readOnlyRole = await EnsureRoleAsync("WAREHOUSE_STAFF", "Warehouse Staff");
-        // Fixture-only role: stands in for the warehouse staff who may FILE an
-        // adjustment (inventory.write) but still need a manager to approve it
-        // (specs/user-roles.md §4 — "Stock Discrepancy / Approve Stock
-        // Adjustment" is Full for WAREHOUSE_MANAGER only). It exists purely to
-        // prove the approve gate is role-based, so it is not part of the
-        // production role set in AGENT.md §3.
-        var adjusterRole = await EnsureRoleAsync("WAREHOUSE_CLERK", "Warehouse Clerk");
-        // UC-58A fixture roles: the Business Owner who creates/assigns placement
-        // tasks, and a legacy STAFF member who executes them. The legacy code is
-        // used on purpose — the backend keeps accepting it during the role
-        // migration, and it keeps the seeded WAREHOUSE_STAFF role free of
-        // inventory.write (which InventoryEndpointsTests relies on).
+        var managerRole = await EnsureRoleAsync("ADMIN", "Admin");
+        var readOnlyRole = await EnsureRoleAsync("SALE_STAFF", "Sales Staff");
+        var adjusterRole = await EnsureRoleAsync("WAREHOUSE_STAFF", "Warehouse Staff");
         var ownerRole = await EnsureRoleAsync("BUSINESS_OWNER", "Business Owner");
-        var placementStaffRole = await EnsureRoleAsync("STAFF", "Warehouse Staff (legacy)");
 
         await EnsureRolePermissionsAsync(
             managerRole,
@@ -255,8 +243,6 @@ public class MySqlApiFactory : WebApplicationFactory<Program>, IAsyncLifetime
         await EnsureRolePermissionsAsync(adjusterRole, inventoryReadPermission, inventoryWritePermission);
         // The Business Owner creates and assigns placement tasks (UC-58A).
         await EnsureRolePermissionsAsync(ownerRole, inventoryReadPermission, inventoryWritePermission);
-        // The assigned staff member starts, confirms and completes the task.
-        await EnsureRolePermissionsAsync(placementStaffRole, inventoryReadPermission, inventoryWritePermission);
 
         async Task<User> EnsureUserAsync(
             string username,
@@ -294,7 +280,7 @@ public class MySqlApiFactory : WebApplicationFactory<Program>, IAsyncLifetime
             "placement.staff",
                 "placement.staff@pianobeauty.local",
                 "Placement Staff",
-                placementStaffRole);
+                adjusterRole);
 
         var supplier = await context.Suppliers.SingleOrDefaultAsync(s => s.SupplierCode == "SUP-TEST");
         if (supplier is null)
@@ -512,7 +498,7 @@ public sealed class SeededIds
         get; init;
     }
 
-    /// <summary>Warehouse Staff account with the legacy <c>STAFF</c> role.</summary>
+    /// <summary>Warehouse Staff account with the <c>WAREHOUSE_STAFF</c> role.</summary>
     public long PlacementStaffUserId
     {
         get; init;

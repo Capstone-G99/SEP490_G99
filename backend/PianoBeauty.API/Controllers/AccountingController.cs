@@ -7,7 +7,7 @@ namespace PianoBeauty.API.Controllers;
 
 [ApiController]
 [Route("api/v1/accounting")]
-[Authorize(Roles = "BUSINESS_OWNER,ADMIN,ACCOUNTANT")]
+[Authorize(Roles = "BUSINESS_OWNER,ADMIN")]
 public sealed class AccountingController(ISender sender) : ControllerBase
 {
     [HttpPost("orders/{id:long}/reconcile-history")]

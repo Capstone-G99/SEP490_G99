@@ -34,6 +34,7 @@ import {
   warehouseLocationService,
 } from '../../api/masterDataService';
 import outboundOrderService from '../../api/outboundOrderService';
+import { releaseAfterReload, trackSelection } from '../../api/outboundSelectionSession';
 import accessoryService from '../../api/accessoryService';
 import { apiErrorMessage } from '../../api/apiError';
 import { getCurrentUser } from '../../api/authService';
@@ -45,6 +46,7 @@ import DeliveryAddressPicker from '../../components/common/DeliveryAddressPicker
 import './CreateOutboundOrderModal.css';
 
 const MOBILE_HANDOVER_VIEWPORT = '(max-width: 760px)';
+const previousSelectionReleased = releaseAfterReload(outboundOrderService.releaseSelection);
 
 function HandoverInfoSection({ id, title, icon: Icon, collapsed, onToggle, onReveal, children }) {
   const isCollapsed = collapsed;
@@ -401,7 +403,7 @@ export default function CreateOutboundOrderModal({
             'in-repair',
             'in_repair',
           ];
-          return item.sellingPrice != null && !excluded.includes(st);
+          return item.locationId != null && item.sellingPrice != null && !excluded.includes(st);
         });
 
         // Deduplicate by instrumentId
@@ -731,6 +733,7 @@ export default function CreateOutboundOrderModal({
       return;
     }
     const session = globalThis.crypto.randomUUID();
+    const stopTracking = trackSelection(session, outboundOrderService.releaseOnExit);
     selectionSession.current = session;
     setHeldByOthers(new Set());
     setUnavailableItems(new Set());
@@ -741,6 +744,10 @@ export default function CreateOutboundOrderModal({
       }
       refreshing = true;
       try {
+        await previousSelectionReleased;
+        if (selectionSession.current !== session) {
+          return;
+        }
         const ids = await outboundOrderService.refreshSelection(session);
         if (selectionSession.current === session) {
           setHeldByOthers(new Set(ids));
@@ -755,6 +762,7 @@ export default function CreateOutboundOrderModal({
     const timer = window.setInterval(refresh, 2000);
     return () => {
       window.clearInterval(timer);
+      stopTracking();
       selectionSession.current = null;
       pendingSelection.current = null;
       setSelectionBusy(false);

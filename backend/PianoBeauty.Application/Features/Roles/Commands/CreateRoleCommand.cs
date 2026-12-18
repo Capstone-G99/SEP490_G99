@@ -23,6 +23,11 @@ public sealed class CreateRoleCommandHandler : IRequestHandler<CreateRoleCommand
         CancellationToken cancellationToken)
     {
         var roleCode = request.Dto.RoleCode.Trim().ToUpperInvariant();
+        if (!Domain.RoleCodes.IsSupported(roleCode))
+        {
+            return Result<RoleDto>.Failure("Mã vai trò không được hỗ trợ", 400);
+        }
+
         var roleName = request.Dto.RoleName.Trim();
 
         if (await _roleRepository.ExistsByCodeAsync(roleCode, cancellationToken: cancellationToken))

@@ -105,7 +105,7 @@ public sealed class DispatchOrderRepository(PianoBeautyDbContext db, ICurrentUse
             CancellationToken ct = default)
     {
         var operations = new DispatchOrderOperations(db, currentUser, actor);
-        if (dispatchId.HasValue && actor.Roles.Any(role => role is "SALE_STAFF" or "SALE")
+        if (dispatchId.HasValue && actor.Roles.Any(role => role is "SALE_STAFF")
             && !await operations.SaleOwnsDispatch(dispatchId.Value, ct))
         {
             return Result<DispatchOrderResponseDto>.Failure("KhÃ´ng cÃ³ quyá»n truy cáº­p Ä‘Æ¡n hÃ ng nÃ y.", 403);

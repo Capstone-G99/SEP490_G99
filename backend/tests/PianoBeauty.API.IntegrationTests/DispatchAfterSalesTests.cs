@@ -57,9 +57,9 @@ public partial class BusinessOperationsTests
         await Save(db);
         var sale = As(DispatchControllerFactory.Create(db, new Actor(1)), "SALE_STAFF");
         (await sale.Update(id, new(0, Status: "Delivered"), default)).Should().BeOfType<ConflictObjectResult>();
-        var other = As(DispatchControllerFactory.Create(db, new Actor(2)), "TECHNICIAN");
+        var other = As(DispatchControllerFactory.Create(db, new Actor(2)), "REPAIR_TECHNICIAN");
         (await other.StoreOnSiteFailure(id, new(0, 7), default)).Should().BeOfType<ForbidResult>();
-        var tech = As(DispatchControllerFactory.Create(db, new Actor(1)), "TECHNICIAN");
+        var tech = As(DispatchControllerFactory.Create(db, new Actor(1)), "REPAIR_TECHNICIAN");
         (await tech.StoreOnSiteFailure(id, new(0, 1), default)).Should().BeOfType<BadRequestObjectResult>();
         (await tech.StoreOnSiteFailure(id, new(0, 7), default)).Should().BeOfType<BadRequestObjectResult>();
         (await tech.StoreOnSiteFailure(id, new(0, 7, [new(90, 1)]), default)).Should().BeOfType<BadRequestObjectResult>();
@@ -422,7 +422,6 @@ public partial class BusinessOperationsTests
 
     [Theory]
     [InlineData("SALE_STAFF")]
-    [InlineData("SALE")]
     public async Task SalesRequestsOnSiteRepairAndOnlySalesCanAssignTechnician(string salesRole)
     {
         await using var db = Database();
@@ -444,7 +443,7 @@ public partial class BusinessOperationsTests
         (await sale.Update(id, new(0, OnSiteRepair: request.ToJsonString()), default)).Should().BeOfType<OkObjectResult>();
         request["status"] = "Assigned";
         request["staffId"] = 1;
-        foreach (var role in new[] { "BUSINESS_OWNER", "ADMIN", "WAREHOUSE_STAFF", "TECHNICIAN" })
+        foreach (var role in new[] { "BUSINESS_OWNER", "ADMIN", "WAREHOUSE_STAFF", "REPAIR_TECHNICIAN" })
         {
             var other = As(DispatchControllerFactory.Create(db, new Actor(1)), role);
             (await other.Update(id, new(1, OnSiteRepair: request.ToJsonString()), default)).Should().BeOfType<ForbidResult>();

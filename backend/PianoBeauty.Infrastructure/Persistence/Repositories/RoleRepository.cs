@@ -18,6 +18,7 @@ public sealed class RoleRepository : IRoleRepository
         CancellationToken cancellationToken = default)
     {
         return await _context.Roles
+            .Where(role => Domain.RoleCodes.All.Contains(role.RoleCode))
             .Include(role => role.RolePermissions)
             .ThenInclude(rolePermission => rolePermission.Permission)
             .SingleOrDefaultAsync(role => role.RoleId == roleId, cancellationToken);
@@ -27,6 +28,7 @@ public sealed class RoleRepository : IRoleRepository
         CancellationToken cancellationToken = default)
     {
         return await _context.Roles
+            .Where(role => Domain.RoleCodes.All.Contains(role.RoleCode))
             .Include(role => role.RolePermissions)
             .ThenInclude(rolePermission => rolePermission.Permission)
             .OrderBy(role => role.RoleCode)

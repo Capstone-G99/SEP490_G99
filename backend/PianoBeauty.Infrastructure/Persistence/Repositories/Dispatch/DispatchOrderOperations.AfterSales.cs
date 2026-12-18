@@ -257,7 +257,7 @@ internal sealed partial class DispatchOrderOperations
 
         var data = DispatchOrderCompletionPolicy.ReadSection(dispatch.OutboundOrder.WorkflowData, "DIRECT_RETURN");
         var assignedStaffId = JsonInteger(data?["warehouseStaffId"]);
-        var canViewAsStaff = new[] { "WAREHOUSE_STAFF", "STAFF" }.Any(caller.Roles.Contains)
+        var canViewAsStaff = caller.Roles.Contains("WAREHOUSE_STAFF")
             && (!assignedStaffId.HasValue || assignedStaffId == actor.UserId);
         if (!IsAfterSalesOwner() && !canViewAsStaff)
         {
@@ -362,7 +362,7 @@ internal sealed partial class DispatchOrderOperations
     {
         return ChangeAfterSales(id, input.Revision, async (dispatch, data, token) =>
         {
-            if (!new[] { "SALE_STAFF", "SALE" }.Any(caller.Roles.Contains))
+            if (!caller.Roles.Contains("SALE_STAFF"))
             {
                 return Forbid();
             }
@@ -406,7 +406,7 @@ internal sealed partial class DispatchOrderOperations
             var technician = await db.Users
                 .Include(u => u.Role)
                 .SingleOrDefaultAsync(u => u.UserId == input.TechnicianId, token);
-            if (technician?.IsActive != true || technician.Role.RoleCode is not ("REPAIR_TECHNICIAN" or "TECHNICIAN"))
+            if (technician?.IsActive != true || technician.Role.RoleCode is not "REPAIR_TECHNICIAN")
             {
                 return BadRequest("Chọn KTV đang hoạt động, đúng vai trò.");
             }
@@ -414,7 +414,7 @@ internal sealed partial class DispatchOrderOperations
             var warehouseStaff = await db.Users
                 .Include(u => u.Role)
                 .SingleOrDefaultAsync(u => u.UserId == input.WarehouseStaffId, token);
-            if (warehouseStaff?.IsActive != true || warehouseStaff.Role.RoleCode is not ("WAREHOUSE_STAFF" or "STAFF"))
+            if (warehouseStaff?.IsActive != true || warehouseStaff.Role.RoleCode is not "WAREHOUSE_STAFF")
             {
                 return BadRequest("Chọn nhân viên kho đang hoạt động, đúng vai trò.");
             }
@@ -554,7 +554,7 @@ internal sealed partial class DispatchOrderOperations
         return ChangeAfterSales(id, input.Revision, async (dispatch, data, token) =>
         {
             var assignedStaffId = JsonInteger(data["warehouseStaffId"]);
-            if (!new[] { "WAREHOUSE_STAFF", "STAFF" }.Any(caller.Roles.Contains)
+            if (!caller.Roles.Contains("WAREHOUSE_STAFF")
                 || (assignedStaffId.HasValue && assignedStaffId != actor.UserId))
             {
                 return Forbid();

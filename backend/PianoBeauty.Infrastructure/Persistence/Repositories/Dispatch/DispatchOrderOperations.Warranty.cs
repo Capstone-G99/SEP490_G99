@@ -108,7 +108,7 @@ internal sealed partial class DispatchOrderOperations
                 var technician = await db.Users
                     .Include(u => u.Role)
                     .SingleOrDefaultAsync(u => u.UserId == input.TechnicianId, ct);
-                if (technician?.IsActive != true || technician.Role.RoleCode is not ("TECHNICIAN" or "REPAIR_TECHNICIAN"))
+                if (technician?.IsActive != true || technician.Role.RoleCode is not "REPAIR_TECHNICIAN")
                 {
                     failure = BadRequest("Chọn kỹ thuật viên đang hoạt động.");
                     return;

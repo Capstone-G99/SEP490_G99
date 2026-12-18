@@ -51,8 +51,7 @@ public class ApproveStockAdjustmentCommandHandler
     ///     <c>Damaged</c> → <b>giữ nguyên</b> <c>Status</c>, chỉ ghi lý do vào
     ///     <c>InstrumentTransaction.Notes</c> và <c>Instrument.Notes</c>.
     ///   - Lưu ý: hạn mức duyệt theo giá trị (MSG17 / "Direct Stock Adjustment
-    ///     Approval Limit") chưa implement trong v1 vì không có entity
-    ///     <c>WAREHOUSE_MANAGER</c> — xem TODO trong specs/domains.md §6.
+    ///     Approval Limit") chưa implement trong v1.
     ///   - Bất kỳ lỗi nào → rollback, phiếu vẫn <c>Pending</c>.
     /// Trả 200 khi thành công, 401/404/409 khi vi phạm rule.
     /// </summary>
