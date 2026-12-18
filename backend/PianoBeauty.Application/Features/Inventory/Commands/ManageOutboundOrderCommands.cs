@@ -87,7 +87,74 @@ public sealed class UpdateOutboundOrderCommandHandler : IRequestHandler<UpdateOu
             "cancelled" => "Cancelled",
             _ => request.Dto.Status.Trim()
         };
-        if (newStatus == "Cancelled" && string.IsNullOrWhiteSpace(System.Text.RegularExpressions.Regex.Replace(
+
+        var plan = new UpdatePlan(newStatus);
+
+        if (await ValidateTransitionAsync(order, request, plan, oldStatus, cancellationToken) is { } transitionError)
+        {
+            return transitionError;
+        }
+
+        var now = DateTime.UtcNow;
+        var actor = _currentUser?.UserId ?? order.CreatedBy;
+        var currentActor = _currentUser?.UserId is long currentUserId && _users is not null
+            ? await _users.GetByIdAsync(currentUserId, cancellationToken) : null;
+
+        var itemError = await ApplyItemResultsAsync(order, request, plan, oldStatus, currentActor, cancellationToken)
+            ?? await PlanInstrumentChangesAsync(order, request, plan)
+            ?? await ValidateInspectionAsync(order, request, plan, cancellationToken)
+            ?? await ValidateCompletionAsync(order, plan, oldStatus);
+        if (itemError is not null)
+        {
+            return itemError;
+        }
+
+        PrepareAccessories(order, request, plan);
+
+        if (await PlanAccessoryStockAsync(plan, cancellationToken) is { } stockError)
+        {
+            return stockError;
+        }
+
+        ResolveAssignmentStatus(order, plan, oldStatus, currentActor);
+        ApplyOrderDetails(order, request, plan, code, now);
+
+        if (await AssignStaffAsync(order, request, plan, currentActor, cancellationToken) is { } assignmentError)
+        {
+            return assignmentError;
+        }
+
+        await _uow.ExecuteInTransactionAsync(ct =>
+            PersistUpdateAsync(order, request, plan, oldStatus, now, actor, ct), cancellationToken);
+
+        return Result<OutboundOrderSummaryDto>.Success(GetOutboundOrdersQueryHandler.Map(order));
+    }
+
+    private sealed class UpdatePlan(string status)
+    {
+        public string NewStatus { get; set; } = status;
+        public List<OutboundOrderItem> NewlyMissingItems { get; } = [];
+        public List<OutboundOrderItem> NewlyPickedItems { get; } = [];
+        public List<Instrument> InstrumentsToAdd { get; } = [];
+        public List<OutboundOrderItem> ItemsToRemove { get; } = [];
+        public List<(Accessory Accessory, int StockChange)> AccessoryChanges { get; } = [];
+        public List<OutboundAccessoryItemDto> PreviousAccessories { get; set; } = [];
+        public List<OutboundAccessoryItemDto> PendingRemovedAccessories { get; } = [];
+        public List<OutboundAccessoryItemDto>? AccessoriesToSave { get; set; }
+        public bool SaleChangedProducts { get; set; }
+        public bool RequiresReassignment { get; set; }
+        public User? TargetTechnician { get; set; }
+        public long? InspectionTechnicianId { get; set; }
+    }
+
+    private async Task<Result<OutboundOrderSummaryDto>?> ValidateTransitionAsync(
+        OutboundOrder order,
+        UpdateOutboundOrderCommand request,
+        UpdatePlan plan,
+        string oldStatus,
+        CancellationToken cancellationToken)
+    {
+        if (plan.NewStatus == "Cancelled" && string.IsNullOrWhiteSpace(System.Text.RegularExpressions.Regex.Replace(
             request.Dto.Notes ?? string.Empty,
                 @"^Lý do hủy đơn:\s*",
                 string.Empty,
@@ -96,14 +163,11 @@ public sealed class UpdateOutboundOrderCommandHandler : IRequestHandler<UpdateOu
             return Result<OutboundOrderSummaryDto>.Failure("Vui lòng nhập lý do hủy đơn xuất hàng", 400);
         }
 
-        if (oldStatus == "PendingReview" && newStatus is "Picking" or "Inspected" or "Completed")
+        if (oldStatus == "PendingReview" && plan.NewStatus is "Picking" or "Inspected" or "Completed")
         {
             return Result<OutboundOrderSummaryDto>.Failure("Owner cần phân công phần hàng bổ sung trước khi nhân viên tiếp tục soạn hàng", 409);
         }
 
-        // Older supplemental tasks only recorded the handover code in Notes.
-        // Restore their association before assigning or reviewing the order so
-        // a completed preparation is not replaced by another technician task.
         if (order.Items.Any(item => !item.RepairOrderId.HasValue))
         {
             var repairs = await _uow.RepairOrders.GetByInstrumentIdsAsync(
@@ -117,11 +181,8 @@ public sealed class UpdateOutboundOrderCommandHandler : IRequestHandler<UpdateOu
             }
         }
 
-        // Requiring an assignee belongs to the Owner approval transition. An
-        // existing waiting-picking order may still be unassigned while its Sale
-        // creator corrects customer or product information.
         if (string.Equals(oldStatus, "PendingReview", StringComparison.OrdinalIgnoreCase)
-            && string.Equals(newStatus, "Assigned", StringComparison.OrdinalIgnoreCase))
+            && string.Equals(plan.NewStatus, "Assigned", StringComparison.OrdinalIgnoreCase))
         {
             if (!order.AssignedTo.HasValue && (!request.Dto.AssignedTo.HasValue || request.Dto.AssignedTo.Value <= 0))
             {
@@ -129,13 +190,17 @@ public sealed class UpdateOutboundOrderCommandHandler : IRequestHandler<UpdateOu
             }
         }
 
+        return null;
+    }
 
-        var now = DateTime.UtcNow;
-        var actor = _currentUser?.UserId ?? order.CreatedBy;
-        var newlyMissingItems = new List<OutboundOrderItem>();
-        var newlyPickedItems = new List<OutboundOrderItem>();
-        var currentActor = _currentUser?.UserId is long currentUserId && _users is not null
-            ? await _users.GetByIdAsync(currentUserId, cancellationToken) : null;
+    private async Task<Result<OutboundOrderSummaryDto>?> ApplyItemResultsAsync(
+        OutboundOrder order,
+        UpdateOutboundOrderCommand request,
+        UpdatePlan plan,
+        string oldStatus,
+        User? currentActor,
+        CancellationToken cancellationToken)
+    {
         var isWarehouseStaff = currentActor?.Role?.RoleCode?.Trim().ToUpperInvariant() is "WAREHOUSE_STAFF";
 
         if (request.Dto.Items is not null && request.Dto.Items.Count > 0)
@@ -160,7 +225,7 @@ public sealed class UpdateOutboundOrderCommandHandler : IRequestHandler<UpdateOu
                             || !string.Equals(item.Status, "pass", StringComparison.OrdinalIgnoreCase)
                             || !string.Equals(item.Instrument?.Status, "Reserved", StringComparison.OrdinalIgnoreCase)))
                     {
-                        newlyPickedItems.Add(item);
+                        plan.NewlyPickedItems.Add(item);
                     }
 
                     var canSyncCompletedRepair = false;
@@ -177,8 +242,6 @@ public sealed class UpdateOutboundOrderCommandHandler : IRequestHandler<UpdateOu
                             return Result<OutboundOrderSummaryDto>.Failure("Báo cáo kiểm định đã được gửi hoặc đang xử lý; không thể cập nhật kết quả tại đơn xuất.", 409);
                         }
 
-                        // Picking a completed repair confirms warehouse readiness;
-                        // it does not revise the technician's report or its parts.
                         if (!canSyncCompletedRepair && _repairParts != null
                             && (await _repairParts.GetAllAsync(repairOrderId: item.RepairOrderId.Value, cancellationToken: cancellationToken)).Count > 0)
                         {
@@ -203,14 +266,20 @@ public sealed class UpdateOutboundOrderCommandHandler : IRequestHandler<UpdateOu
                     if (InventoryLifecycle.IsLostReport(itemDto.Status)
                         && (!wasMissing || !string.Equals(item.Instrument?.Status, "Lost", StringComparison.OrdinalIgnoreCase)))
                     {
-                        newlyMissingItems.Add(item);
+                        plan.NewlyMissingItems.Add(item);
                     }
                 }
             }
         }
 
-        var instrumentsToAdd = new List<PianoBeauty.Domain.Entities.Instrument>();
-        var itemsToRemove = new List<PianoBeauty.Domain.Entities.OutboundOrderItem>();
+        return null;
+    }
+
+    private async Task<Result<OutboundOrderSummaryDto>?> PlanInstrumentChangesAsync(
+        OutboundOrder order,
+        UpdateOutboundOrderCommand request,
+        UpdatePlan plan)
+    {
 
         if (request.Dto.InstrumentIds is not null)
         {
@@ -221,7 +290,6 @@ public sealed class UpdateOutboundOrderCommandHandler : IRequestHandler<UpdateOu
                 .Select(x => x.InstrumentId)
                     .ToList();
 
-            // Keep reported missing or damaged rows as incident history when Sale edits the order.
             var idsToRemove = currentIds
                 .Except(newIds)
                 .Where(id => !order.Items.Any(item =>
@@ -233,7 +301,7 @@ public sealed class UpdateOutboundOrderCommandHandler : IRequestHandler<UpdateOu
             {
                 var item = order.Items.First(x => x.InstrumentId == id && !x.ReplacedByItemId.HasValue
                     && x.Notes?.Contains("[REMOVED_FROM_HANDOVER]", StringComparison.Ordinal) != true);
-                itemsToRemove.Add(item);
+                plan.ItemsToRemove.Add(item);
             }
 
             foreach (var id in idsToAdd)
@@ -249,11 +317,20 @@ public sealed class UpdateOutboundOrderCommandHandler : IRequestHandler<UpdateOu
                     return Result<OutboundOrderSummaryDto>.Failure($"Nhạc cụ '{instrument.InventoryNumber}' không sẵn sàng để xuất kho", 409);
                 }
 
-                instrumentsToAdd.Add(instrument);
+                plan.InstrumentsToAdd.Add(instrument);
             }
         }
 
-        if (newStatus is "Inspected" or "Completed" && order.Items.Any(i => !i.ReplacedByItemId.HasValue
+        return null;
+    }
+
+    private async Task<Result<OutboundOrderSummaryDto>?> ValidateInspectionAsync(
+        OutboundOrder order,
+        UpdateOutboundOrderCommand request,
+        UpdatePlan plan,
+        CancellationToken cancellationToken)
+    {
+        if (plan.NewStatus is "Inspected" or "Completed" && order.Items.Any(i => !i.ReplacedByItemId.HasValue
             && i.Notes?.Contains("[REMOVED_FROM_HANDOVER]", StringComparison.Ordinal) != true
             && InventoryLifecycle.NormalizeCondition(i.Instrument?.Condition) == "Unrepairable"
             && InventoryLifecycle.IsDamageReport(i.Status)))
@@ -261,7 +338,7 @@ public sealed class UpdateOutboundOrderCommandHandler : IRequestHandler<UpdateOu
             return Result<OutboundOrderSummaryDto>.Failure("Nhạc cụ Chờ thanh lý chỉ được chọn Đạt hoặc Mất", 400);
         }
 
-        if (newStatus == "Inspected")
+        if (plan.NewStatus == "Inspected")
         {
             static bool HasFinalInspection(string? status) =>
                 string.Equals(status, "pass", StringComparison.OrdinalIgnoreCase)
@@ -283,14 +360,10 @@ public sealed class UpdateOutboundOrderCommandHandler : IRequestHandler<UpdateOu
                     var repair = await _uow.RepairOrders.GetByIdAsync(item.RepairOrderId.Value, cancellationToken);
                     if (string.Equals(repair?.Status, "UNREPAIRABLE", StringComparison.OrdinalIgnoreCase))
                     {
-                        // The technician's final conclusion is not a warehouse pick.
                         item.Status = "unrepairable";
                         continue;
                     }
                 }
-                // RepairOrder COMPLETED chỉ có nghĩa đàn đã sẵn sàng để kho
-                // nhặt. Không được coi đó là kết quả soạn hàng; từng dòng vẫn
-                // phải được Warehouse Staff xác nhận pass/Đã nhặt.
                 allInstrumentResultsCompleted = false;
                 break;
             }
@@ -300,18 +373,20 @@ public sealed class UpdateOutboundOrderCommandHandler : IRequestHandler<UpdateOu
                 .Where(i => i.Status?.Trim().ToLowerInvariant() is "pass" or "missing")
                 .Select(i => i.OrderHandoverItemId)
                 .ToHashSet();
-            // OrderHandovers was retired. The legacy request field now carries
-            // AccessoryId while the accessory plan lives in OutboundOrder.WorkflowData.
             var allAccessoryResultsCompleted = accessoryItems.All(i => reportedAccessoryIds.Contains(i.AccessoryId));
 
-            // Lưu phần kết quả vừa gửi nhưng chỉ kết thúc soạn hàng khi toàn bộ
-            // đàn (bao gồm phần KTV) và phụ kiện đều đã có kết quả cuối cùng.
             if (!allInstrumentResultsCompleted || !allAccessoryResultsCompleted)
             {
-                newStatus = "Picking";
+                plan.NewStatus = "Picking";
             }
         }
-        if (newStatus == "Completed")
+
+        return null;
+    }
+
+    private async Task<Result<OutboundOrderSummaryDto>?> ValidateCompletionAsync(OutboundOrder order, UpdatePlan plan, string oldStatus)
+    {
+        if (plan.NewStatus == "Completed")
         {
             if (oldStatus != "Inspected")
             {
@@ -319,7 +394,7 @@ public sealed class UpdateOutboundOrderCommandHandler : IRequestHandler<UpdateOu
             }
 
             var activeItems = order.Items
-                .Where(i => !i.ReplacedByItemId.HasValue && !itemsToRemove.Contains(i)
+                .Where(i => !i.ReplacedByItemId.HasValue && !plan.ItemsToRemove.Contains(i)
                             && i.Notes?.Contains("[REMOVED_FROM_HANDOVER]", StringComparison.Ordinal) != true)
                                 .ToList();
             if (activeItems.Any(i => !string.Equals(i.Status, "pass", StringComparison.OrdinalIgnoreCase)
@@ -337,7 +412,7 @@ public sealed class UpdateOutboundOrderCommandHandler : IRequestHandler<UpdateOu
                 return Result<OutboundOrderSummaryDto>.Failure("Cần ít nhất 1 sản phẩm Đủ trong kết quả soạn hàng mới được duyệt xuất", 409);
             }
 
-            if (instrumentsToAdd.Count > 0)
+            if (plan.InstrumentsToAdd.Count > 0)
             {
                 return Result<OutboundOrderSummaryDto>.Failure("Sản phẩm thay thế phải được soạn lại trước khi duyệt xuất", 409);
             }
@@ -351,16 +426,23 @@ public sealed class UpdateOutboundOrderCommandHandler : IRequestHandler<UpdateOu
                 }
             }
         }
-        if (itemsToRemove.Any(i => InventoryLifecycle.IsLostReport(i.Status) || InventoryLifecycle.IsDamageReport(i.Status)))
+        if (plan.ItemsToRemove.Any(i => InventoryLifecycle.IsLostReport(i.Status) || InventoryLifecycle.IsDamageReport(i.Status)))
         {
             return Result<OutboundOrderSummaryDto>.Failure("Dùng thao tác Đổi sản phẩm để giữ báo cáo và lịch sử đàn mất/hỏng", 409);
         }
 
-        var previousAccessories = GetOutboundOrderByIdQueryHandler
+        return null;
+    }
+
+    private static void PrepareAccessories(
+        OutboundOrder order,
+        UpdateOutboundOrderCommand request,
+        UpdatePlan plan)
+    {
+        plan.PreviousAccessories = GetOutboundOrderByIdQueryHandler
             .ReadAccessories(order.WorkflowData)
             .ToList();
-        var pendingRemovedAccessories = new List<OutboundAccessoryItemDto>();
-        var accessoriesToSave = request.Dto.Accessories;
+        plan.AccessoriesToSave = request.Dto.Accessories;
         if (request.Dto.InstrumentIds is not null)
         {
             var selectedInstrumentIds = request.Dto.InstrumentIds.ToHashSet();
@@ -369,7 +451,7 @@ public sealed class UpdateOutboundOrderCommandHandler : IRequestHandler<UpdateOu
                     && !InventoryLifecycle.IsLostReport(item.Status) && !InventoryLifecycle.IsDamageReport(item.Status))
                 .Select(item => item.InstrumentId)
                     .ToHashSet();
-            foreach (var accessory in previousAccessories.Where(item => item.Notes?.Contains("[REMOVED_FROM_HANDOVER]", StringComparison.Ordinal) != true))
+            foreach (var accessory in plan.PreviousAccessories.Where(item => item.Notes?.Contains("[REMOVED_FROM_HANDOVER]", StringComparison.Ordinal) != true))
             {
                 var attachment = System.Text.RegularExpressions.Regex.Match(
                     accessory.Notes ?? "",
@@ -392,7 +474,7 @@ public sealed class UpdateOutboundOrderCommandHandler : IRequestHandler<UpdateOu
                     continue;
                 }
 
-                pendingRemovedAccessories.Add(new OutboundAccessoryItemDto
+                plan.PendingRemovedAccessories.Add(new OutboundAccessoryItemDto
                 {
                     AccessoryId = accessory.AccessoryId,
                     Quantity = pickedQuantity,
@@ -400,9 +482,9 @@ public sealed class UpdateOutboundOrderCommandHandler : IRequestHandler<UpdateOu
                     Notes = $"{accessory.Notes}\n[REMOVED_FROM_HANDOVER]\n[RESTOCK_PENDING]"
                 });
             }
-            if (accessoriesToSave is not null || itemsToRemove.Count > 0)
+            if (plan.AccessoriesToSave is not null || plan.ItemsToRemove.Count > 0)
             {
-                accessoriesToSave = (accessoriesToSave ?? GetOutboundOrderByIdQueryHandler
+                plan.AccessoriesToSave = (plan.AccessoriesToSave ?? GetOutboundOrderByIdQueryHandler
                     .ReadAccessories(order.WorkflowData)
                     .ToList())
                             .Where(item =>
@@ -417,15 +499,18 @@ public sealed class UpdateOutboundOrderCommandHandler : IRequestHandler<UpdateOu
                                 .ToList();
             }
         }
-        var accessoryChanges = new List<(Accessory Accessory, int StockChange)>();
-        if (accessoriesToSave is not null)
+    }
+
+    private async Task<Result<OutboundOrderSummaryDto>?> PlanAccessoryStockAsync(UpdatePlan plan, CancellationToken cancellationToken)
+    {
+        if (plan.AccessoriesToSave is not null)
         {
-            if (accessoriesToSave.Any(item => item.AccessoryId <= 0 || item.Quantity <= 0))
+            if (plan.AccessoriesToSave.Any(item => item.AccessoryId <= 0 || item.Quantity <= 0))
             {
                 return Result<OutboundOrderSummaryDto>.Failure("Số lượng phụ kiện không hợp lệ", 400);
             }
 
-            var previous = previousAccessories
+            var previous = plan.PreviousAccessories
                 .Where(item => item.Notes?.Contains("[RESTOCKED]", StringComparison.Ordinal) != true
                     && item.Notes?.Contains("[RESTOCK_PENDING]", StringComparison.Ordinal) != true)
                 .GroupBy(item => item.AccessoryId)
@@ -438,10 +523,10 @@ public sealed class UpdateOutboundOrderCommandHandler : IRequestHandler<UpdateOu
                     return missing.Success && int.TryParse(missing.Groups[1].Value, out var available)
                         ? Math.Clamp(available, 0, item.Quantity) : item.Quantity;
                 }));
-            var requested = accessoriesToSave
+            var requested = plan.AccessoriesToSave
                 .GroupBy(item => item.AccessoryId)
                 .ToDictionary(group => group.Key, group => group.Sum(item => item.Quantity));
-            var pending = pendingRemovedAccessories
+            var pending = plan.PendingRemovedAccessories
                 .GroupBy(item => item.AccessoryId)
                 .ToDictionary(group => group.Key, group => group.Sum(item => item.Quantity));
             foreach (var id in previous.Keys.Union(requested.Keys))
@@ -463,43 +548,60 @@ public sealed class UpdateOutboundOrderCommandHandler : IRequestHandler<UpdateOu
                     return Result<OutboundOrderSummaryDto>.Failure($"Số lượng tồn kho phụ kiện '{accessory.AccessoryName}' không hợp lệ", 409);
                 }
 
-                accessoryChanges.Add((accessory, delta));
+                plan.AccessoryChanges.Add((accessory, delta));
             }
         }
-        var accessoriesAdded = accessoriesToSave is not null
-            && HasAccessoryAddition(previousAccessories.Where(item => item.Notes?.Contains("[REMOVED_FROM_HANDOVER]", StringComparison.Ordinal) != true), accessoriesToSave);
-        var accessoryQuantitiesChanged = accessoriesToSave is not null &&
-            (HasAccessoryAddition(previousAccessories.Where(item => item.Notes?.Contains("[REMOVED_FROM_HANDOVER]", StringComparison.Ordinal) != true), accessoriesToSave)
-            || HasAccessoryAddition(accessoriesToSave, previousAccessories.Where(item => item.Notes?.Contains("[REMOVED_FROM_HANDOVER]", StringComparison.Ordinal) != true)));
-        var saleChangedProducts = currentActor?.Role?.RoleCode?.Trim().ToUpperInvariant() is "SALE_STAFF"
-            && newStatus != "Cancelled" && (itemsToRemove.Count > 0 || instrumentsToAdd.Count > 0 || accessoryQuantitiesChanged);
-        if (accessoriesToSave is not null)
+
+        return null;
+    }
+
+    private static void ResolveAssignmentStatus(
+        OutboundOrder order,
+        UpdatePlan plan,
+        string oldStatus,
+        User? currentActor)
+    {
+        var accessoriesAdded = plan.AccessoriesToSave is not null
+            && HasAccessoryAddition(plan.PreviousAccessories.Where(item => item.Notes?.Contains("[REMOVED_FROM_HANDOVER]", StringComparison.Ordinal) != true), plan.AccessoriesToSave);
+        var accessoryQuantitiesChanged = plan.AccessoriesToSave is not null &&
+            (HasAccessoryAddition(plan.PreviousAccessories.Where(item => item.Notes?.Contains("[REMOVED_FROM_HANDOVER]", StringComparison.Ordinal) != true), plan.AccessoriesToSave)
+            || HasAccessoryAddition(plan.AccessoriesToSave, plan.PreviousAccessories.Where(item => item.Notes?.Contains("[REMOVED_FROM_HANDOVER]", StringComparison.Ordinal) != true)));
+        plan.SaleChangedProducts = currentActor?.Role?.RoleCode?.Trim().ToUpperInvariant() is "SALE_STAFF"
+            && plan.NewStatus != "Cancelled" && (plan.ItemsToRemove.Count > 0 || plan.InstrumentsToAdd.Count > 0 || accessoryQuantitiesChanged);
+        if (plan.AccessoriesToSave is not null)
         {
-            accessoriesToSave.AddRange(previousAccessories.Where(item => item.Notes?.Contains("[REMOVED_FROM_HANDOVER]", StringComparison.Ordinal) == true));
+            plan.AccessoriesToSave.AddRange(plan.PreviousAccessories.Where(item => item.Notes?.Contains("[REMOVED_FROM_HANDOVER]", StringComparison.Ordinal) == true));
         }
 
-        accessoriesToSave?.AddRange(pendingRemovedAccessories);
+        plan.AccessoriesToSave?.AddRange(plan.PendingRemovedAccessories);
         var keepPendingDispatch = oldStatus == "PendingDispatch";
         var returnPickingToWaiting = (oldStatus is "Picking" or "Inspected" or "Assigned")
-            && order.AssignedTo.HasValue && (instrumentsToAdd.Count > 0 || accessoriesAdded);
-        var requiresReassignment = !keepPendingDispatch && !returnPickingToWaiting
-            && (instrumentsToAdd.Count > 0 || accessoriesAdded);
+            && order.AssignedTo.HasValue && (plan.InstrumentsToAdd.Count > 0 || accessoriesAdded);
+        plan.RequiresReassignment = !keepPendingDispatch && !returnPickingToWaiting
+            && (plan.InstrumentsToAdd.Count > 0 || accessoriesAdded);
         if (keepPendingDispatch)
         {
-            newStatus = "PendingDispatch";
+            plan.NewStatus = "PendingDispatch";
         }
         else if (returnPickingToWaiting)
         {
-            // Warehouse must pick the newly added piano, but the existing
-            // assignment remains valid. Removing a piano alone keeps Picking.
-            newStatus = "Assigned";
+            plan.NewStatus = "Assigned";
         }
-        else if (requiresReassignment)
+        else if (plan.RequiresReassignment)
         {
-            newStatus = "PendingReview";
+            plan.NewStatus = "PendingReview";
             order.AssignedTo = null;
             order.AssignedStaff = null;
         }
+    }
+
+    private static void ApplyOrderDetails(
+        OutboundOrder order,
+        UpdateOutboundOrderCommand request,
+        UpdatePlan plan,
+        string code,
+        DateTime now)
+    {
         order.OrderCode = code;
         var outboundDate = request.Dto.OutboundDate ?? order.OutboundDate;
         if (request.Dto.HasExpectedDeliveryDate)
@@ -512,7 +614,7 @@ public sealed class UpdateOutboundOrderCommandHandler : IRequestHandler<UpdateOu
         }
 
         order.OutboundDate = outboundDate;
-        order.Status = newStatus;
+        order.Status = plan.NewStatus;
         OutboundOrderPaymentDetailsMapping.Apply(order, request.Dto.PaymentDetails);
         if (request.Dto.CustomerName != null || request.Dto.CustomerPhone != null
             || request.Dto.DeliveryAddress != null || request.Dto.DeliveryInfo != null)
@@ -546,22 +648,30 @@ public sealed class UpdateOutboundOrderCommandHandler : IRequestHandler<UpdateOu
             order.WorkflowData = UpsertWorkflowSection(order.WorkflowData, "SALE_NOTES", request.Dto.Notes.Trim());
         }
 
-        if (accessoriesToSave != null)
+        if (plan.AccessoriesToSave != null)
         {
             order.WorkflowData = UpsertWorkflowSection(
                 order.WorkflowData,
                 "ACCESSORY_ITEMS",
-                        JsonSerializer.Serialize(accessoriesToSave, new JsonSerializerOptions(JsonSerializerDefaults.Web)));
+                        JsonSerializer.Serialize(plan.AccessoriesToSave, new JsonSerializerOptions(JsonSerializerDefaults.Web)));
         }
 
-        if (saleChangedProducts)
+        if (plan.SaleChangedProducts)
         {
             order.WorkflowData = UpsertWorkflowSection(order.WorkflowData, "SALE_PRODUCTS_UPDATED_AT", now.ToString("O"));
         }
 
         order.Revision++;
+    }
 
-        if (!requiresReassignment && request.Dto.AssignedTo.HasValue && request.Dto.AssignedTo.Value > 0 && _users != null)
+    private async Task<Result<OutboundOrderSummaryDto>?> AssignStaffAsync(
+        OutboundOrder order,
+        UpdateOutboundOrderCommand request,
+        UpdatePlan plan,
+        User? currentActor,
+        CancellationToken cancellationToken)
+    {
+        if (!plan.RequiresReassignment && request.Dto.AssignedTo.HasValue && request.Dto.AssignedTo.Value > 0 && _users != null)
         {
             var targetStaff = await _users.GetByIdAsync(request.Dto.AssignedTo.Value, cancellationToken);
             if (targetStaff is null || !targetStaff.IsActive)
@@ -578,24 +688,20 @@ public sealed class UpdateOutboundOrderCommandHandler : IRequestHandler<UpdateOu
             order.AssignedStaff = targetStaff;
         }
 
-        User? targetTechnician = null;
         if (request.Dto.TechnicianId.HasValue && request.Dto.TechnicianId.Value > 0 && _users != null)
         {
-            targetTechnician = await _users.GetByIdAsync(request.Dto.TechnicianId.Value, cancellationToken);
-            if (targetTechnician is null || !targetTechnician.IsActive || targetTechnician.Role.RoleCode is not "REPAIR_TECHNICIAN")
+            plan.TargetTechnician = await _users.GetByIdAsync(request.Dto.TechnicianId.Value, cancellationToken);
+            if (plan.TargetTechnician is null || !plan.TargetTechnician.IsActive || plan.TargetTechnician.Role.RoleCode is not "REPAIR_TECHNICIAN")
             {
                 return Result<OutboundOrderSummaryDto>.Failure("Kỹ thuật viên sửa chữa được chỉ định không hợp lệ", 400);
             }
         }
 
-        // A Sale edit may replace an instrument without sending TechnicianId again.
-        // Keep the inspection with the technician already responsible for this
-        // outbound order; never assign the newly-created repair task to the Sale actor.
-        long? inspectionTechnicianId = targetTechnician?.UserId;
-        if (!inspectionTechnicianId.HasValue)
+        plan.InspectionTechnicianId = plan.TargetTechnician?.UserId;
+        if (!plan.InspectionTechnicianId.HasValue)
         {
-            var technicianSourceItems = itemsToRemove
-                .Concat(order.Items.Where(item => !itemsToRemove.Contains(item)))
+            var technicianSourceItems = plan.ItemsToRemove
+                .Concat(order.Items.Where(item => !plan.ItemsToRemove.Contains(item)))
                 .Where(item => item.RepairOrderId.HasValue)
                 .ToList();
             foreach (var sourceItem in technicianSourceItems)
@@ -614,24 +720,24 @@ public sealed class UpdateOutboundOrderCommandHandler : IRequestHandler<UpdateOu
                     continue;
                 }
 
-                inspectionTechnicianId = sourceRepair.TechnicianId;
+                plan.InspectionTechnicianId = sourceRepair.TechnicianId;
                 break;
             }
         }
-        if (!inspectionTechnicianId.HasValue
+        if (!plan.InspectionTechnicianId.HasValue
             && order.AssignedStaff?.Role?.RoleCode is "REPAIR_TECHNICIAN")
         {
-            inspectionTechnicianId = order.AssignedTo;
+            plan.InspectionTechnicianId = order.AssignedTo;
         }
 
-        var addedInstrumentNeedsInspection = instrumentsToAdd.Any(instrument =>
+        var addedInstrumentNeedsInspection = plan.InstrumentsToAdd.Any(instrument =>
             InventoryLifecycle.NormalizeCondition(instrument.Condition) is "Used" or "Repaired");
-        if (addedInstrumentNeedsInspection && !inspectionTechnicianId.HasValue)
+        if (addedInstrumentNeedsInspection && !plan.InspectionTechnicianId.HasValue)
         {
             return Result<OutboundOrderSummaryDto>.Failure("Cần chỉ định kỹ thuật viên kiểm định cho đàn thay thế", 409);
         }
 
-        if (string.Equals(newStatus, "Picking", StringComparison.OrdinalIgnoreCase) && _currentUser?.UserId != null && _users != null)
+        if (string.Equals(plan.NewStatus, "Picking", StringComparison.OrdinalIgnoreCase) && _currentUser?.UserId != null && _users != null)
         {
             if (currentActor?.Role?.RoleCode is "WAREHOUSE_STAFF")
             {
@@ -639,590 +745,665 @@ public sealed class UpdateOutboundOrderCommandHandler : IRequestHandler<UpdateOu
                 order.AssignedStaff = currentActor;
             }
         }
-        await _uow.ExecuteInTransactionAsync(async ct =>
+
+        return null;
+    }
+
+    private async Task UpdateAccessoryStockAsync(UpdatePlan plan, DateTime now, CancellationToken ct)
+    {
+        foreach (var (accessory, stockChange) in plan.AccessoryChanges)
         {
-            foreach (var (accessory, stockChange) in accessoryChanges)
+            accessory.StockQuantity = checked(accessory.StockQuantity + stockChange);
+            accessory.UpdatedAt = now;
+            await _uow.Accessories.UpdateAsync(accessory, ct);
+        }
+    }
+
+    private async Task ReportMissingInstrumentsAsync(
+        OutboundOrder order,
+        UpdatePlan plan,
+        DateTime now,
+        long actor,
+        CancellationToken ct)
+    {
+        foreach (var missingItem in plan.NewlyMissingItems)
+        {
+            var instrument = missingItem.Instrument ?? await _uow.Instruments.GetByIdAsync(missingItem.InstrumentId);
+            if (instrument is null)
             {
-                accessory.StockQuantity = checked(accessory.StockQuantity + stockChange);
-                accessory.UpdatedAt = now;
-                await _uow.Accessories.UpdateAsync(accessory, ct);
+                continue;
             }
-            foreach (var missingItem in newlyMissingItems)
+
+            var previousLocationId = instrument.LocationId ?? missingItem.FromLocationId;
+            instrument.Status = "Lost";
+            instrument.LocationId = null;
+            instrument.UpdatedAt = now;
+            await _uow.InventoryTransactions.AddAsync(new InventoryTransaction
             {
-                var instrument = missingItem.Instrument ?? await _uow.Instruments.GetByIdAsync(missingItem.InstrumentId);
-                if (instrument is null)
+                InstrumentId = instrument.InstrumentId,
+                TransactionType = "Adjustment",
+                FromLocationId = previousLocationId,
+                ToLocationId = null,
+                ReferenceType = "OutboundMissingReport",
+                ReferenceId = order.OutboundOrderId,
+                PerformedBy = actor,
+                TransactionDate = now,
+                Notes = $"Warehouse Staff báo mất/thiếu khi soạn phiếu {order.OrderCode}. {missingItem.Notes}".Trim()
+            }, ct);
+            await _uow.Instruments.UpdateAsync(instrument, ct);
+        }
+    }
+
+    private async Task MovePickedInstrumentsAsync(
+        OutboundOrder order,
+        UpdatePlan plan,
+        DateTime now,
+        long actor,
+        CancellationToken ct)
+    {
+        foreach (var pickedItem in plan.NewlyPickedItems.Where(item => !plan.NewlyMissingItems.Contains(item)))
+        {
+            var instrument = pickedItem.Instrument ?? await _uow.Instruments.GetByIdAsync(pickedItem.InstrumentId);
+            if (instrument is null)
+            {
+                continue;
+            }
+
+            var currentLocationId = instrument.LocationId ?? pickedItem.FromLocationId;
+            pickedItem.FromLocationId = currentLocationId;
+            var pickingWorkspace = await _uow.WarehouseLocations.GetOrCreatePickingWorkspaceAsync(ct);
+            instrument.Location = pickingWorkspace;
+            instrument.LocationId = pickingWorkspace.LocationId;
+            instrument.Status = "Reserved";
+            instrument.UpdatedAt = now;
+            var transaction = await _uow.InventoryTransactions.AddAsync(new InventoryTransaction
+            {
+                InstrumentId = instrument.InstrumentId,
+                TransactionType = "PickingCompleted",
+                FromLocationId = currentLocationId,
+                ToLocationId = pickingWorkspace.LocationId,
+                ReferenceType = "OutboundOrder",
+                ReferenceId = order.OutboundOrderId,
+                PerformedBy = actor,
+                TransactionDate = now,
+                Notes = $"Warehouse Staff đã nhặt hàng và báo Đạt cho phiếu {order.OrderCode}; sản phẩm chuyển sang Chờ xuất."
+            }, ct);
+            pickedItem.InventoryTransactionId = transaction.InventoryTransactionId;
+            await _uow.Instruments.UpdateAsync(instrument, ct);
+        }
+    }
+
+    private static void ApplyAccessoryResults(OutboundOrder order, UpdateOutboundOrderCommand request)
+    {
+        if (request.Dto.AccessoryItems is { Count: > 0 })
+        {
+            var accessoryPlan = GetOutboundOrderByIdQueryHandler
+                .ReadAccessories(order.WorkflowData)
+                .ToList();
+            var updatedAccessoryItems = new HashSet<OutboundAccessoryItemDto>();
+            foreach (var accessoryDto in request.Dto.AccessoryItems)
+            {
+                var accessoryItem = accessoryPlan.FirstOrDefault(item =>
+                    !updatedAccessoryItems.Contains(item)
+                    && item.AccessoryId == accessoryDto.OrderHandoverItemId);
+                if (accessoryItem == null)
                 {
                     continue;
                 }
 
-                var previousLocationId = instrument.LocationId ?? missingItem.FromLocationId;
-                instrument.Status = "Lost";
-                instrument.LocationId = null;
-                instrument.UpdatedAt = now;
-                await _uow.InventoryTransactions.AddAsync(new InventoryTransaction
-                {
-                    InstrumentId = instrument.InstrumentId,
-                    TransactionType = "Adjustment",
-                    FromLocationId = previousLocationId,
-                    ToLocationId = null,
-                    ReferenceType = "OutboundMissingReport",
-                    ReferenceId = order.OutboundOrderId,
-                    PerformedBy = actor,
-                    TransactionDate = now,
-                    Notes = $"Warehouse Staff báo mất/thiếu khi soạn phiếu {order.OrderCode}. {missingItem.Notes}".Trim()
-                }, ct);
-                await _uow.Instruments.UpdateAsync(instrument, ct);
-            }
-            foreach (var pickedItem in newlyPickedItems.Where(item => !newlyMissingItems.Contains(item)))
-            {
-                var instrument = pickedItem.Instrument ?? await _uow.Instruments.GetByIdAsync(pickedItem.InstrumentId);
-                if (instrument is null)
+                updatedAccessoryItems.Add(accessoryItem);
+
+                var status = accessoryDto.Status?.Trim().ToLowerInvariant();
+                if (status is not ("pass" or "missing"))
                 {
                     continue;
                 }
 
-                var currentLocationId = instrument.LocationId ?? pickedItem.FromLocationId;
-                pickedItem.FromLocationId = currentLocationId;
-                var pickingWorkspace = await _uow.WarehouseLocations.GetOrCreatePickingWorkspaceAsync(ct);
-                instrument.Location = pickingWorkspace;
-                instrument.LocationId = pickingWorkspace.LocationId;
-                instrument.Status = "Reserved";
-                instrument.UpdatedAt = now;
-                var transaction = await _uow.InventoryTransactions.AddAsync(new InventoryTransaction
+                if (status == "missing" && (!accessoryDto.AvailableQuantity.HasValue
+                                        || accessoryDto.AvailableQuantity.Value < 0
+                                        || accessoryDto.AvailableQuantity.Value >= accessoryItem.Quantity))
                 {
-                    InstrumentId = instrument.InstrumentId,
-                    TransactionType = "PickingCompleted",
-                    FromLocationId = currentLocationId,
-                    ToLocationId = pickingWorkspace.LocationId,
-                    ReferenceType = "OutboundOrder",
-                    ReferenceId = order.OutboundOrderId,
-                    PerformedBy = actor,
-                    TransactionDate = now,
-                    Notes = $"Warehouse Staff đã nhặt hàng và báo Đạt cho phiếu {order.OrderCode}; sản phẩm chuyển sang Chờ xuất."
-                }, ct);
-                pickedItem.InventoryTransactionId = transaction.InventoryTransactionId;
-                await _uow.Instruments.UpdateAsync(instrument, ct);
-            }
-            if (request.Dto.AccessoryItems is { Count: > 0 })
-            {
-                var accessoryPlan = GetOutboundOrderByIdQueryHandler
-                    .ReadAccessories(order.WorkflowData)
-                    .ToList();
-                var updatedAccessoryItems = new HashSet<OutboundAccessoryItemDto>();
-                foreach (var accessoryDto in request.Dto.AccessoryItems)
-                {
-                    var accessoryItem = accessoryPlan.FirstOrDefault(item =>
-                        !updatedAccessoryItems.Contains(item)
-                        && item.AccessoryId == accessoryDto.OrderHandoverItemId);
-                    if (accessoryItem == null)
-                    {
-                        continue;
-                    }
-
-                    updatedAccessoryItems.Add(accessoryItem);
-
-                    var status = accessoryDto.Status?.Trim().ToLowerInvariant();
-                    if (status is not ("pass" or "missing"))
-                    {
-                        continue;
-                    }
-
-                    if (status == "missing" && (!accessoryDto.AvailableQuantity.HasValue
-                                            || accessoryDto.AvailableQuantity.Value < 0
-                                            || accessoryDto.AvailableQuantity.Value >= accessoryItem.Quantity))
-                    {
-                        throw new InvalidOperationException("Số lượng phụ kiện đang có không hợp lệ.");
-                    }
-
-                    var available = status == "pass" ? accessoryItem.Quantity : accessoryDto.AvailableQuantity!.Value;
-                    var marker = $"[OUTBOUND_PICKING:status={status};available={available}]";
-                    var attachment = System.Text.RegularExpressions.Regex.Match(
-                        accessoryItem.Notes ?? string.Empty,
-                        @"\[ATTACHED_TO_INSTRUMENT:\d+\]",
-                            System.Text.RegularExpressions.RegexOptions.IgnoreCase);
-                    accessoryItem.Notes = string.Join("\n", new[]
-                    {
-                        marker,
-                        attachment.Success ? attachment.Value : null,
-                        string.IsNullOrWhiteSpace(accessoryDto.Notes) ? null : accessoryDto.Notes.Trim()
-                    }.Where(value => !string.IsNullOrWhiteSpace(value)));
+                    throw new InvalidOperationException("Số lượng phụ kiện đang có không hợp lệ.");
                 }
-                order.WorkflowData = UpdateOutboundOrderCommandHandler.UpsertWorkflowSection(
-                    order.WorkflowData,
-                    "ACCESSORY_ITEMS",
-                    JsonSerializer.Serialize(accessoryPlan, new JsonSerializerOptions(JsonSerializerDefaults.Web)));
-            }
 
-            if (_repairDetails != null && request.Dto.Items is not null)
-            {
-                foreach (var itemDto in request.Dto.Items.Where(x => x.Status?.Trim().ToLowerInvariant() is "pass" or "unrepairable"))
+                var available = status == "pass" ? accessoryItem.Quantity : accessoryDto.AvailableQuantity!.Value;
+                var marker = $"[OUTBOUND_PICKING:status={status};available={available}]";
+                var attachment = System.Text.RegularExpressions.Regex.Match(
+                    accessoryItem.Notes ?? string.Empty,
+                    @"\[ATTACHED_TO_INSTRUMENT:\d+\]",
+                        System.Text.RegularExpressions.RegexOptions.IgnoreCase);
+                accessoryItem.Notes = string.Join("\n", new[]
                 {
-                    var item = order.Items.FirstOrDefault(i => i.OutboundOrderItemId == itemDto.OutboundOrderItemId);
-                    if (item?.RepairOrderId.HasValue != true)
-                    {
-                        continue;
-                    }
+                    marker,
+                    attachment.Success ? attachment.Value : null,
+                    string.IsNullOrWhiteSpace(accessoryDto.Notes) ? null : accessoryDto.Notes.Trim()
+                }.Where(value => !string.IsNullOrWhiteSpace(value)));
+            }
+            order.WorkflowData = UpdateOutboundOrderCommandHandler.UpsertWorkflowSection(
+                order.WorkflowData,
+                "ACCESSORY_ITEMS",
+                JsonSerializer.Serialize(accessoryPlan, new JsonSerializerOptions(JsonSerializerDefaults.Web)));
+        }
+    }
 
-                    var repairOrder = await _uow.RepairOrders.GetByIdAsync(item!.RepairOrderId!.Value, ct);
-                    var canReviseOutboundReview = repairOrder?.Status == "PENDING_REVIEW"
-                        && repairOrder.Notes?.Contains("Báo cáo kiểm định chuẩn bị xuất kho", StringComparison.Ordinal) == true;
-                    if (repairOrder == null || (repairOrder.Status is not ("PENDING" or "INSPECTING") && !canReviseOutboundReview))
-                    {
-                        continue;
-                    }
+    private async Task SyncInspectionReportsAsync(
+        OutboundOrder order,
+        UpdateOutboundOrderCommand request,
+        DateTime now,
+        CancellationToken ct)
+    {
+        if (_repairDetails != null && request.Dto.Items is not null)
+        {
+            foreach (var itemDto in request.Dto.Items.Where(x => x.Status?.Trim().ToLowerInvariant() is "pass" or "unrepairable"))
+            {
+                var item = order.Items.FirstOrDefault(i => i.OutboundOrderItemId == itemDto.OutboundOrderItemId);
+                if (item?.RepairOrderId.HasValue != true)
+                {
+                    continue;
+                }
 
-                    var result = itemDto.Status!.Trim().ToLowerInvariant();
-                    var details = await _repairDetails.GetAllAsync(repairOrderId: repairOrder.RepairOrderId, cancellationToken: ct);
-                    var marker = $"OUTBOUND_INSPECTION:{item.OutboundOrderItemId}";
-                    var existingDetail = details.FirstOrDefault(d => d.Notes?.Contains(marker, StringComparison.Ordinal) == true);
-                    if (existingDetail == null)
+                var repairOrder = await _uow.RepairOrders.GetByIdAsync(item!.RepairOrderId!.Value, ct);
+                var canReviseOutboundReview = repairOrder?.Status == "PENDING_REVIEW"
+                    && repairOrder.Notes?.Contains("Báo cáo kiểm định chuẩn bị xuất kho", StringComparison.Ordinal) == true;
+                if (repairOrder == null || (repairOrder.Status is not ("PENDING" or "INSPECTING") && !canReviseOutboundReview))
+                {
+                    continue;
+                }
+
+                var result = itemDto.Status!.Trim().ToLowerInvariant();
+                var details = await _repairDetails.GetAllAsync(repairOrderId: repairOrder.RepairOrderId, cancellationToken: ct);
+                var marker = $"OUTBOUND_INSPECTION:{item.OutboundOrderItemId}";
+                var existingDetail = details.FirstOrDefault(d => d.Notes?.Contains(marker, StringComparison.Ordinal) == true);
+                if (existingDetail == null)
+                {
+                    await _repairDetails.AddAsync(new RepairDetail
                     {
-                        await _repairDetails.AddAsync(new RepairDetail
-                        {
-                            RepairOrderId = repairOrder.RepairOrderId,
-                            RepairType = result == "pass" ? "INSPECTION_PASS" : "UNREPAIRABLE",
-                            Description = result == "pass"
-                                ? "Kiểm định chuẩn bị xuất kho: Đạt, không yêu cầu linh kiện."
-                                : "Kiểm định chuẩn bị xuất kho: Không thể sửa chữa.",
-                            Status = "PENDING_REVIEW",
-                            Notes = marker,
-                            CreatedAt = now,
-                            UpdatedAt = now
-                        }, ct);
-                    }
-                    else
-                    {
-                        existingDetail.RepairType = result == "pass" ? "INSPECTION_PASS" : "UNREPAIRABLE";
-                        existingDetail.Description = result == "pass"
+                        RepairOrderId = repairOrder.RepairOrderId,
+                        RepairType = result == "pass" ? "INSPECTION_PASS" : "UNREPAIRABLE",
+                        Description = result == "pass"
                             ? "Kiểm định chuẩn bị xuất kho: Đạt, không yêu cầu linh kiện."
-                            : "Kiểm định chuẩn bị xuất kho: Không thể sửa chữa.";
-                        existingDetail.Status = "PENDING_REVIEW";
-                        await _repairDetails.UpdateAsync(existingDetail, ct);
-                    }
-                    repairOrder.Status = "PENDING_REVIEW";
-                    repairOrder.Notes = result == "pass"
-                        ? "Báo cáo kiểm định chuẩn bị xuất kho: Đạt (không kèm linh kiện)."
-                        : "Báo cáo kiểm định chuẩn bị xuất kho: Không thể sửa chữa.";
-                    repairOrder.UpdatedAt = now;
-                    await _uow.RepairOrders.UpdateAsync(repairOrder, ct);
+                            : "Kiểm định chuẩn bị xuất kho: Không thể sửa chữa.",
+                        Status = "PENDING_REVIEW",
+                        Notes = marker,
+                        CreatedAt = now,
+                        UpdatedAt = now
+                    }, ct);
                 }
-            }
-            if (request.Dto.InstrumentIds is not null)
-            {
-                foreach (var item in itemsToRemove)
+                else
                 {
-                    if (item.RepairOrderId.HasValue)
-                    {
-                        var repair = await _uow.RepairOrders.GetByIdAsync(item.RepairOrderId.Value, ct);
-                        if (repair != null)
-                        {
-                            await RepairCancellation.ApplyAsync(
-                                repair,
-                                $"Sản phẩm đã bị bỏ khỏi phiếu xuất {order.OrderCode}.",
-                                    _repairParts,
-                                    ct);
-                            await _uow.RepairOrders.UpdateAsync(repair, ct);
-                        }
-                    }
-                    var instrument = item.Instrument ?? await _uow.Instruments.GetByIdAsync(item.InstrumentId);
-                    if (string.Equals(item.Status, "pass", StringComparison.OrdinalIgnoreCase))
-                    {
-                        item.Status = "restock_pending";
-                        item.Notes = string.IsNullOrWhiteSpace(item.Notes)
-                            ? "[REMOVED_FROM_HANDOVER]"
-                            : $"{item.Notes}\n[REMOVED_FROM_HANDOVER]";
-                        continue;
-                    }
+                    existingDetail.RepairType = result == "pass" ? "INSPECTION_PASS" : "UNREPAIRABLE";
+                    existingDetail.Description = result == "pass"
+                        ? "Kiểm định chuẩn bị xuất kho: Đạt, không yêu cầu linh kiện."
+                        : "Kiểm định chuẩn bị xuất kho: Không thể sửa chữa.";
+                    existingDetail.Status = "PENDING_REVIEW";
+                    await _repairDetails.UpdateAsync(existingDetail, ct);
+                }
+                repairOrder.Status = "PENDING_REVIEW";
+                repairOrder.Notes = result == "pass"
+                    ? "Báo cáo kiểm định chuẩn bị xuất kho: Đạt (không kèm linh kiện)."
+                    : "Báo cáo kiểm định chuẩn bị xuất kho: Không thể sửa chữa.";
+                repairOrder.UpdatedAt = now;
+                await _uow.RepairOrders.UpdateAsync(repairOrder, ct);
+            }
+        }
+    }
 
-                    item.Status = null;
-                    item.Notes = $"{item.Notes}\n[REMOVED_FROM_HANDOVER]\n[RELEASED_FROM_HANDOVER]";
-                    if (instrument is not null && string.Equals(instrument.Status, "Reserved", StringComparison.OrdinalIgnoreCase))
+    private async Task ApplyInstrumentChangesAsync(
+        OutboundOrder order,
+        UpdateOutboundOrderCommand request,
+        UpdatePlan plan,
+        DateTime now,
+        CancellationToken ct)
+    {
+        if (request.Dto.InstrumentIds is not null)
+        {
+            foreach (var item in plan.ItemsToRemove)
+            {
+                if (item.RepairOrderId.HasValue)
+                {
+                    var repair = await _uow.RepairOrders.GetByIdAsync(item.RepairOrderId.Value, ct);
+                    if (repair != null)
                     {
-                        var condNorm = InventoryLifecycle.NormalizeCondition(instrument.Condition);
-                        instrument.Status = condNorm == "Unrepairable" ? "PendingDisposal" : (condNorm == "Used" ? "Out-for-repair" : "Available");
-                        instrument.UpdatedAt = now;
-                        await _uow.Instruments.UpdateAsync(instrument, ct);
+                        await RepairCancellation.ApplyAsync(
+                            repair,
+                            $"Sản phẩm đã bị bỏ khỏi phiếu xuất {order.OrderCode}.",
+                                _repairParts,
+                                ct);
+                        await _uow.RepairOrders.UpdateAsync(repair, ct);
                     }
                 }
+                var instrument = item.Instrument ?? await _uow.Instruments.GetByIdAsync(item.InstrumentId);
+                if (string.Equals(item.Status, "pass", StringComparison.OrdinalIgnoreCase))
+                {
+                    item.Status = "restock_pending";
+                    item.Notes = string.IsNullOrWhiteSpace(item.Notes)
+                        ? "[REMOVED_FROM_HANDOVER]"
+                        : $"{item.Notes}\n[REMOVED_FROM_HANDOVER]";
+                    continue;
+                }
 
-                foreach (var instrument in instrumentsToAdd)
+                item.Status = null;
+                item.Notes = $"{item.Notes}\n[REMOVED_FROM_HANDOVER]\n[RELEASED_FROM_HANDOVER]";
+                if (instrument is not null && string.Equals(instrument.Status, "Reserved", StringComparison.OrdinalIgnoreCase))
                 {
                     var condNorm = InventoryLifecycle.NormalizeCondition(instrument.Condition);
-                    var requiresInspection = condNorm is "Used" or "Repaired";
-
-                    long? repairOrderId = null;
-                    if (requiresInspection)
-                    {
-                        var repairOrder = new PianoBeauty.Domain.Entities.RepairOrder
-                        {
-                            InstrumentId = instrument.InstrumentId,
-                            TechnicianId = inspectionTechnicianId!.Value,
-                            Status = "PENDING",
-                            Notes = $"Kiểm định chuẩn bị xuất kho cho đơn {order.OrderCode}.",
-                            CreatedAt = now,
-                            UpdatedAt = now
-                        };
-                        await _uow.RepairOrders.AddAsync(repairOrder, ct);
-                        repairOrderId = repairOrder.RepairOrderId;
-                    }
-
-                    var historicalItem = order.Items.FirstOrDefault(item => item.InstrumentId == instrument.InstrumentId
-                        && !item.ReplacedByItemId.HasValue
-                        && item.Notes?.Contains("[REMOVED_FROM_HANDOVER]", StringComparison.Ordinal) == true);
-                    if (historicalItem != null)
-                    {
-                        historicalItem.Status = null;
-                        historicalItem.RepairOrderId = repairOrderId;
-                        historicalItem.FromLocationId = instrument.LocationId!.Value;
-                        historicalItem.SalePrice = instrument.SellingPrice;
-                        historicalItem.Notes = null;
-                    }
-                    else
-                    {
-                        order.Items.Add(new PianoBeauty.Domain.Entities.OutboundOrderItem
-                        {
-                            InstrumentId = instrument.InstrumentId,
-                            FromLocationId = instrument.LocationId!.Value,
-                            SalePrice = instrument.SellingPrice,
-                            RepairOrderId = repairOrderId
-                        });
-                    }
-
-                    instrument.Status = "Reserved";
+                    instrument.Status = condNorm == "Unrepairable" ? "PendingDisposal" : (condNorm == "Used" ? "Out-for-repair" : "Available");
                     instrument.UpdatedAt = now;
                     await _uow.Instruments.UpdateAsync(instrument, ct);
                 }
             }
 
-            // Assignment normally creates the outbound inspection task. Re-run
-            // the same idempotent upsert when entering Picking with an explicit
-            // technician so a missed/legacy task cannot disappear from the
-            // technician's work list.
-            if (string.Equals(newStatus, "Assigned", StringComparison.OrdinalIgnoreCase)
-                || (string.Equals(newStatus, "Picking", StringComparison.OrdinalIgnoreCase) && targetTechnician != null))
+            foreach (var instrument in plan.InstrumentsToAdd)
             {
-                foreach (var item in order.Items.Where(i => !i.ReplacedByItemId.HasValue && !itemsToRemove.Contains(i)
-                    && !instrumentsToAdd.Any(instrument => instrument.InstrumentId == i.InstrumentId)
-                    && i.Notes?.Contains("[REMOVED_FROM_HANDOVER]", StringComparison.Ordinal) != true))
+                var condNorm = InventoryLifecycle.NormalizeCondition(instrument.Condition);
+                var requiresInspection = condNorm is "Used" or "Repaired";
+
+                long? repairOrderId = null;
+                if (requiresInspection)
                 {
-                    if (string.Equals(item.Status, "pass", StringComparison.OrdinalIgnoreCase)
-                        || item.WasIssued || item.InventoryTransactionId.HasValue)
+                    var repairOrder = new PianoBeauty.Domain.Entities.RepairOrder
                     {
-                        continue;
-                    }
-
-                    var inst = item.Instrument ?? await _uow.Instruments.GetByIdAsync(item.InstrumentId);
-                    if (inst == null)
-                    {
-                        continue;
-                    }
-
-                    var condNorm = InventoryLifecycle.NormalizeCondition(inst.Condition);
-                    var requiresInspection = condNorm is "Used" or "Repaired";
-                    if (!requiresInspection)
-                    {
-                        continue;
-                    }
-
-                    PianoBeauty.Domain.Entities.RepairOrder? existingRo = null;
-                    if (item.RepairOrderId.HasValue)
-                    {
-                        existingRo = await _uow.RepairOrders.GetByIdAsync(item.RepairOrderId.Value, ct);
-                    }
-
-                    if (existingRo != null && string.Equals(existingRo.Status, "COMPLETED", StringComparison.OrdinalIgnoreCase))
-                    {
-                        continue;
-                    }
-
-                    // A previous receiving/repair task for the same instrument must not be
-                    // reused as the inspection task of this outbound order once it is closed.
-                    if (existingRo == null
-                        || PianoBeauty.Domain.Entities.RepairOrder.ClosedStatuses.Contains(existingRo.Status)
-                        || existingRo.IsUnassigned())
-                    {
-                        long techId = inspectionTechnicianId
-                            ?? throw new InvalidOperationException("No inspection technician is available for the outbound order.");
-
-                        var repairOrder = new PianoBeauty.Domain.Entities.RepairOrder
-                        {
-                            InstrumentId = inst.InstrumentId,
-                            TechnicianId = techId,
-                            Status = "PENDING",
-                            Notes = $"Kiểm định chuẩn bị xuất kho cho đơn {order.OrderCode}.",
-                            CreatedAt = now,
-                            UpdatedAt = now
-                        };
-                        await _uow.RepairOrders.AddAsync(repairOrder, ct);
-                        item.RepairOrderId = repairOrder.RepairOrderId;
-                    }
-                    else if (targetTechnician != null && existingRo.TechnicianId != targetTechnician.UserId)
-                    {
-                        existingRo.TechnicianId = targetTechnician.UserId;
-                        existingRo.UpdatedAt = now;
-                        await _uow.RepairOrders.UpdateAsync(existingRo, ct);
-                    }
+                        InstrumentId = instrument.InstrumentId,
+                        TechnicianId = plan.InspectionTechnicianId!.Value,
+                        Status = "PENDING",
+                        Notes = $"Kiểm định chuẩn bị xuất kho cho đơn {order.OrderCode}.",
+                        CreatedAt = now,
+                        UpdatedAt = now
+                    };
+                    await _uow.RepairOrders.AddAsync(repairOrder, ct);
+                    repairOrderId = repairOrder.RepairOrderId;
                 }
 
-                // OrderHandovers/OrderHandoverItems were retired. Assignment state is now
-                // persisted exclusively on OutboundOrder and OutboundOrderItem.
+                var historicalItem = order.Items.FirstOrDefault(item => item.InstrumentId == instrument.InstrumentId
+                    && !item.ReplacedByItemId.HasValue
+                    && item.Notes?.Contains("[REMOVED_FROM_HANDOVER]", StringComparison.Ordinal) == true);
+                if (historicalItem != null)
+                {
+                    historicalItem.Status = null;
+                    historicalItem.RepairOrderId = repairOrderId;
+                    historicalItem.FromLocationId = instrument.LocationId!.Value;
+                    historicalItem.SalePrice = instrument.SellingPrice;
+                    historicalItem.Notes = null;
+                }
+                else
+                {
+                    order.Items.Add(new PianoBeauty.Domain.Entities.OutboundOrderItem
+                    {
+                        InstrumentId = instrument.InstrumentId,
+                        FromLocationId = instrument.LocationId!.Value,
+                        SalePrice = instrument.SellingPrice,
+                        RepairOrderId = repairOrderId
+                    });
+                }
+
+                instrument.Status = "Reserved";
+                instrument.UpdatedAt = now;
+                await _uow.Instruments.UpdateAsync(instrument, ct);
+            }
+        }
+    }
+
+    private async Task AssignInspectionsAsync(
+        OutboundOrder order,
+        UpdatePlan plan,
+        DateTime now,
+        CancellationToken ct)
+    {
+        if (string.Equals(plan.NewStatus, "Assigned", StringComparison.OrdinalIgnoreCase)
+            || (string.Equals(plan.NewStatus, "Picking", StringComparison.OrdinalIgnoreCase) && plan.TargetTechnician != null))
+        {
+            foreach (var item in order.Items.Where(i => !i.ReplacedByItemId.HasValue && !plan.ItemsToRemove.Contains(i)
+                && !plan.InstrumentsToAdd.Any(instrument => instrument.InstrumentId == i.InstrumentId)
+                && i.Notes?.Contains("[REMOVED_FROM_HANDOVER]", StringComparison.Ordinal) != true))
+            {
+                if (string.Equals(item.Status, "pass", StringComparison.OrdinalIgnoreCase)
+                    || item.WasIssued || item.InventoryTransactionId.HasValue)
+                {
+                    continue;
+                }
+
+                var inst = item.Instrument ?? await _uow.Instruments.GetByIdAsync(item.InstrumentId);
+                if (inst == null)
+                {
+                    continue;
+                }
+
+                var condNorm = InventoryLifecycle.NormalizeCondition(inst.Condition);
+                var requiresInspection = condNorm is "Used" or "Repaired";
+                if (!requiresInspection)
+                {
+                    continue;
+                }
+
+                PianoBeauty.Domain.Entities.RepairOrder? existingRo = null;
+                if (item.RepairOrderId.HasValue)
+                {
+                    existingRo = await _uow.RepairOrders.GetByIdAsync(item.RepairOrderId.Value, ct);
+                }
+
+                if (existingRo != null && string.Equals(existingRo.Status, "COMPLETED", StringComparison.OrdinalIgnoreCase))
+                {
+                    continue;
+                }
+
+                if (existingRo == null
+                    || PianoBeauty.Domain.Entities.RepairOrder.ClosedStatuses.Contains(existingRo.Status)
+                    || existingRo.IsUnassigned())
+                {
+                    long techId = plan.InspectionTechnicianId
+                        ?? throw new InvalidOperationException("No inspection technician is available for the outbound order.");
+
+                    var repairOrder = new PianoBeauty.Domain.Entities.RepairOrder
+                    {
+                        InstrumentId = inst.InstrumentId,
+                        TechnicianId = techId,
+                        Status = "PENDING",
+                        Notes = $"Kiểm định chuẩn bị xuất kho cho đơn {order.OrderCode}.",
+                        CreatedAt = now,
+                        UpdatedAt = now
+                    };
+                    await _uow.RepairOrders.AddAsync(repairOrder, ct);
+                    item.RepairOrderId = repairOrder.RepairOrderId;
+                }
+                else if (plan.TargetTechnician != null && existingRo.TechnicianId != plan.TargetTechnician.UserId)
+                {
+                    existingRo.TechnicianId = plan.TargetTechnician.UserId;
+                    existingRo.UpdatedAt = now;
+                    await _uow.RepairOrders.UpdateAsync(existingRo, ct);
+                }
             }
 
-            if (string.Equals(newStatus, "Completed", StringComparison.OrdinalIgnoreCase) &&
-                !string.Equals(oldStatus, "Completed", StringComparison.OrdinalIgnoreCase))
-            {
-                if (_repairDetails != null)
-                {
-                    foreach (var inspectedItem in order.Items.Where(i => i.RepairOrderId.HasValue
-                        && (string.Equals(i.Status, "pass", StringComparison.OrdinalIgnoreCase)
-                            || string.Equals(i.Status, "unrepairable", StringComparison.OrdinalIgnoreCase))))
-                    {
-                        var repairOrder = await _uow.RepairOrders.GetByIdAsync(inspectedItem.RepairOrderId!.Value, ct);
-                        if (repairOrder == null)
-                        {
-                            continue;
-                        }
+        }
+    }
 
-                        var relatedDetails = await _repairDetails.GetAllAsync(repairOrderId: repairOrder.RepairOrderId, cancellationToken: ct);
-                        foreach (var report in relatedDetails.Where(d => d.Status == "PENDING_REVIEW"))
-                        {
-                            report.Status = "COMPLETED";
-                            report.UpdatedAt = now;
-                            await _repairDetails.UpdateAsync(report, ct);
-                        }
-                        var inspectedInstrument = inspectedItem.Instrument ?? await _uow.Instruments.GetByIdAsync(inspectedItem.InstrumentId);
-                        if (string.Equals(inspectedItem.Status, "unrepairable", StringComparison.OrdinalIgnoreCase))
-                        {
-                            repairOrder.Status = "UNREPAIRABLE";
-                            if (inspectedInstrument != null)
-                            {
-                                inspectedInstrument.Condition = "Unrepairable";
-                                inspectedInstrument.Status = "PendingDisposal";
-                            }
-                        }
-                        else
-                        {
-                            repairOrder.Status = "COMPLETED";
-                            repairOrder.CompletionDate = now;
-                            if (inspectedInstrument != null)
-                            {
-                                inspectedInstrument.Condition = "Repaired";
-                                inspectedInstrument.Status = "Repaired";
-                            }
-                        }
-                        repairOrder.UpdatedAt = now;
-                        await _uow.RepairOrders.UpdateAsync(repairOrder, ct);
-                        if (inspectedInstrument != null)
-                        {
-                            inspectedInstrument.UpdatedAt = now;
-                            await _uow.Instruments.UpdateAsync(inspectedInstrument, ct);
-                        }
+    private async Task CompleteRepairsAsync(
+        OutboundOrder order,
+        DateTime now,
+        CancellationToken ct)
+    {
+        if (_repairDetails != null)
+        {
+            foreach (var inspectedItem in order.Items.Where(i => i.RepairOrderId.HasValue
+                && (string.Equals(i.Status, "pass", StringComparison.OrdinalIgnoreCase)
+                    || string.Equals(i.Status, "unrepairable", StringComparison.OrdinalIgnoreCase))))
+            {
+                var repairOrder = await _uow.RepairOrders.GetByIdAsync(inspectedItem.RepairOrderId!.Value, ct);
+                if (repairOrder == null)
+                {
+                    continue;
+                }
+
+                var relatedDetails = await _repairDetails.GetAllAsync(repairOrderId: repairOrder.RepairOrderId, cancellationToken: ct);
+                foreach (var report in relatedDetails.Where(d => d.Status == "PENDING_REVIEW"))
+                {
+                    report.Status = "COMPLETED";
+                    report.UpdatedAt = now;
+                    await _repairDetails.UpdateAsync(report, ct);
+                }
+                var inspectedInstrument = inspectedItem.Instrument ?? await _uow.Instruments.GetByIdAsync(inspectedItem.InstrumentId);
+                if (string.Equals(inspectedItem.Status, "unrepairable", StringComparison.OrdinalIgnoreCase))
+                {
+                    repairOrder.Status = "UNREPAIRABLE";
+                    if (inspectedInstrument != null)
+                    {
+                        inspectedInstrument.Condition = "Unrepairable";
+                        inspectedInstrument.Status = "PendingDisposal";
                     }
                 }
-                foreach (var item in order.Items)
+                else
                 {
-                    // InventoryTransactionId may already point at the picking or
-                    // repair transaction.  It does not mean that the passed item
-                    // must be excluded from dispatch.  Only replacement-history
-                    // and rows removed by Sale are not part of the shipment.
-                    if (item.ReplacedByItemId.HasValue
-                        || item.Notes?.Contains("[REMOVED_FROM_HANDOVER]", StringComparison.Ordinal) == true)
+                    repairOrder.Status = "COMPLETED";
+                    repairOrder.CompletionDate = now;
+                    if (inspectedInstrument != null)
                     {
-                        continue;
+                        inspectedInstrument.Condition = "Repaired";
+                        inspectedInstrument.Status = "Repaired";
                     }
-
-                    var instrument = item.Instrument ?? await _uow.Instruments.GetByIdAsync(item.InstrumentId);
-                    if (instrument is not null && !string.Equals(instrument.Status, "Sold", StringComparison.OrdinalIgnoreCase) && !string.Equals(instrument.Status, "Lost", StringComparison.OrdinalIgnoreCase))
-                    {
-                        var itemStatus = item.Status?.Trim().ToLowerInvariant();
-
-                        if (InventoryLifecycle.IsLostReport(itemStatus))
-                        {
-                            item.WasIssued = false;
-                            // Missing / Lost instrument during outbound inspection
-                            instrument.Status = "Lost";
-                            instrument.LocationId = null;
-                            var noteText = string.IsNullOrWhiteSpace(item.Notes)
-                                ? "Bị mất / thất thoát khi kiểm xuất kho"
-                                : $"Bị mất khi kiểm xuất kho: {item.Notes.Trim()}";
-
-                            instrument.Notes = string.IsNullOrWhiteSpace(instrument.Notes)
-                                ? noteText
-                                : $"{instrument.Notes}\n[{now:dd/MM/yyyy HH:mm}] {noteText}";
-                            instrument.UpdatedAt = now;
-
-                            var tx = await _uow.InventoryTransactions.AddAsync(new PianoBeauty.Domain.Entities.InventoryTransaction
-                            {
-                                InstrumentId = instrument.InstrumentId,
-                                TransactionType = "Loss",
-                                FromLocationId = item.FromLocationId,
-                                ToLocationId = null,
-                                ReferenceType = order.OrderCode,
-                                ReferenceId = order.OutboundOrderId,
-                                PerformedBy = actor,
-                                TransactionDate = now,
-                                Notes = noteText
-                            }, ct);
-
-                            item.InventoryTransactionId = tx.InventoryTransactionId;
-                            await _uow.Instruments.UpdateAsync(instrument, ct);
-                        }
-                        else if (InventoryLifecycle.IsDamageReport(itemStatus))
-                        {
-                            item.WasIssued = false;
-                            instrument.Condition = "Used";
-                            instrument.Status = "Out-for-repair";
-                            instrument.LocationId = item.FromLocationId;
-                            instrument.UpdatedAt = now;
-                            var tx = await _uow.InventoryTransactions.AddAsync(new PianoBeauty.Domain.Entities.InventoryTransaction
-                            {
-                                InstrumentId = instrument.InstrumentId,
-                                TransactionType = "Adjustment",
-                                FromLocationId = item.FromLocationId,
-                                ToLocationId = item.FromLocationId,
-                                ReferenceType = "OutboundOrder",
-                                ReferenceId = order.OutboundOrderId,
-                                PerformedBy = actor,
-                                TransactionDate = now,
-                                Notes = item.Notes ?? "Trầy xước khi soạn hàng; chờ sửa chữa"
-                            }, ct);
-                            item.InventoryTransactionId = tx.InventoryTransactionId;
-                            await _uow.Instruments.UpdateAsync(instrument, ct);
-                        }
-                        else if (string.Equals(itemStatus, "pass", StringComparison.OrdinalIgnoreCase))
-                        {
-                            // Standard item export
-                            item.WasIssued = true;
-                            item.IssuedCondition = InventoryLifecycle.NormalizeCondition(instrument.Condition);
-                            item.CostPrice = instrument.CurrentCostPrice;
-                            instrument.Status = "Dispatching";
-                            instrument.LocationId = null;
-                            if (!string.IsNullOrWhiteSpace(item.Notes))
-                            {
-                                instrument.Notes = string.IsNullOrWhiteSpace(instrument.Notes)
-                                    ? item.Notes.Trim()
-                                    : $"{instrument.Notes}\n[{now:dd/MM/yyyy HH:mm}] {item.Notes.Trim()}";
-                            }
-                            instrument.UpdatedAt = now;
-
-                            var tx = await _uow.InventoryTransactions.AddAsync(new PianoBeauty.Domain.Entities.InventoryTransaction
-                            {
-                                InstrumentId = instrument.InstrumentId,
-                                TransactionType = "Outbound",
-                                FromLocationId = item.FromLocationId,
-                                ToLocationId = null,
-                                ReferenceType = order.OrderCode,
-                                ReferenceId = order.OutboundOrderId,
-                                PerformedBy = actor,
-                                TransactionDate = now,
-                                Notes = order.WorkflowData
-                            }, ct);
-
-                            item.InventoryTransactionId = tx.InventoryTransactionId;
-                            await _uow.Instruments.UpdateAsync(instrument, ct);
-                        }
-                    }
+                }
+                repairOrder.UpdatedAt = now;
+                await _uow.RepairOrders.UpdateAsync(repairOrder, ct);
+                if (inspectedInstrument != null)
+                {
+                    inspectedInstrument.UpdatedAt = now;
+                    await _uow.Instruments.UpdateAsync(inspectedInstrument, ct);
                 }
             }
-            else if (string.Equals(newStatus, "Cancelled", StringComparison.OrdinalIgnoreCase) &&
-                     !string.Equals(oldStatus, "Cancelled", StringComparison.OrdinalIgnoreCase))
+        }
+    }
+
+    private async Task CompleteInstrumentsAsync(
+        OutboundOrder order,
+        DateTime now,
+        long actor,
+        CancellationToken ct)
+    {
+        foreach (var item in order.Items)
+        {
+            if (item.ReplacedByItemId.HasValue
+                || item.Notes?.Contains("[REMOVED_FROM_HANDOVER]", StringComparison.Ordinal) == true)
             {
-                var accessoryPlan = GetOutboundOrderByIdQueryHandler
-                    .ReadAccessories(order.WorkflowData)
-                    .ToList();
-                foreach (var accessoryItem in accessoryPlan.Where(item =>
-                    item.Notes?.Contains("[RESTOCKED]", StringComparison.Ordinal) != true
-                    && item.Notes?.Contains("[REMOVED_FROM_HANDOVER]", StringComparison.Ordinal) != true))
-                {
-                    var missing = System.Text.RegularExpressions.Regex.Match(
-                        accessoryItem.Notes ?? string.Empty,
-                        @"^\[OUTBOUND_PICKING:status=missing;available=(\d+)\]",
-                            System.Text.RegularExpressions.RegexOptions.IgnoreCase);
-                    var quantity = missing.Success && int.TryParse(missing.Groups[1].Value, out var available)
-                        ? Math.Clamp(available, 0, accessoryItem.Quantity) : accessoryItem.Quantity;
-                    if (quantity > 0)
-                    {
-                        var accessory = await _uow.Accessories.GetByIdAsync(accessoryItem.AccessoryId, ct)
-                            ?? throw new BusinessRuleException($"Không tìm thấy phụ kiện ID {accessoryItem.AccessoryId} để hoàn kho.");
-                        accessory.StockQuantity = checked(accessory.StockQuantity + quantity);
-                        accessory.UpdatedAt = now;
-                        await _uow.Accessories.UpdateAsync(accessory, ct);
-                    }
-                    accessoryItem.Notes = (accessoryItem.Notes ?? string.Empty)
-                        .Replace("[RESTOCK_PENDING]", "", StringComparison.Ordinal).Trim();
-                    accessoryItem.Notes = $"{accessoryItem.Notes}\n[RESTOCKED]".Trim();
-                }
-                if (accessoryPlan.Count > 0)
-                {
-                    order.WorkflowData = UpsertWorkflowSection(
-                        order.WorkflowData,
-                        "ACCESSORY_ITEMS",
-                                        JsonSerializer.Serialize(accessoryPlan, new JsonSerializerOptions(JsonSerializerDefaults.Web)));
-                }
-
-                foreach (var item in order.Items)
-                {
-                    if (item.ReplacedByItemId.HasValue)
-                    {
-                        continue;
-                    }
-
-                    if (item.RepairOrderId.HasValue)
-                    {
-                        var repairOrder = await _uow.RepairOrders.GetByIdAsync(item.RepairOrderId.Value, ct);
-                        if (repairOrder != null)
-                        {
-                            await RepairCancellation.ApplyAsync(
-                                repairOrder,
-                                $"Phiếu xuất {order.OrderCode} đã hủy.",
-                                    _repairParts,
-                                    ct);
-                            await _uow.RepairOrders.UpdateAsync(repairOrder, ct);
-                        }
-                    }
-                    var instrument = item.Instrument ?? await _uow.Instruments.GetByIdAsync(item.InstrumentId);
-                    if (instrument is not null && string.Equals(item.Status, "pass", StringComparison.OrdinalIgnoreCase)
-                        && (!item.WasIssued || oldStatus == "PendingDispatch"))
-                    {
-                        item.Status = "restock_pending";
-                        instrument.Status = "AwaitingRestock";
-                        instrument.UpdatedAt = now;
-                        await _uow.Instruments.UpdateAsync(instrument, ct);
-                    }
-                    else if (instrument is not null && string.Equals(instrument.Status, "Reserved", StringComparison.OrdinalIgnoreCase))
-                    {
-                        var condNorm = InventoryLifecycle.NormalizeCondition(instrument.Condition);
-                        instrument.Status = condNorm == "Unrepairable" ? "PendingDisposal" : (condNorm == "Used" ? "Out-for-repair" : "Available");
-                        instrument.UpdatedAt = now;
-                        await _uow.Instruments.UpdateAsync(instrument, ct);
-                    }
-                }
-
-                // OrderHandovers/OrderHandoverItems were removed. Cancellation
-                // is persisted exclusively on OutboundOrder and its items.
+                continue;
             }
 
-            if (newStatus == "Completed")
+            var instrument = item.Instrument ?? await _uow.Instruments.GetByIdAsync(item.InstrumentId);
+            if (instrument is not null && !string.Equals(instrument.Status, "Sold", StringComparison.OrdinalIgnoreCase) && !string.Equals(instrument.Status, "Lost", StringComparison.OrdinalIgnoreCase))
             {
-                // Sale has only closed the inspected handover. Create a pending
-                // dispatch record; delivery starts later from Dispatch Management.
-                order.Status = "PendingDispatch";
-                order.DispatchOrder ??= new PianoBeauty.Domain.Entities.DispatchOrder
-                {
-                    OutboundOrder = order,
-                    OutboundOrderId = order.OutboundOrderId,
-                    CreatedAt = now,
-                    UpdatedAt = now
-                };
-                order.DispatchOrder.Status = "PendingDispatch";
-                order.DispatchOrder.DispatchedAt = null;
-                order.DispatchOrder.UpdatedAt = now;
-            }
-            await _uow.OutboundOrders.UpdateAsync(order, ct);
-            await _uow.SaveChangesAsync(ct);
-        }, cancellationToken);
+                var itemStatus = item.Status?.Trim().ToLowerInvariant();
 
-        return Result<OutboundOrderSummaryDto>.Success(GetOutboundOrdersQueryHandler.Map(order));
+                if (InventoryLifecycle.IsLostReport(itemStatus))
+                {
+                    item.WasIssued = false;
+                    instrument.Status = "Lost";
+                    instrument.LocationId = null;
+                    var noteText = string.IsNullOrWhiteSpace(item.Notes)
+                        ? "Bị mất / thất thoát khi kiểm xuất kho"
+                        : $"Bị mất khi kiểm xuất kho: {item.Notes.Trim()}";
+
+                    instrument.Notes = string.IsNullOrWhiteSpace(instrument.Notes)
+                        ? noteText
+                        : $"{instrument.Notes}\n[{now:dd/MM/yyyy HH:mm}] {noteText}";
+                    instrument.UpdatedAt = now;
+
+                    var tx = await _uow.InventoryTransactions.AddAsync(new PianoBeauty.Domain.Entities.InventoryTransaction
+                    {
+                        InstrumentId = instrument.InstrumentId,
+                        TransactionType = "Loss",
+                        FromLocationId = item.FromLocationId,
+                        ToLocationId = null,
+                        ReferenceType = order.OrderCode,
+                        ReferenceId = order.OutboundOrderId,
+                        PerformedBy = actor,
+                        TransactionDate = now,
+                        Notes = noteText
+                    }, ct);
+
+                    item.InventoryTransactionId = tx.InventoryTransactionId;
+                    await _uow.Instruments.UpdateAsync(instrument, ct);
+                }
+                else if (InventoryLifecycle.IsDamageReport(itemStatus))
+                {
+                    item.WasIssued = false;
+                    instrument.Condition = "Used";
+                    instrument.Status = "Out-for-repair";
+                    instrument.LocationId = item.FromLocationId;
+                    instrument.UpdatedAt = now;
+                    var tx = await _uow.InventoryTransactions.AddAsync(new PianoBeauty.Domain.Entities.InventoryTransaction
+                    {
+                        InstrumentId = instrument.InstrumentId,
+                        TransactionType = "Adjustment",
+                        FromLocationId = item.FromLocationId,
+                        ToLocationId = item.FromLocationId,
+                        ReferenceType = "OutboundOrder",
+                        ReferenceId = order.OutboundOrderId,
+                        PerformedBy = actor,
+                        TransactionDate = now,
+                        Notes = item.Notes ?? "Trầy xước khi soạn hàng; chờ sửa chữa"
+                    }, ct);
+                    item.InventoryTransactionId = tx.InventoryTransactionId;
+                    await _uow.Instruments.UpdateAsync(instrument, ct);
+                }
+                else if (string.Equals(itemStatus, "pass", StringComparison.OrdinalIgnoreCase))
+                {
+                    item.WasIssued = true;
+                    item.IssuedCondition = InventoryLifecycle.NormalizeCondition(instrument.Condition);
+                    item.CostPrice = instrument.CurrentCostPrice;
+                    instrument.Status = "Dispatching";
+                    instrument.LocationId = null;
+                    if (!string.IsNullOrWhiteSpace(item.Notes))
+                    {
+                        instrument.Notes = string.IsNullOrWhiteSpace(instrument.Notes)
+                            ? item.Notes.Trim()
+                            : $"{instrument.Notes}\n[{now:dd/MM/yyyy HH:mm}] {item.Notes.Trim()}";
+                    }
+                    instrument.UpdatedAt = now;
+
+                    var tx = await _uow.InventoryTransactions.AddAsync(new PianoBeauty.Domain.Entities.InventoryTransaction
+                    {
+                        InstrumentId = instrument.InstrumentId,
+                        TransactionType = "Outbound",
+                        FromLocationId = item.FromLocationId,
+                        ToLocationId = null,
+                        ReferenceType = order.OrderCode,
+                        ReferenceId = order.OutboundOrderId,
+                        PerformedBy = actor,
+                        TransactionDate = now,
+                        Notes = order.WorkflowData
+                    }, ct);
+
+                    item.InventoryTransactionId = tx.InventoryTransactionId;
+                    await _uow.Instruments.UpdateAsync(instrument, ct);
+                }
+            }
+        }
+    }
+
+    private async Task CancelOrderAsync(
+        OutboundOrder order,
+        string oldStatus,
+        DateTime now,
+        CancellationToken ct)
+    {
+        var accessoryPlan = GetOutboundOrderByIdQueryHandler
+            .ReadAccessories(order.WorkflowData)
+            .ToList();
+        foreach (var accessoryItem in accessoryPlan.Where(item =>
+            item.Notes?.Contains("[RESTOCKED]", StringComparison.Ordinal) != true
+            && item.Notes?.Contains("[REMOVED_FROM_HANDOVER]", StringComparison.Ordinal) != true))
+        {
+            var missing = System.Text.RegularExpressions.Regex.Match(
+                accessoryItem.Notes ?? string.Empty,
+                @"^\[OUTBOUND_PICKING:status=missing;available=(\d+)\]",
+                    System.Text.RegularExpressions.RegexOptions.IgnoreCase);
+            var quantity = missing.Success && int.TryParse(missing.Groups[1].Value, out var available)
+                ? Math.Clamp(available, 0, accessoryItem.Quantity) : accessoryItem.Quantity;
+            if (quantity > 0)
+            {
+                var accessory = await _uow.Accessories.GetByIdAsync(accessoryItem.AccessoryId, ct)
+                    ?? throw new BusinessRuleException($"Không tìm thấy phụ kiện ID {accessoryItem.AccessoryId} để hoàn kho.");
+                accessory.StockQuantity = checked(accessory.StockQuantity + quantity);
+                accessory.UpdatedAt = now;
+                await _uow.Accessories.UpdateAsync(accessory, ct);
+            }
+            accessoryItem.Notes = (accessoryItem.Notes ?? string.Empty)
+                .Replace("[RESTOCK_PENDING]", "", StringComparison.Ordinal).Trim();
+            accessoryItem.Notes = $"{accessoryItem.Notes}\n[RESTOCKED]".Trim();
+        }
+        if (accessoryPlan.Count > 0)
+        {
+            order.WorkflowData = UpsertWorkflowSection(
+                order.WorkflowData,
+                "ACCESSORY_ITEMS",
+                                JsonSerializer.Serialize(accessoryPlan, new JsonSerializerOptions(JsonSerializerDefaults.Web)));
+        }
+
+        foreach (var item in order.Items)
+        {
+            if (item.ReplacedByItemId.HasValue)
+            {
+                continue;
+            }
+
+            if (item.RepairOrderId.HasValue)
+            {
+                var repairOrder = await _uow.RepairOrders.GetByIdAsync(item.RepairOrderId.Value, ct);
+                if (repairOrder != null)
+                {
+                    await RepairCancellation.ApplyAsync(
+                        repairOrder,
+                        $"Phiếu xuất {order.OrderCode} đã hủy.",
+                            _repairParts,
+                            ct);
+                    await _uow.RepairOrders.UpdateAsync(repairOrder, ct);
+                }
+            }
+            var instrument = item.Instrument ?? await _uow.Instruments.GetByIdAsync(item.InstrumentId);
+            if (instrument is not null && string.Equals(item.Status, "pass", StringComparison.OrdinalIgnoreCase)
+                && (!item.WasIssued || oldStatus == "PendingDispatch"))
+            {
+                item.Status = "restock_pending";
+                instrument.Status = "AwaitingRestock";
+                instrument.UpdatedAt = now;
+                await _uow.Instruments.UpdateAsync(instrument, ct);
+            }
+            else if (instrument is not null && string.Equals(instrument.Status, "Reserved", StringComparison.OrdinalIgnoreCase))
+            {
+                var condNorm = InventoryLifecycle.NormalizeCondition(instrument.Condition);
+                instrument.Status = condNorm == "Unrepairable" ? "PendingDisposal" : (condNorm == "Used" ? "Out-for-repair" : "Available");
+                instrument.UpdatedAt = now;
+                await _uow.Instruments.UpdateAsync(instrument, ct);
+            }
+        }
+
+    }
+
+    private static void PrepareDispatch(OutboundOrder order, UpdatePlan plan, DateTime now)
+    {
+        if (plan.NewStatus == "Completed")
+        {
+            order.Status = "PendingDispatch";
+            order.DispatchOrder ??= new PianoBeauty.Domain.Entities.DispatchOrder
+            {
+                OutboundOrder = order,
+                OutboundOrderId = order.OutboundOrderId,
+                CreatedAt = now,
+                UpdatedAt = now
+            };
+            order.DispatchOrder.Status = "PendingDispatch";
+            order.DispatchOrder.DispatchedAt = null;
+            order.DispatchOrder.UpdatedAt = now;
+        }
+    }
+
+    private async Task PersistUpdateAsync(
+        OutboundOrder order,
+        UpdateOutboundOrderCommand request,
+        UpdatePlan plan,
+        string oldStatus,
+        DateTime now,
+        long actor,
+        CancellationToken ct)
+    {
+        await UpdateAccessoryStockAsync(plan, now, ct);
+        await ReportMissingInstrumentsAsync(order, plan, now, actor, ct);
+        await MovePickedInstrumentsAsync(order, plan, now, actor, ct);
+        ApplyAccessoryResults(order, request);
+        await SyncInspectionReportsAsync(order, request, now, ct);
+        await ApplyInstrumentChangesAsync(order, request, plan, now, ct);
+        await AssignInspectionsAsync(order, plan, now, ct);
+        if (string.Equals(plan.NewStatus, "Completed", StringComparison.OrdinalIgnoreCase) &&
+            !string.Equals(oldStatus, "Completed", StringComparison.OrdinalIgnoreCase))
+        {
+            await CompleteRepairsAsync(order, now, ct);
+            await CompleteInstrumentsAsync(order, now, actor, ct);
+        }
+        else if (string.Equals(plan.NewStatus, "Cancelled", StringComparison.OrdinalIgnoreCase) &&
+                 !string.Equals(oldStatus, "Cancelled", StringComparison.OrdinalIgnoreCase))
+        {
+            await CancelOrderAsync(order, oldStatus, now, ct);
+        }
+        PrepareDispatch(order, plan, now);
+        await _uow.OutboundOrders.UpdateAsync(order, ct);
+        await _uow.SaveChangesAsync(ct);
     }
 }
 
@@ -1245,9 +1426,6 @@ public sealed class ConfirmOutboundRestockCommandHandler : IRequestHandler<Confi
         {
             return Result<bool>.Failure("Không tìm thấy đơn xuất kho", 404);
         }
-        // Accept legacy cancelled rows that were persisted as "pass" before the
-        // cancellation flow introduced restock_pending.  This makes existing
-        // cancelled orders actionable without rewriting history in the database.
         bool WasReportedMissing(OutboundOrderItem item)
         {
             if (InventoryLifecycle.IsLostReport(item.Status))
@@ -1288,10 +1466,6 @@ public sealed class ConfirmOutboundRestockCommandHandler : IRequestHandler<Confi
                 {
                     continue;
                 }
-                // FromLocationId is the position captured when the outbound item was
-                // created.  It is the source of truth for a cancelled pick: the
-                // instrument may currently have no location (or a temporary staging
-                // location), but it must be returned to its original shelf/bin.
                 var currentLocationId = instrument.LocationId;
                 var returnLocationId = item.FromLocationId;
                 var returnLocation = await _uow.WarehouseLocations.GetByIdForUpdateAsync(returnLocationId, ct);

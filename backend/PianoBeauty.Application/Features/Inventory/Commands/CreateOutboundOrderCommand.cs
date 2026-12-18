@@ -243,11 +243,7 @@ public sealed class CreateOutboundOrderCommandHandler
             Status = "Assigned",
             SalesChannel = string.IsNullOrWhiteSpace(dto.SalesChannel) ? "Retail" : dto.SalesChannel.Trim(),
             IsLiquidation = instruments.Any(item => InventoryLifecycle.NormalizeCondition(item.Condition) == "Unrepairable"),
-            WorkflowData = $"[Bàn giao #{code} từ Sale: {actor?.FullName ?? actor?.Username ?? "Sale Staff"}]\n"
-                + $"Khách hàng: {dto.CustomerName!.Trim()}"
-                + (string.IsNullOrWhiteSpace(dto.CustomerPhone) ? "" : $" - SĐT: {dto.CustomerPhone.Trim()}")
-                + (string.IsNullOrWhiteSpace(dto.DeliveryAddress) ? "" : $"\nĐịa chỉ nhận: {dto.DeliveryAddress.Trim()}")
-                + (string.IsNullOrWhiteSpace(dto.Notes) ? "" : $"\nGhi chú từ Sale: {dto.Notes.Trim()}"),
+            WorkflowData = OutboundOrderWorkflowSection.Write(null, "SALE_NOTES", dto.Notes?.Trim()),
             CreatedBy = _currentUser.UserId.Value,
             AssignedTo = null,
             CreatedAt = now,
@@ -292,10 +288,6 @@ public sealed class CreateOutboundOrderCommandHandler
                         generated = $"PXK-{++sequence:D4}";
                     }
 
-                    order.WorkflowData = order.WorkflowData?.Replace(
-                                            $"[Bàn giao #{code} từ Sale:",
-                                                $"[Bàn giao #{generated} từ Sale:",
-                                                StringComparison.Ordinal);
                     order.OrderCode = generated;
                 }
                 foreach (var instrument in instruments)
