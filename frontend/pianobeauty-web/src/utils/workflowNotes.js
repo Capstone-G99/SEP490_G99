@@ -5,7 +5,7 @@ export function readableWorkflowNotes(value, fallback = '') {
   const readable = notes
     .replace(WORKFLOW_SECTION, '')
     .split(/\r?\n/)
-    .map(line => line.trim())
+    .map((line) => line.trim())
     .filter(Boolean)
     .join('\n');
   return readable || fallback;

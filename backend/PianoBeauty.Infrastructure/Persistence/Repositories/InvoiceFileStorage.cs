@@ -5,7 +5,11 @@ namespace PianoBeauty.Infrastructure.Persistence.Repositories;
 
 public sealed class InvoiceFileStorage(IHostEnvironment environment) : IInvoiceFileStorage
 {
-    public async Task SaveAsync(long invoiceId, string fileName, Stream content, CancellationToken ct)
+    public async Task SaveAsync(
+        long invoiceId,
+        string fileName,
+        Stream content,
+        CancellationToken ct)
     {
         var directory = Path.Combine(environment.ContentRootPath, "App_Data", "commercial-invoice-files");
         Directory.CreateDirectory(directory);
@@ -19,7 +23,13 @@ public sealed class InvoiceFileStorage(IHostEnvironment environment) : IInvoiceF
 
             File.Move(staging, destination, overwrite: true);
             foreach (var old in Directory.EnumerateFiles(directory, $"{invoiceId}.*"))
-                if (old != destination && Path.GetExtension(old) != ".name") File.Delete(old);
+            {
+                if (old != destination && Path.GetExtension(old) != ".name")
+                {
+                    File.Delete(old);
+                }
+            }
+
             await File.WriteAllTextAsync(Path.Combine(directory, $"{invoiceId}.name"), fileName, ct);
         }
         finally

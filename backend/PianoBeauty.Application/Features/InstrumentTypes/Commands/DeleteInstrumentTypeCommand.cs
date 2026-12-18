@@ -16,7 +16,9 @@ public class DeleteInstrumentTypeCommandHandler : IRequestHandler<DeleteInstrume
         _repository = repository;
     }
 
-    public async Task<Result> Handle(DeleteInstrumentTypeCommand request, CancellationToken cancellationToken = default)
+    public async Task<Result> Handle(
+        DeleteInstrumentTypeCommand request,
+        CancellationToken cancellationToken = default)
     {
         var instrumentType = await _repository.GetByIdAsync(request.Id);
         if (instrumentType == null)

@@ -18,7 +18,9 @@ public class UpdateWarehouseCommandHandler : IRequestHandler<UpdateWarehouseComm
         _repository = repository;
     }
 
-    public async Task<Result<WarehouseDto>> Handle(UpdateWarehouseCommand request, CancellationToken cancellationToken = default)
+    public async Task<Result<WarehouseDto>> Handle(
+        UpdateWarehouseCommand request,
+        CancellationToken cancellationToken = default)
     {
         var warehouse = await _repository.GetByIdAsync(request.Id);
         if (warehouse == null)

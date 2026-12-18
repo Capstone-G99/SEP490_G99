@@ -17,10 +17,20 @@ public class RepairCancellationTests
     [InlineData("PENDING_REVIEW", true, false, true, "PENDING_REVIEW")]
     [InlineData("COMPLETED", true, true, false, "COMPLETED")]
     public async Task CancellationUsesMaterialReceiptRatherThanInspectionReport(
-        string status, bool needsParts, bool issued, bool previouslyReceived, string expected)
+        string status,
+            bool needsParts,
+            bool issued,
+            bool previouslyReceived,
+            string expected)
     {
-        var order = new RepairOrder { RepairOrderId = 9, Status = status, IsMaterialsIssued = issued,
-            MaterialsIssuedAt = previouslyReceived ? DateTime.UtcNow : null, Notes = "Existing report" };
+        var order = new RepairOrder
+        {
+            RepairOrderId = 9,
+            Status = status,
+            IsMaterialsIssued = issued,
+            MaterialsIssuedAt = previouslyReceived ? DateTime.UtcNow : null,
+            Notes = "Existing report"
+        };
         var parts = new Mock<IRepairPartRepository>();
         parts.Setup(x => x.GetAllAsync(null, 9, null, It.IsAny<CancellationToken>()))
             .ReturnsAsync(needsParts ? new List<RepairPart> { new() { RepairPartId = 1 } } : new List<RepairPart>());

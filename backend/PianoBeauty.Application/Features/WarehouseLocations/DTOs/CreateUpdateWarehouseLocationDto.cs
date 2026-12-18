@@ -25,4 +25,3 @@ public class UpdateWarehouseLocationDto
 }
 
 public record UpdateWarehouseLocationLabelsDto(string? Rack, string? LocationName);
-

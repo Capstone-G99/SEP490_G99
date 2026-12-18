@@ -28,11 +28,15 @@ public sealed class DeleteSparePartNoteCommandHandler
     {
         var note = await _noteRepository.GetByIdAsync(request.Id, cancellationToken);
         if (note is null)
+        {
             return Result<bool>.Failure("Không tìm thấy Note", 404);
+        }
 
         if (string.Equals(note.Status, "Converted", StringComparison.OrdinalIgnoreCase))
+        {
             return Result<bool>.Failure(
-                "Note đã được chuyển thành đề xuất; không thể xóa (giữ lịch sử)", 409);
+                        "Note đã được chuyển thành đề xuất; không thể xóa (giữ lịch sử)", 409);
+        }
 
         var deleted = await _noteRepository.DeleteAsync(request.Id, cancellationToken);
         return deleted

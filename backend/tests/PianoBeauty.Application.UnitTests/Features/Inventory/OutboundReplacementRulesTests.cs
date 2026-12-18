@@ -27,7 +27,10 @@ public class OutboundReplacementRulesTests
     [InlineData("New", "New", "Reserved", false)]
     [InlineData("Repaired", "Repaired", "Out-for-repair", true)]
     public async Task ReplacementEligibilityDependsOnConditionGroupAndStatus(
-        string originalCondition, string replacementCondition, string replacementStatus, bool allowed)
+        string originalCondition,
+            string replacementCondition,
+            string replacementStatus,
+            bool allowed)
     {
         var uow = new Mock<IUnitOfWork>();
         var orders = new Mock<IOutboundOrderRepository>();
@@ -49,7 +52,8 @@ public class OutboundReplacementRulesTests
         instruments.Setup(x => x.GetAllAsync()).ReturnsAsync([replacement]);
         uow.Setup(x => x.SaveChangesAsync(It.IsAny<CancellationToken>())).ReturnsAsync(() =>
         {
-            foreach (var added in order.Items.Where(i => i.OutboundOrderItemId == 0)) added.OutboundOrderItemId = 20;
+            foreach (var added in order.Items.Where(i => i.OutboundOrderItemId == 0))
+                added.OutboundOrderItemId = 20;
             return 1;
         });
 

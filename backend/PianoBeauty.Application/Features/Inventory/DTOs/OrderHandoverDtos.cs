@@ -115,11 +115,22 @@ public static class OrderHandoverDeliveryInfo
     public static OrderHandoverDeliveryInfoDto? Read(string? remarks)
     {
         var start = remarks?.IndexOf(StartTag, StringComparison.Ordinal) ?? -1;
-        if (start < 0) return null;
+        if (start < 0)
+        {
+            return null;
+        }
+
         start += StartTag.Length;
         var end = remarks!.IndexOf(EndTag, start, StringComparison.Ordinal);
-        if (end < 0) return null;
-        try { return JsonSerializer.Deserialize<OrderHandoverDeliveryInfoDto>(remarks[start..end], JsonOptions); }
+        if (end < 0)
+        {
+            return null;
+        }
+
+        try
+        {
+            return JsonSerializer.Deserialize<OrderHandoverDeliveryInfoDto>(remarks[start..end], JsonOptions);
+        }
         catch (JsonException) { return null; }
     }
 
@@ -128,7 +139,11 @@ public static class OrderHandoverDeliveryInfo
         var text = remarks ?? string.Empty;
         var start = text.IndexOf(StartTag, StringComparison.Ordinal);
         var end = start < 0 ? -1 : text.IndexOf(EndTag, start, StringComparison.Ordinal);
-        if (end >= 0) text = text.Remove(start, end + EndTag.Length - start).Trim();
+        if (end >= 0)
+        {
+            text = text.Remove(start, end + EndTag.Length - start).Trim();
+        }
+
         var block = $"{StartTag}{JsonSerializer.Serialize(info, JsonOptions)}{EndTag}";
         return string.IsNullOrWhiteSpace(text) ? block : $"{text}\n{block}";
     }
@@ -136,7 +151,11 @@ public static class OrderHandoverDeliveryInfo
     public static string Apply(string? remarks, CreateOrderHandoverDto dto)
     {
         var info = dto.DeliveryInfo ?? Read(remarks) ?? new();
-        if (dto.DeliveryInfo is null && info.RecipientAddress?.Trim() != dto.DeliveryAddress?.Trim()) ClearLocation(info);
+        if (dto.DeliveryInfo is null && info.RecipientAddress?.Trim() != dto.DeliveryAddress?.Trim())
+        {
+            ClearLocation(info);
+        }
+
         info.RecipientName = dto.CustomerName.Trim();
         info.RecipientPhone = dto.CustomerPhone?.Trim();
         info.RecipientAddress = dto.DeliveryAddress?.Trim();
@@ -165,4 +184,3 @@ public class CreateOrderHandoverItemDto
     public decimal? SalePrice { get; set; }
     public string? Notes { get; set; }
 }
-

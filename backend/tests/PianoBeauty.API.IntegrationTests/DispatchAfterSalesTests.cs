@@ -20,17 +20,37 @@ public partial class BusinessOperationsTests
     {
         await using var db = Database();
         var id = await SeedDispatch(db, "Delivering", "New", "Repaired");
-        db.WarehouseLocations.Add(new WarehouseLocation { LocationId = 7, LocationCode = "TL-TEST",
-            Zone = "Thanh lý", LocationType = "INSTRUMENT", IsActive = true });
-        db.WarehouseLocations.Add(new WarehouseLocation { LocationId = 8, LocationCode = "PK-TEST",
-            Zone = "Phụ kiện", LocationType = "ACCESSORY", IsActive = true });
-        var dispatch = await db.DispatchOrders.Include(d => d.OutboundOrder).ThenInclude(o => o.Items).SingleAsync();
+        db.WarehouseLocations.Add(new WarehouseLocation
+        {
+            LocationId = 7,
+            LocationCode = "TL-TEST",
+            Zone = "Thanh lý",
+            LocationType = "INSTRUMENT",
+            IsActive = true
+        });
+        db.WarehouseLocations.Add(new WarehouseLocation
+        {
+            LocationId = 8,
+            LocationCode = "PK-TEST",
+            Zone = "Phụ kiện",
+            LocationType = "ACCESSORY",
+            IsActive = true
+        });
+        var dispatch = await db.DispatchOrders
+            .Include(d => d.OutboundOrder)
+            .ThenInclude(o => o.Items)
+            .SingleAsync();
         var ids = dispatch.OutboundOrder.Items.Select(i => i.InstrumentId).Order().ToArray();
         db.Accessories.Add(new Accessory { AccessoryId = 90, AccessoryCode = "COVER-ONSITE", AccessoryName = "Cover", StockQuantity = 2, Unit = "Cái" });
-        var repair = new JsonObject { ["status"] = "Approved", ["staffId"] = 1, ["repairResult"] = "Unrepairable",
+        var repair = new JsonObject
+        {
+            ["status"] = "Approved",
+            ["staffId"] = 1,
+            ["repairResult"] = "Unrepairable",
             ["instrumentIds"] = new JsonArray(ids.Select(i => (JsonNode?)JsonValue.Create(i)).ToArray()),
             ["instrumentReports"] = new JsonArray(new JsonObject { ["instrumentId"] = ids[0], ["repairResult"] = "Unrepairable" },
-                new JsonObject { ["instrumentId"] = ids[1], ["repairResult"] = "Repaired" }) };
+                new JsonObject { ["instrumentId"] = ids[1], ["repairResult"] = "Repaired" })
+        };
         dispatch.OutboundOrder.WorkflowData = $"[DELIVERY_INFO:{{\"customerReceivedAt\":\"{DateTime.UtcNow:O}\"}}:DELIVERY_INFO]"
             + $"[ON_SITE_REPAIR:{repair.ToJsonString()}:ON_SITE_REPAIR]"
             + $"[ACCESSORY_ITEMS:[{{\"accessoryId\":90,\"quantity\":1,\"notes\":\"[ATTACHED_TO_INSTRUMENT:{ids[0]}]\"}},{{\"accessoryId\":90,\"quantity\":1,\"notes\":\"[ATTACHED_TO_INSTRUMENT:{ids[1]}]\"}}]:ACCESSORY_ITEMS]";
@@ -47,7 +67,8 @@ public partial class BusinessOperationsTests
         (await tech.StoreOnSiteFailure(id, new(1, 7), default)).Should().BeOfType<ConflictObjectResult>();
         db.ChangeTracker.Clear();
         var instruments = await db.Instruments.OrderBy(i => i.InstrumentId).ToListAsync();
-        instruments[0].Status.Should().Be("PendingDisposal"); instruments[0].LocationId.Should().Be(7);
+        instruments[0].Status.Should().Be("PendingDisposal");
+        instruments[0].LocationId.Should().Be(7);
         instruments[1].Status.Should().Be("Dispatching");
         (await db.CustomerReturns.CountAsync()).Should().Be(1);
         (await db.InventoryTransactions.CountAsync()).Should().Be(1);
@@ -59,7 +80,8 @@ public partial class BusinessOperationsTests
         (await sale.Update(id, new(1, Status: "Delivered"), default)).Should().BeOfType<OkObjectResult>();
         db.ChangeTracker.Clear();
         instruments = await db.Instruments.OrderBy(i => i.InstrumentId).ToListAsync();
-        instruments[0].Status.Should().Be("PendingDisposal"); instruments[0].LocationId.Should().Be(7);
+        instruments[0].Status.Should().Be("PendingDisposal");
+        instruments[0].LocationId.Should().Be(7);
         instruments[1].Status.Should().Be("Sold");
     }
 
@@ -77,27 +99,69 @@ public partial class BusinessOperationsTests
     {
         var id = await SeedDispatch(db, "Returning", "New", "Repaired");
         db.Users.AddRange(
-            new User { UserId = 2, Username = "store", FullName = "Store", PasswordHash = "test", IsActive = true,
-                Role = new Role { RoleId = 1002, RoleCode = "WAREHOUSE_STAFF", RoleName = "Staff" } },
-            new User { UserId = 3, Username = "sale", FullName = "Sale", PasswordHash = "test", IsActive = true,
-                Role = new Role { RoleId = 1003, RoleCode = "SALE_STAFF", RoleName = "Sales" } });
+            new User
+            {
+                UserId = 2,
+                Username = "store",
+                FullName = "Store",
+                PasswordHash = "test",
+                IsActive = true,
+                Role = new Role { RoleId = 1002, RoleCode = "WAREHOUSE_STAFF", RoleName = "Staff" }
+            },
+            new User
+            {
+                UserId = 3,
+                Username = "sale",
+                FullName = "Sale",
+                PasswordHash = "test",
+                IsActive = true,
+                Role = new Role { RoleId = 1003, RoleCode = "SALE_STAFF", RoleName = "Sales" }
+            });
         (await db.WarehouseLocations.SingleAsync()).LocationType = "INSTRUMENT";
-        db.WarehouseLocations.Add(new WarehouseLocation { LocationId = 2, LocationCode = "PK-1", LocationName = "Accessories",
-            LocationType = "ACCESSORY", IsActive = true });
+        db.WarehouseLocations.Add(new WarehouseLocation
+        {
+            LocationId = 2,
+            LocationCode = "PK-1",
+            LocationName = "Accessories",
+            LocationType = "ACCESSORY",
+            IsActive = true
+        });
         foreach (var locationId in new long[] { 3, 4, 5, 6 })
-            db.WarehouseLocations.Add(new WarehouseLocation { LocationId = locationId, LocationCode = $"EMPTY-{locationId}",
-                LocationType = "INSTRUMENT", IsActive = true });
-        var dispatch = await db.DispatchOrders.Include(d => d.OutboundOrder).ThenInclude(o => o.Items).SingleAsync();
+            db.WarehouseLocations.Add(new WarehouseLocation
+            {
+                LocationId = locationId,
+                LocationCode = $"EMPTY-{locationId}",
+                LocationType = "INSTRUMENT",
+                IsActive = true
+            });
+        var dispatch = await db.DispatchOrders
+            .Include(d => d.OutboundOrder)
+            .ThenInclude(o => o.Items)
+            .SingleAsync();
         var accessory = new Accessory { AccessoryCode = "ACC", AccessoryName = "Cover", StockQuantity = 2, Unit = "Cái" };
-        var handover = new OrderHandover { HandoverCode = "BG-AFTER", CustomerName = "Customer", SaleStaffId = 3,
-            OutboundOrderId = dispatch.OutboundOrderId, Status = "RETURNED",
-            Items = [new() { Accessory = accessory, Quantity = 2, Notes = "[OUTBOUND_PICKING:status=pass;available=2]" }] };
-        db.OrderHandovers.Add(handover); await Save(db);
-        var data = new JsonObject { ["status"] = "ReturnRequested", ["reason"] = "Customer returned",
-            ["instrumentIds"] = new JsonArray(dispatch.OutboundOrder.Items.Select(i => (JsonNode?)JsonValue.Create(i.InstrumentId)).ToArray()),
-            ["accessoryItems"] = new JsonArray(new JsonObject { ["orderHandoverItemId"] = handover.Items.Single().OrderHandoverItemId, ["quantity"] = 2 }) };
+        var handover = new OrderHandover
+        {
+            HandoverCode = "BG-AFTER",
+            CustomerName = "Customer",
+            SaleStaffId = 3,
+            OutboundOrderId = dispatch.OutboundOrderId,
+            Status = "RETURNED",
+            Items = [new() { Accessory = accessory, Quantity = 2, Notes = "[OUTBOUND_PICKING:status=pass;available=2]" }]
+        };
+        db.OrderHandovers.Add(handover);
+        await Save(db);
+        var data = new JsonObject
+        {
+            ["status"] = "ReturnRequested",
+            ["reason"] = "Customer returned",
+            ["instrumentIds"] = new JsonArray(dispatch.OutboundOrder.Items
+                .Select(i => (JsonNode?)JsonValue.Create(i.InstrumentId))
+                .ToArray()),
+            ["accessoryItems"] = new JsonArray(new JsonObject { ["orderHandoverItemId"] = handover.Items.Single().OrderHandoverItemId, ["quantity"] = 2 })
+        };
         dispatch.OutboundOrder.WorkflowData = $"[DIRECT_RETURN:{data.ToJsonString()}:DIRECT_RETURN]";
-        await Save(db); return id;
+        await Save(db);
+        return id;
     }
 
     private static AssignDispatchReturnDto ReturnAssignment(int revision) => new(revision, 1, 0,
@@ -106,33 +170,48 @@ public partial class BusinessOperationsTests
     [Fact]
     public async Task ReturnAssignmentRejectsDuplicateOccupiedAndReservedCellsWithoutChangingOrder()
     {
-        await using var db = Database(); var id = await SeedAfterSales(db);
+        await using var db = Database();
+        var id = await SeedAfterSales(db);
         var sale = As(DispatchControllerFactory.Create(db, new Actor(3)), "SALE_STAFF");
         (await sale.ConfirmReturnArrival(id, new(0), default)).Should().BeOfType<OkObjectResult>();
         var owner = As(DispatchControllerFactory.Create(db, new Actor(1)), "BUSINESS_OWNER");
         (await owner.AssignReturnedRepair(id, new(1, 1, 3, WarehouseStaffId: 2), default)).Should().BeOfType<BadRequestObjectResult>();
-        db.Instruments.Add(new Instrument { InventoryNumber = "BLOCKER", ModelId = 1, InstrumentTypeId = 1,
-            Condition = "Unrepairable", Status = "PendingDisposal", LocationId = 3 });
+        db.Instruments.Add(new Instrument
+        {
+            InventoryNumber = "BLOCKER",
+            ModelId = 1,
+            InstrumentTypeId = 1,
+            Condition = "Unrepairable",
+            Status = "PendingDisposal",
+            LocationId = 3
+        });
         await Save(db);
         (await owner.AssignReturnedRepair(id, ReturnAssignment(1), default)).Should().BeOfType<ConflictObjectResult>();
         (await db.DispatchOrders.SingleAsync()).Revision.Should().Be(1);
         db.Instruments.Remove(await db.Instruments.SingleAsync(i => i.InventoryNumber == "BLOCKER"));
-        db.ReceivingRecords.Add(new ReceivingRecord { ReceivingCode = "RESERVED", Status = "Draft", CreatedBy = 1,
-            Instruments = [new() { LocationId = 3, ModelId = 1, InstrumentTypeId = 1, Condition = "New", InspectionResult = "Pending" }] });
+        db.ReceivingRecords.Add(new ReceivingRecord
+        {
+            ReceivingCode = "RESERVED",
+            Status = "Draft",
+            CreatedBy = 1,
+            Instruments = [new() { LocationId = 3, ModelId = 1, InstrumentTypeId = 1, Condition = "New", InspectionResult = "Pending" }]
+        });
         await Save(db);
         (await owner.AssignReturnedRepair(id, ReturnAssignment(1), default)).Should().BeOfType<ConflictObjectResult>();
         (await db.RepairOrders.CountAsync()).Should().Be(0);
         var options = await new WarehouseLocationRepository(db).GetWithCountAsync();
         options.Single(o => o.Location.LocationId == 3).InstrumentCount.Should().Be(1);
         var receipt = await db.ReceivingRecords.SingleAsync(r => r.ReceivingCode == "RESERVED");
-        receipt.Status = "Cancelled"; await Save(db);
+        receipt.Status = "Cancelled";
+        await Save(db);
         (await owner.AssignReturnedRepair(id, ReturnAssignment(1), default)).Should().BeOfType<OkObjectResult>();
     }
 
     [Fact]
     public async Task AfterSalesReturnRequiresSalesArrivalOwnerAssignmentRepairThenAssignedStaffStorage()
     {
-        await using var db = Database(); var id = await SeedAfterSales(db);
+        await using var db = Database();
+        var id = await SeedAfterSales(db);
         var owner = As(DispatchControllerFactory.Create(db, new Actor(1)), "BUSINESS_OWNER");
         (await owner.AssignReturnedRepair(id, new(0, 1, 1), default)).Should().BeOfType<ConflictObjectResult>();
         var wrongRole = As(DispatchControllerFactory.Create(db, new Actor(2)), "WAREHOUSE_STAFF");
@@ -140,8 +219,14 @@ public partial class BusinessOperationsTests
         var sale = As(DispatchControllerFactory.Create(db, new Actor(3)), "SALE_STAFF");
         (await sale.ConfirmReturnArrival(id, new(0), default)).Should().BeOfType<OkObjectResult>();
         (await sale.AssignReturnedRepair(id, ReturnAssignment(1), default)).Should().BeOfType<ForbidResult>();
-        (await owner.AssignReturnedRepair(id, ReturnAssignment(1) with { WarehouseStaffId = 0 }, default)).Should().BeOfType<BadRequestObjectResult>();
-        (await owner.AssignReturnedRepair(id, ReturnAssignment(1) with { WarehouseStaffId = 3 }, default)).Should().BeOfType<BadRequestObjectResult>();
+        (await owner.AssignReturnedRepair(id, ReturnAssignment(1) with
+        {
+            WarehouseStaffId = 0
+        }, default)).Should().BeOfType<BadRequestObjectResult>();
+        (await owner.AssignReturnedRepair(id, ReturnAssignment(1) with
+        {
+            WarehouseStaffId = 3
+        }, default)).Should().BeOfType<BadRequestObjectResult>();
         (await owner.AssignReturnedRepair(id, ReturnAssignment(1), default)).Should().BeOfType<OkObjectResult>();
         (await owner.AssignReturnedRepair(id, ReturnAssignment(1), default)).Should().BeOfType<ConflictObjectResult>();
 
@@ -151,9 +236,12 @@ public partial class BusinessOperationsTests
         assignedReturn["warehouseStaffId"]!.GetValue<long>().Should().Be(2);
         assignedReturn["warehouseStaffName"]!.ToString().Should().Be("Store");
         var tasks = await db.RepairOrders.OrderBy(r => r.RepairOrderId).ToListAsync();
-        tasks.Should().HaveCount(2); tasks.Should().OnlyContain(t => t.TechnicianId == 1 && t.Status == "PENDING");
+        tasks.Should().HaveCount(2);
+        tasks.Should().OnlyContain(t => t.TechnicianId == 1 && t.Status == "PENDING");
         (await db.Instruments.ToListAsync()).Should().OnlyContain(i => i.Condition == "Used" && i.Status == "Under-repair");
-        var items = tasks.Select(t => new DispatchReturnInspectionDto(t.InstrumentId, "Store", t.InstrumentId + 4)).ToList();
+        var items = tasks
+            .Select(t => new DispatchReturnInspectionDto(t.InstrumentId, "Store", t.InstrumentId + 4))
+            .ToList();
         var accessoryId = await db.OrderHandoverItems.Select(i => i.OrderHandoverItemId).SingleAsync();
         var storage = new StoreDispatchReturnDto(2, items, [new(accessoryId, 2)]);
         (await As(DispatchControllerFactory.Create(db, new Actor(3)), "WAREHOUSE_STAFF")
@@ -162,26 +250,44 @@ public partial class BusinessOperationsTests
         foreach (var task in tasks)
         {
             var currentTask = await db.RepairOrders.SingleAsync(r => r.RepairOrderId == task.RepairOrderId);
-            currentTask.Status = "PENDING_QA"; await Save(db);
-            var handler = new CompleteRepairCommandHandler(new RepairOrderRepository(db), new InstrumentRepository(db),
-                new RepairDetailRepository(db), new OutboundOrderRepository(db), new OrderHandoverRepository(db));
+            currentTask.Status = "PENDING_QA";
+            await Save(db);
+            var handler = new CompleteRepairCommandHandler(
+                new RepairOrderRepository(db),
+                new InstrumentRepository(db),
+                new RepairDetailRepository(db),
+                    new OutboundOrderRepository(db),
+                    new OrderHandoverRepository(db));
             (await handler.Handle(new(task.RepairOrderId, new CompleteRepairDto { Notes = "KTV completed repair" }), default)).IsSuccess.Should().BeTrue();
         }
         (await db.Instruments.ToListAsync()).Should().OnlyContain(i => i.Status == "PendingStorage" && !InventoryLifecycle.CanIssue(i));
-        var duplicateStorage = new StoreDispatchReturnDto(2,
-            tasks.Select(t => new DispatchReturnInspectionDto(t.InstrumentId, "Store", 5)).ToList(), [new(accessoryId, 2)]);
+        var duplicateStorage = new StoreDispatchReturnDto(
+            2,
+            tasks
+                .Select(t => new DispatchReturnInspectionDto(t.InstrumentId, "Store", 5))
+                .ToList(),
+                [new(accessoryId, 2)]);
         (await wrongRole.StoreReturnedRepair(id, duplicateStorage, default)).Should().BeOfType<BadRequestObjectResult>();
-        var occupiedStorage = new StoreDispatchReturnDto(2,
-            tasks.Select(t => new DispatchReturnInspectionDto(t.InstrumentId, "Store", t.InstrumentId + 2)).ToList(), [new(accessoryId, 2)]);
+        var occupiedStorage = new StoreDispatchReturnDto(
+            2,
+            tasks
+                .Select(t => new DispatchReturnInspectionDto(t.InstrumentId, "Store", t.InstrumentId + 2))
+                .ToList(),
+                [new(accessoryId, 2)]);
         (await wrongRole.StoreReturnedRepair(id, occupiedStorage, default)).Should().BeOfType<ConflictObjectResult>();
-        var invalidStorage = new StoreDispatchReturnDto(2,
-            tasks.Select(t => new DispatchReturnInspectionDto(t.InstrumentId, "Store", 999)).ToList(), [new(accessoryId, 2)]);
+        var invalidStorage = new StoreDispatchReturnDto(
+            2,
+            tasks
+                .Select(t => new DispatchReturnInspectionDto(t.InstrumentId, "Store", 999))
+                .ToList(),
+                [new(accessoryId, 2)]);
         (await wrongRole.StoreReturnedRepair(id, invalidStorage, default)).Should().BeOfType<BadRequestObjectResult>();
         (await wrongRole.StoreReturnedRepair(id, storage, default)).Should().BeOfType<OkObjectResult>();
         (await wrongRole.StoreReturnedRepair(id, storage, default)).Should().BeOfType<ConflictObjectResult>();
         db.ChangeTracker.Clear();
         var dispatch = await db.DispatchOrders.Include(d => d.OutboundOrder).SingleAsync();
-        dispatch.Status.Should().Be("Returned"); dispatch.PaymentStatus.Should().Be("Unpaid");
+        dispatch.Status.Should().Be("Returned");
+        dispatch.PaymentStatus.Should().Be("Unpaid");
         DispatchOrderCompletionPolicy.ReadSection(dispatch.OutboundOrder.WorkflowData, "DIRECT_RETURN")!["status"]!.ToString().Should().Be("Completed");
         (await db.Instruments.ToListAsync()).Should().OnlyContain(i => i.Status == "Available" && i.Condition == "Repaired" && i.LocationId == i.InstrumentId + 4);
         (await db.Accessories.SingleAsync()).StockQuantity.Should().Be(4);
@@ -195,7 +301,10 @@ public partial class BusinessOperationsTests
         var id = await SeedAfterSales(db);
         db.WarehouseLocations.Add(new WarehouseLocation
         {
-            LocationId = 7, LocationCode = "TL-TEST", Zone = "Khu vực Đàn thanh lý", IsActive = true
+            LocationId = 7,
+            LocationCode = "TL-TEST",
+            Zone = "Khu vực Đàn thanh lý",
+            IsActive = true
         });
         await Save(db);
         var sale = As(DispatchControllerFactory.Create(db, new Actor(3)), "SALE_STAFF");
@@ -214,7 +323,9 @@ public partial class BusinessOperationsTests
         (await db.Instruments.ToListAsync()).Should().OnlyContain(i => i.LocationId == 7 && i.Status == "PendingStorage");
 
         var accessoryId = await db.OrderHandoverItems.Select(i => i.OrderHandoverItemId).SingleAsync();
-        var items = tasks.Select(t => new DispatchReturnInspectionDto(t.InstrumentId, "Store", 7)).ToList();
+        var items = tasks
+            .Select(t => new DispatchReturnInspectionDto(t.InstrumentId, "Store", 7))
+            .ToList();
         var staff = As(DispatchControllerFactory.Create(db, new Actor(2)), "WAREHOUSE_STAFF");
         (await staff.StoreReturnedRepair(id, new(2, items, [new(accessoryId, 2)]), default)).Should().BeOfType<OkObjectResult>();
         (await db.Instruments.ToListAsync()).Should().OnlyContain(i => i.LocationId == 7 && i.Status == "PendingDisposal");
@@ -225,7 +336,8 @@ public partial class BusinessOperationsTests
     [Fact]
     public async Task ReturnProgressAllowsOwnerAndAssignedStaffButDeniesSales()
     {
-        await using var db = Database(); var id = await SeedAfterSales(db);
+        await using var db = Database();
+        var id = await SeedAfterSales(db);
         var sale = As(DispatchControllerFactory.Create(db, new Actor(3)), "SALE_STAFF");
         (await sale.ConfirmReturnArrival(id, new(0), default)).Should().BeOfType<OkObjectResult>();
         var owner = As(DispatchControllerFactory.Create(db, new Actor(1)), "BUSINESS_OWNER");
@@ -243,7 +355,8 @@ public partial class BusinessOperationsTests
     [Fact]
     public async Task OwnerReceivesEveryTechnicianReportAndNotesAfterStorage()
     {
-        await using var db = Database(); var id = await SeedAfterSales(db);
+        await using var db = Database();
+        var id = await SeedAfterSales(db);
         var sale = As(DispatchControllerFactory.Create(db, new Actor(3)), "SALE_STAFF");
         await sale.ConfirmReturnArrival(id, new(0), default);
         var owner = As(DispatchControllerFactory.Create(db, new Actor(1)), "BUSINESS_OWNER");
@@ -251,10 +364,22 @@ public partial class BusinessOperationsTests
         var task = await db.RepairOrders.OrderBy(r => r.RepairOrderId).FirstAsync();
         task.Notes += "\nCompletion note from technician";
         db.RepairDetails.AddRange(
-            new RepairDetail { RepairOrderId = task.RepairOrderId, RepairType = "Inspection", Status = "COMPLETED",
-                Description = "Initial report", Notes = "First technician note" },
-            new RepairDetail { RepairOrderId = task.RepairOrderId, RepairType = "Repair", Status = "COMPLETED",
-                Description = "Final report", Notes = "Final technician note\nSecond line" });
+            new RepairDetail
+            {
+                RepairOrderId = task.RepairOrderId,
+                RepairType = "Inspection",
+                Status = "COMPLETED",
+                Description = "Initial report",
+                Notes = "First technician note"
+            },
+            new RepairDetail
+            {
+                RepairOrderId = task.RepairOrderId,
+                RepairType = "Repair",
+                Status = "COMPLETED",
+                Description = "Final report",
+                Notes = "Final technician note\nSecond line"
+            });
         var dispatch = await db.DispatchOrders.Include(d => d.OutboundOrder).SingleAsync();
         var data = DispatchOrderCompletionPolicy.ReadSection(dispatch.OutboundOrder.WorkflowData, "DIRECT_RETURN")!;
         data["status"] = "Completed";
@@ -270,14 +395,20 @@ public partial class BusinessOperationsTests
     [Fact]
     public async Task SalesDispatchSummaryOmitsInternalInspectionReportsAndRawRemarks()
     {
-        await using var db = Database(); await SeedAfterSales(db);
+        await using var db = Database();
+        await SeedAfterSales(db);
         var dispatch = await db.DispatchOrders.Include(d => d.OutboundOrder).SingleAsync();
         var data = DispatchOrderCompletionPolicy.ReadSection(dispatch.OutboundOrder.WorkflowData, "DIRECT_RETURN")!;
         data["notes"] = "PRIVATE-RETURN-NOTE";
         data["inspectionResults"] = new JsonArray(new JsonObject { ["notes"] = "PRIVATE-INSPECTION" });
-        var onsite = new JsonObject { ["status"] = "Approved", ["issueDescription"] = "Customer issue",
-            ["repairResult"] = "Repaired", ["reportNotes"] = "PRIVATE-ONSITE-NOTE",
-            ["instrumentReports"] = new JsonArray(new JsonObject { ["reportNotes"] = "PRIVATE-SERIAL-NOTE" }) };
+        var onsite = new JsonObject
+        {
+            ["status"] = "Approved",
+            ["issueDescription"] = "Customer issue",
+            ["repairResult"] = "Repaired",
+            ["reportNotes"] = "PRIVATE-ONSITE-NOTE",
+            ["instrumentReports"] = new JsonArray(new JsonObject { ["reportNotes"] = "PRIVATE-SERIAL-NOTE" })
+        };
         dispatch.OutboundOrder.WorkflowData = $"[DIRECT_RETURN:{data.ToJsonString()}:DIRECT_RETURN]\n[ON_SITE_REPAIR:{onsite.ToJsonString()}:ON_SITE_REPAIR]";
         await Save(db);
         var sale = As(DispatchControllerFactory.Create(db, new Actor(3)), "SALE_STAFF");
@@ -294,16 +425,25 @@ public partial class BusinessOperationsTests
     [InlineData("SALE")]
     public async Task SalesRequestsOnSiteRepairAndOnlySalesCanAssignTechnician(string salesRole)
     {
-        await using var db = Database(); var id = await SeedDispatch(db, "Delivering");
-        var dispatch = await db.DispatchOrders.Include(d => d.OutboundOrder).ThenInclude(o => o.Items).SingleAsync();
+        await using var db = Database();
+        var id = await SeedDispatch(db, "Delivering");
+        var dispatch = await db.DispatchOrders
+            .Include(d => d.OutboundOrder)
+            .ThenInclude(o => o.Items)
+            .SingleAsync();
         dispatch.OutboundOrder.WorkflowData = $"[DELIVERY_INFO:{{\"customerReceivedAt\":\"{DateTime.UtcNow:O}\"}}:DELIVERY_INFO]";
         await Save(db);
         var itemId = dispatch.OutboundOrder.Items.Single().InstrumentId;
-        var request = new JsonObject { ["status"] = "Requested", ["issueDescription"] = "Stuck key",
-            ["instrumentIds"] = new JsonArray(JsonValue.Create(itemId)) };
+        var request = new JsonObject
+        {
+            ["status"] = "Requested",
+            ["issueDescription"] = "Stuck key",
+            ["instrumentIds"] = new JsonArray(JsonValue.Create(itemId))
+        };
         var sale = As(DispatchControllerFactory.Create(db, new Actor(1)), salesRole);
         (await sale.Update(id, new(0, OnSiteRepair: request.ToJsonString()), default)).Should().BeOfType<OkObjectResult>();
-        request["status"] = "Assigned"; request["staffId"] = 1;
+        request["status"] = "Assigned";
+        request["staffId"] = 1;
         foreach (var role in new[] { "BUSINESS_OWNER", "ADMIN", "WAREHOUSE_STAFF", "TECHNICIAN" })
         {
             var other = As(DispatchControllerFactory.Create(db, new Actor(1)), role);
@@ -313,7 +453,8 @@ public partial class BusinessOperationsTests
         var response = System.Text.Json.Nodes.JsonNode.Parse(System.Text.Json.JsonSerializer.Serialize(summary.Value))!.AsArray();
         var visibleRequest = JsonNode.Parse(response.Single()!["OnSiteRepair"]!.GetValue<string>())!.AsObject();
         visibleRequest["instrumentIds"].Should().NotBeNull();
-        visibleRequest["status"] = "Assigned"; visibleRequest["staffId"] = 1;
+        visibleRequest["status"] = "Assigned";
+        visibleRequest["staffId"] = 1;
         (await sale.Update(id, new(1, OnSiteRepair: visibleRequest.ToJsonString()), default)).Should().BeOfType<OkObjectResult>();
         db.ChangeTracker.Clear();
         var data = DispatchOrderCompletionPolicy.ReadSection((await db.OutboundOrders.SingleAsync()).WorkflowData, "ON_SITE_REPAIR");
@@ -324,15 +465,22 @@ public partial class BusinessOperationsTests
     [Fact]
     public async Task DispatchAndCompletionDoNotRequirePayment()
     {
-        await using var db = Database(); var id = await SeedDispatch(db);
+        await using var db = Database();
+        var id = await SeedDispatch(db);
         var sale = As(DispatchControllerFactory.Create(db, new Actor(1)), "SALE_STAFF");
         (await sale.Update(id, new(0, Status: "Delivering", DeliveryInfo: "{\"recipientName\":\"Customer\"}"), default))
             .Should().BeOfType<OkObjectResult>();
-        (await sale.Update(id, new(1, DeliveryInfo: $"{{\"recipientName\":\"Customer\",\"customerReceivedAt\":\"{DateTime.UtcNow:O}\"}}"), default))
+        (await sale.Update(
+            id,
+            new(1, DeliveryInfo: $"{{\"recipientName\":\"Customer\",\"customerReceivedAt\":\"{DateTime.UtcNow:O}\"}}"),
+            default))
             .Should().BeOfType<OkObjectResult>();
         (await sale.Update(id, new(2, Status: "Delivered"), default)).Should().BeOfType<OkObjectResult>();
-        db.ChangeTracker.Clear(); var dispatch = await db.DispatchOrders.Include(d => d.OutboundOrder).SingleAsync();
-        dispatch.PaymentStatus.Should().Be("Unpaid"); dispatch.Status.Should().Be("Delivered"); dispatch.OutboundOrder.Status.Should().Be("Completed");
+        db.ChangeTracker.Clear();
+        var dispatch = await db.DispatchOrders.Include(d => d.OutboundOrder).SingleAsync();
+        dispatch.PaymentStatus.Should().Be("Unpaid");
+        dispatch.Status.Should().Be("Delivered");
+        dispatch.OutboundOrder.Status.Should().Be("Completed");
     }
 
     [Theory]
@@ -341,7 +489,8 @@ public partial class BusinessOperationsTests
     [InlineData("Unpaid", true, 0)]
     public async Task AutoCompletionIgnoresPaymentButWaitsForOwnerAssignment(string paymentStatus, bool waitingForOwner, int expected)
     {
-        await using var db = Database(); await SeedDispatch(db, "Delivering");
+        await using var db = Database();
+        await SeedDispatch(db, "Delivering");
         var dispatch = await db.DispatchOrders.Include(d => d.OutboundOrder).SingleAsync();
         dispatch.PaymentStatus = paymentStatus;
         dispatch.OutboundOrder.WorkflowData = $"[DELIVERY_INFO:{{\"customerReceivedAt\":\"{DateTime.UtcNow.AddDays(-8):O}\"}}:DELIVERY_INFO]"
@@ -354,7 +503,8 @@ public partial class BusinessOperationsTests
     [Fact]
     public async Task AutoCompletionWaitsForSevenDaysAfterCustomerReceipt()
     {
-        await using var db = Database(); await SeedDispatch(db, "Delivering");
+        await using var db = Database();
+        await SeedDispatch(db, "Delivering");
         var now = DateTime.UtcNow;
         var dispatch = await db.DispatchOrders.Include(d => d.OutboundOrder).SingleAsync();
         dispatch.PaymentStatus = "Unpaid";
@@ -377,8 +527,11 @@ public partial class BusinessOperationsTests
         await using var db = Database();
         var id = await SeedDispatch(db, "Returned", "New", "New", "New");
         var now = DateTime.UtcNow;
-        var dispatch = await db.DispatchOrders.Include(d => d.OutboundOrder)
-            .ThenInclude(o => o.Items).ThenInclude(i => i.Instrument).SingleAsync();
+        var dispatch = await db.DispatchOrders
+            .Include(d => d.OutboundOrder)
+            .ThenInclude(o => o.Items)
+                .ThenInclude(i => i.Instrument)
+                .SingleAsync();
         dispatch.OutboundOrder.WorkflowData = $"[DELIVERY_INFO:{{\"customerReceivedAt\":\"{now.AddDays(-8):O}\"}}:DELIVERY_INFO]"
             + "[DIRECT_RETURN:{\"status\":\"Completed\",\"isPartial\":true,\"previousDispatchStatus\":\"Delivering\"}:DIRECT_RETURN]";
         var returned = dispatch.OutboundOrder.Items.OrderBy(i => i.InstrumentId).Last();
@@ -405,7 +558,10 @@ public partial class BusinessOperationsTests
     {
         await using var db = Database();
         var id = await SeedDispatch(db, "Returned", "New", "New");
-        var dispatch = await db.DispatchOrders.Include(d => d.OutboundOrder).ThenInclude(o => o.Items).SingleAsync();
+        var dispatch = await db.DispatchOrders
+            .Include(d => d.OutboundOrder)
+            .ThenInclude(o => o.Items)
+            .SingleAsync();
         dispatch.OutboundOrder.WorkflowData = $"[DELIVERY_INFO:{{\"customerReceivedAt\":\"{DateTime.UtcNow.AddDays(-8):O}\"}}:DELIVERY_INFO]"
             + "[DIRECT_RETURN:{\"status\":\"RepairAssigned\",\"isPartial\":true,\"previousDispatchStatus\":\"Delivering\"}:DIRECT_RETURN]";
         dispatch.OutboundOrder.Items.First().Notes = "[CUSTOMER_RETURN_RECEIVED]";

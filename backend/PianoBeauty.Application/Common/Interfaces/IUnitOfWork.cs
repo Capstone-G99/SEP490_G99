@@ -6,27 +6,83 @@ namespace PianoBeauty.Application.Common.Interfaces;
 
 public interface IUnitOfWork : IDisposable
 {
-    IBrandRepository Brands { get; }
-    IInstrumentTypeRepository InstrumentTypes { get; }
-    IInstrumentModelRepository InstrumentModels { get; }
-    ISupplierRepository Suppliers { get; }
-    IBatchRepository Batches { get; }
-    IWarehouseLocationRepository WarehouseLocations { get; }
-    IInstrumentRepository Instruments { get; }
-    IReceivingRecordRepository ReceivingRecords { get; }
-    IReceivingInstrumentRepository ReceivingInstruments { get; }
-    IReceivingQuantityEntryRepository ReceivingQuantityEntries { get; }
-    IReceivingInspectionRepository ReceivingInspections { get; }
-    IInventoryTransactionRepository InventoryTransactions { get; }
-    IStockAdjustmentRepository StockAdjustments { get; }
-    ISparePartRepository SpareParts { get; }
-    IOutboundOrderRepository OutboundOrders { get; }
-    IRepairOrderRepository RepairOrders { get; }
-    IOrderHandoverRepository OrderHandovers { get; }
-    IAccessoryRepository Accessories { get; }
+    IBrandRepository Brands
+    {
+        get;
+    }
+    IInstrumentTypeRepository InstrumentTypes
+    {
+        get;
+    }
+    IInstrumentModelRepository InstrumentModels
+    {
+        get;
+    }
+    ISupplierRepository Suppliers
+    {
+        get;
+    }
+    IBatchRepository Batches
+    {
+        get;
+    }
+    IWarehouseLocationRepository WarehouseLocations
+    {
+        get;
+    }
+    IInstrumentRepository Instruments
+    {
+        get;
+    }
+    IReceivingRecordRepository ReceivingRecords
+    {
+        get;
+    }
+    IReceivingInstrumentRepository ReceivingInstruments
+    {
+        get;
+    }
+    IReceivingQuantityEntryRepository ReceivingQuantityEntries
+    {
+        get;
+    }
+    IReceivingInspectionRepository ReceivingInspections
+    {
+        get;
+    }
+    IInventoryTransactionRepository InventoryTransactions
+    {
+        get;
+    }
+    IStockAdjustmentRepository StockAdjustments
+    {
+        get;
+    }
+    ISparePartRepository SpareParts
+    {
+        get;
+    }
+    IOutboundOrderRepository OutboundOrders
+    {
+        get;
+    }
+    IRepairOrderRepository RepairOrders
+    {
+        get;
+    }
+    IOrderHandoverRepository OrderHandovers
+    {
+        get;
+    }
+    IAccessoryRepository Accessories
+    {
+        get;
+    }
 
     Task<int> SaveChangesAsync(CancellationToken cancellationToken = default);
-    Task RecordSparePartLotsAsync(PianoBeauty.Domain.Entities.ReceivingRecord record, CancellationToken cancellationToken = default);
+    Task RecordSparePartLotsAsync(
+        PianoBeauty.Domain.Entities.ReceivingRecord record,
+        CancellationToken cancellationToken = default);
 
     /// <summary>
     /// Runs <paramref name="operation"/> inside a database transaction that is

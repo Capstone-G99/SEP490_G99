@@ -11,15 +11,19 @@ public sealed class RepairAccessRepository(PianoBeautyDbContext db) : IRepairAcc
         var orders = target switch
         {
             RepairTarget.Order => db.RepairOrders.Where(order => order.RepairOrderId == id),
-            RepairTarget.Detail => db.RepairDetails.Where(detail => detail.RepairDetailId == id)
+            RepairTarget.Detail => db.RepairDetails
+                .Where(detail => detail.RepairDetailId == id)
                 .Select(detail => detail.RepairOrder),
-            RepairTarget.Part => db.RepairParts.Where(part => part.RepairPartId == id)
+            RepairTarget.Part => db.RepairParts
+                .Where(part => part.RepairPartId == id)
                 .Select(part => part.RepairDetail.RepairOrder),
             _ => throw new ArgumentOutOfRangeException(nameof(target))
         };
 
-        return orders.AsNoTracking()
-            .Include(order => order.AssignmentItem).ThenInclude(item => item!.Assignment)
+        return orders
+            .AsNoTracking()
+            .Include(order => order.AssignmentItem)
+                .ThenInclude(item => item!.Assignment)
             .SingleOrDefaultAsync(ct);
     }
 }

@@ -36,9 +36,14 @@ public class CreateBatchCommandHandler : IRequestHandler<CreateBatchCommand, Res
 
     public async Task<Result<BatchDto>> Handle(CreateBatchCommand request, CancellationToken cancellationToken = default)
     {
-        if (request.Dto.BatchItems.Where(i => !i.IsSparePart).GroupBy(i => (i.ModelId,
-            PianoBeauty.Domain.InventoryLifecycle.NormalizeCondition(i.Condition))).Any(g => g.Select(i => i.ProposedPurchasePrice).Distinct().Count() > 1))
+        if (request.Dto.BatchItems
+            .Where(i => !i.IsSparePart)
+            .GroupBy(i => (i.ModelId,
+            PianoBeauty.Domain.InventoryLifecycle.NormalizeCondition(i.Condition)))
+                .Any(g => g.Select(i => i.ProposedPurchasePrice).Distinct().Count() > 1))
+        {
             return Result<BatchDto>.Failure("Cùng Condition–Model trong một PO phải có cùng giá nhập", 400);
+        }
 
         var now = DateTime.UtcNow;
         var sequence = await _repository.CountAsync() + 1;

@@ -93,6 +93,13 @@ public sealed class PermissionsController : ControllerBase
 
     private static object Error(string? message, string code)
     {
-        return new { error = new { code, message } };
+        return new
+        {
+            error = new
+            {
+                code,
+                message
+            }
+        };
     }
 }

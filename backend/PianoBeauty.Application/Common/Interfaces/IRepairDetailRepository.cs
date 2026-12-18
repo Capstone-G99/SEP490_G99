@@ -4,7 +4,9 @@ namespace PianoBeauty.Application.Common.Interfaces;
 
 public interface IRepairDetailRepository
 {
-    Task<Dictionary<long, string?>> GetLatestTypesAsync(IReadOnlyList<long> repairOrderIds, CancellationToken cancellationToken = default);
+    Task<Dictionary<long, string?>> GetLatestTypesAsync(
+        IReadOnlyList<long> repairOrderIds,
+        CancellationToken cancellationToken = default);
 
     Task<IReadOnlyList<RepairDetail>> GetAllAsync(
         long? repairOrderId = null,

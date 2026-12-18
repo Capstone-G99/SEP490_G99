@@ -4,7 +4,9 @@ import { clearSession, getAccessToken } from './authStorage';
 const ISO_DATE_REGEX = /^\d{4}-\d{2}-\d{2}[T ]\d{2}:\d{2}:\d{2}(\.\d+)?$/;
 
 function normalizeIsoDates(data) {
-  if (!data || typeof data !== 'object') return data;
+  if (!data || typeof data !== 'object') {
+    return data;
+  }
   if (Array.isArray(data)) {
     for (let i = 0; i < data.length; i++) {
       data[i] = normalizeIsoDates(data[i]);
@@ -39,10 +41,14 @@ const recentGets = new Map();
 const DEFAULT_GET_CACHE_TTL = 15_000;
 const originalGet = axiosClient.get.bind(axiosClient);
 axiosClient.get = (url, config = {}) => {
-  if (config?.deduplicate === false) return originalGet(url, config);
+  if (config?.deduplicate === false) {
+    return originalGet(url, config);
+  }
 
   const params = config?.params
-    ? Object.keys(config.params).sort().map((key) => [key, config.params[key]])
+    ? Object.keys(config.params)
+        .sort()
+        .map((key) => [key, config.params[key]])
     : [];
   // Include the current token so cached data can never cross login sessions.
   const key = `${getAccessToken() || ''}|${url}|${JSON.stringify(params)}`;
@@ -51,10 +57,14 @@ axiosClient.get = (url, config = {}) => {
   if (cacheTtl > 0 && cached && cached.expiresAt > Date.now()) {
     return Promise.resolve(cached.response);
   }
-  if (cached) recentGets.delete(key);
+  if (cached) {
+    recentGets.delete(key);
+  }
 
   const existing = inFlightGets.get(key);
-  if (existing) return existing;
+  if (existing) {
+    return existing;
+  }
 
   const request = originalGet(url, config)
     .then((response) => {
@@ -64,7 +74,9 @@ axiosClient.get = (url, config = {}) => {
       return response;
     })
     .finally(() => {
-      if (inFlightGets.get(key) === request) inFlightGets.delete(key);
+      if (inFlightGets.get(key) === request) {
+        inFlightGets.delete(key);
+      }
     });
   inFlightGets.set(key, request);
   return request;
@@ -75,13 +87,13 @@ axiosClient.interceptors.request.use(
   (config) => {
     const token = getAccessToken();
     if (token) {
-      config.headers.Authorization = "Bearer " + token;
+      config.headers.Authorization = 'Bearer ' + token;
     }
     return config;
   },
   (error) => {
     return Promise.reject(error);
-  }
+  },
 );
 
 // Add a response interceptor
@@ -101,7 +113,7 @@ axiosClient.interceptors.response.use(
       window.location.replace('/login');
     }
     return Promise.reject(error);
-  }
+  },
 );
 
 export default axiosClient;

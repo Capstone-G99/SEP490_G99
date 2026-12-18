@@ -64,8 +64,15 @@ public sealed class RepairDetailsController : ControllerBase
         {
             var access = await _mediator.Send(
                 new GetRepairWriteAccessQuery(RepairTarget.Order, dto.RepairOrderId), cancellationToken);
-            if (access == RepairWriteAccess.Forbidden) return Forbid();
-            if (access == RepairWriteAccess.Overdue) return Conflict(Error(RepairOrder.OverdueMessage));
+            if (access == RepairWriteAccess.Forbidden)
+            {
+                return Forbid();
+            }
+
+            if (access == RepairWriteAccess.Overdue)
+            {
+                return Conflict(Error(RepairOrder.OverdueMessage));
+            }
         }
         var result = await _mediator.Send(
             new CreateRepairDetailCommand(dto),
@@ -86,7 +93,10 @@ public sealed class RepairDetailsController : ControllerBase
     {
         var blocked = await RepairAssignmentAccess.CheckWriteAsync(User, _mediator,
             RepairTarget.Detail, id, cancellationToken);
-        if (blocked != null) return blocked;
+        if (blocked != null)
+        {
+            return blocked;
+        }
 
         var result = await _mediator.Send(
             new UpdateRepairDetailCommand(id, dto),
@@ -106,7 +116,10 @@ public sealed class RepairDetailsController : ControllerBase
     {
         var blocked = await RepairAssignmentAccess.CheckWriteAsync(User, _mediator,
             RepairTarget.Detail, id, cancellationToken);
-        if (blocked != null) return blocked;
+        if (blocked != null)
+        {
+            return blocked;
+        }
 
         var result = await _mediator.Send(
             new DeleteRepairDetailCommand(id),
@@ -119,6 +132,13 @@ public sealed class RepairDetailsController : ControllerBase
 
     private static object Error(string? message)
     {
-        return new { error = new { code = "REPAIR_DETAIL_ERROR", message } };
+        return new
+        {
+            error = new
+            {
+                code = "REPAIR_DETAIL_ERROR",
+                message
+            }
+        };
     }
 }

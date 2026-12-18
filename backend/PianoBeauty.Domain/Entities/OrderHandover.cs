@@ -38,4 +38,3 @@ public class OrderHandoverItem
     public Instrument? Instrument { get; set; }
     public Accessory? Accessory { get; set; }
 }
-

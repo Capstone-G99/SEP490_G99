@@ -6,8 +6,12 @@ using PianoBeauty.Application.Features.Receiving.DTOs;
 
 namespace PianoBeauty.Application.Features.Receiving.Commands;
 
-public sealed record UpdateSalesContractStatusCommand(string Id, string Status, string? ShortageNotes,
-    decimal? TotalAmount, int? TotalUnits) : IRequest<Result<SalesContractDto>>;
+public sealed record UpdateSalesContractStatusCommand(
+    string Id,
+    string Status,
+    string? ShortageNotes,
+    decimal? TotalAmount,
+        int? TotalUnits) : IRequest<Result<SalesContractDto>>;
 
 public sealed class UpdateSalesContractStatusHandler(IInboundDocumentRepository documents)
     : IRequestHandler<UpdateSalesContractStatusCommand, Result<SalesContractDto>>
@@ -16,7 +20,10 @@ public sealed class UpdateSalesContractStatusHandler(IInboundDocumentRepository 
     public async Task<Result<SalesContractDto>> Handle(UpdateSalesContractStatusCommand request, CancellationToken ct)
     {
         var contract = await documents.FindContractAsync(request.Id, ct);
-        if (contract == null) return Result<SalesContractDto>.Failure("Không tìm thấy hợp đồng", 404);
+        if (contract == null)
+        {
+            return Result<SalesContractDto>.Failure("Không tìm thấy hợp đồng", 404);
+        }
 
         contract.Status = request.Status;
         if (!string.IsNullOrEmpty(request.ShortageNotes))

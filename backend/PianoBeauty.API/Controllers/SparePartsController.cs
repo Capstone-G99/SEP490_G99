@@ -46,7 +46,14 @@ public sealed class SparePartsController : ControllerBase
         var result = await _mediator.Send(new GetSparePartsQuery(search, category, belowThreshold));
         return result.IsSuccess
             ? Ok(result.Data)
-            : StatusCode(result.StatusCode, new { error = new { code = "SPARE_PART_ERROR", message = result.Error } });
+            : StatusCode(result.StatusCode, new
+            {
+                error = new
+                {
+                    code = "SPARE_PART_ERROR",
+                    message = result.Error
+                }
+            });
     }
 
     /// <summary>
@@ -64,7 +71,14 @@ public sealed class SparePartsController : ControllerBase
         var result = await _mediator.Send(new GetSparePartByIdQuery(id));
         return result.IsSuccess
             ? Ok(result.Data)
-            : StatusCode(result.StatusCode, new { error = new { code = "SPARE_PART_ERROR", message = result.Error } });
+            : StatusCode(result.StatusCode, new
+            {
+                error = new
+                {
+                    code = "SPARE_PART_ERROR",
+                    message = result.Error
+                }
+            });
     }
 
     /// <summary>
@@ -83,7 +97,14 @@ public sealed class SparePartsController : ControllerBase
         var result = await _mediator.Send(new CreateSparePartCommand(dto));
         return result.IsSuccess
             ? StatusCode(result.StatusCode, result.Data)
-            : StatusCode(result.StatusCode, new { error = new { code = "SPARE_PART_ERROR", message = result.Error } });
+            : StatusCode(result.StatusCode, new
+            {
+                error = new
+                {
+                    code = "SPARE_PART_ERROR",
+                    message = result.Error
+                }
+            });
     }
 
     /// <summary>
@@ -104,7 +125,14 @@ public sealed class SparePartsController : ControllerBase
         var result = await _mediator.Send(new UpdateSparePartCommand(id, dto));
         return result.IsSuccess
             ? Ok(result.Data)
-            : StatusCode(result.StatusCode, new { error = new { code = "SPARE_PART_ERROR", message = result.Error } });
+            : StatusCode(result.StatusCode, new
+            {
+                error = new
+                {
+                    code = "SPARE_PART_ERROR",
+                    message = result.Error
+                }
+            });
     }
 
     /// <summary>
@@ -123,6 +151,13 @@ public sealed class SparePartsController : ControllerBase
         var result = await _mediator.Send(new DeleteSparePartCommand(id));
         return result.IsSuccess
             ? NoContent()
-            : StatusCode(result.StatusCode, new { error = new { code = "SPARE_PART_ERROR", message = result.Error } });
+            : StatusCode(result.StatusCode, new
+            {
+                error = new
+                {
+                    code = "SPARE_PART_ERROR",
+                    message = result.Error
+                }
+            });
     }
 }

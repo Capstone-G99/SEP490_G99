@@ -10,8 +10,13 @@ public class ConfirmSparePartReceivingTests
     private readonly Mock<ICurrentUserService> _user = new();
     private readonly Mock<ISparePartRepository> _parts = new();
     private readonly Batch _batch = new() { BatchId = 10, BatchItems = [new() { BatchItemId = 11, IsSparePart = true, SparePartId = 4, Quantity = 3 }] };
-    private readonly ReceivingRecord _record = new() { ReceivingRecordId = 1, Status = "Draft", BatchId = 10,
-        QuantityEntries = [new() { BatchItemId = 11, Quantity = 3, LocationId = 7 }] };
+    private readonly ReceivingRecord _record = new()
+    {
+        ReceivingRecordId = 1,
+        Status = "Draft",
+        BatchId = 10,
+        QuantityEntries = [new() { BatchItemId = 11, Quantity = 3, LocationId = 7 }]
+    };
     private readonly SparePart _part = new() { SparePartId = 4, PartName = "Key", PartCode = "K", StockQuantity = 5 };
     private readonly ConfirmSparePartReceivingCommandHandler _handler;
 
@@ -63,13 +68,27 @@ public class ConfirmSparePartReceivingTests
     {
         switch (scenario)
         {
-            case "anonymous": _user.SetupGet(u => u.IsAuthenticated).Returns(false); break;
-            case "completed": _record.Status = "Completed"; break;
-            case "has unposted piano": _record.Instruments.Add(new ReceivingInstrument()); break;
-            case "no PO": _record.BatchId = null; break;
-            case "no spare items": _batch.BatchItems.Single().IsSparePart = false; break;
-            case "shortage": _record.QuantityEntries.Single().Quantity = 2; break;
-            case "deleted part": _parts.Setup(r => r.GetByIdAsync(4, default)).ReturnsAsync((SparePart?)null); break;
+            case "anonymous":
+                _user.SetupGet(u => u.IsAuthenticated).Returns(false);
+                break;
+            case "completed":
+                _record.Status = "Completed";
+                break;
+            case "has unposted piano":
+                _record.Instruments.Add(new ReceivingInstrument());
+                break;
+            case "no PO":
+                _record.BatchId = null;
+                break;
+            case "no spare items":
+                _batch.BatchItems.Single().IsSparePart = false;
+                break;
+            case "shortage":
+                _record.QuantityEntries.Single().Quantity = 2;
+                break;
+            case "deleted part":
+                _parts.Setup(r => r.GetByIdAsync(4, default)).ReturnsAsync((SparePart?)null);
+                break;
         }
         var result = await _handler.Handle(new(1), default);
         result.StatusCode.Should().Be(code);

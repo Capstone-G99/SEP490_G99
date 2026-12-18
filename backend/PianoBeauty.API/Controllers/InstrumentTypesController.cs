@@ -28,7 +28,14 @@ public class InstrumentTypesController : ControllerBase
         var result = await _mediator.Send(new GetAllInstrumentTypesQuery(isActive));
         return result.IsSuccess
             ? Ok(result.Data)
-            : StatusCode(result.StatusCode, new { error = new { code = "TYPE_ERROR", message = result.Error } });
+            : StatusCode(result.StatusCode, new
+            {
+                error = new
+                {
+                    code = "TYPE_ERROR",
+                    message = result.Error
+                }
+            });
     }
 
     [HttpGet("{id}")]
@@ -38,7 +45,14 @@ public class InstrumentTypesController : ControllerBase
         var result = await _mediator.Send(new GetInstrumentTypeByIdQuery(id));
         return result.IsSuccess
             ? Ok(result.Data)
-            : StatusCode(result.StatusCode, new { error = new { code = "TYPE_ERROR", message = result.Error } });
+            : StatusCode(result.StatusCode, new
+            {
+                error = new
+                {
+                    code = "TYPE_ERROR",
+                    message = result.Error
+                }
+            });
     }
 
     [HttpPost]
@@ -49,7 +63,14 @@ public class InstrumentTypesController : ControllerBase
         var result = await _mediator.Send(new CreateInstrumentTypeCommand(dto));
         return result.IsSuccess
             ? StatusCode(result.StatusCode, result.Data)
-            : StatusCode(result.StatusCode, new { error = new { code = "TYPE_ERROR", message = result.Error } });
+            : StatusCode(result.StatusCode, new
+            {
+                error = new
+                {
+                    code = "TYPE_ERROR",
+                    message = result.Error
+                }
+            });
     }
 
     [HttpPut("{id}")]
@@ -60,7 +81,14 @@ public class InstrumentTypesController : ControllerBase
         var result = await _mediator.Send(new UpdateInstrumentTypeCommand(id, dto));
         return result.IsSuccess
             ? Ok(result.Data)
-            : StatusCode(result.StatusCode, new { error = new { code = "TYPE_ERROR", message = result.Error } });
+            : StatusCode(result.StatusCode, new
+            {
+                error = new
+                {
+                    code = "TYPE_ERROR",
+                    message = result.Error
+                }
+            });
     }
 
     [HttpDelete("{id}")]
@@ -71,6 +99,13 @@ public class InstrumentTypesController : ControllerBase
         var result = await _mediator.Send(new DeleteInstrumentTypeCommand(id));
         return result.IsSuccess
             ? NoContent()
-            : StatusCode(result.StatusCode, new { error = new { code = "TYPE_ERROR", message = result.Error } });
+            : StatusCode(result.StatusCode, new
+            {
+                error = new
+                {
+                    code = "TYPE_ERROR",
+                    message = result.Error
+                }
+            });
     }
 }

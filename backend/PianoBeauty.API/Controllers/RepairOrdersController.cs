@@ -20,12 +20,19 @@ public sealed class RepairOrdersController(
 {
     [HttpGet]
     [ProducesResponseType(typeof(IReadOnlyList<RepairOrderDto>), StatusCodes.Status200OK)]
-    public async Task<IActionResult> GetAll([FromQuery] long? instrumentId = null, [FromQuery] long? technicianId = null,
-        [FromQuery] string? status = null, CancellationToken cancellationToken = default)
+    public async Task<IActionResult> GetAll(
+        [FromQuery] long? instrumentId = null,
+        [FromQuery] long? technicianId = null,
+        [FromQuery] string? status = null,
+            CancellationToken cancellationToken = default)
     {
         if (User.IsInRole("REPAIR_TECHNICIAN"))
         {
-            if (!currentUser.UserId.HasValue) return Forbid();
+            if (!currentUser.UserId.HasValue)
+            {
+                return Forbid();
+            }
+
             technicianId = currentUser.UserId.Value;
         }
 
@@ -44,10 +51,14 @@ public sealed class RepairOrdersController(
         if (result.IsSuccess && User.IsInRole("REPAIR_TECHNICIAN")
             && (result.Data is not { } order
                 || order.TechnicianId != currentUser.UserId
-                || order.IsUnassigned)) return Forbid();
+                || order.IsUnassigned))
+        {
+            return Forbid();
+        }
+
         return result.IsSuccess
-            ? Ok(result.Data)
-            : StatusCode(result.StatusCode, Error(result.Error));
+                    ? Ok(result.Data)
+                    : StatusCode(result.StatusCode, Error(result.Error));
     }
 
     [HttpGet("{id:long}/history")]
@@ -74,15 +85,29 @@ public sealed class RepairOrdersController(
     [HttpPut("{id:long}")]
     [PermissionAuthorize(PermissionCodes.RepairWrite)]
     [ProducesResponseType(typeof(RepairOrderDto), StatusCodes.Status200OK)]
-    public async Task<IActionResult> Update(long id, [FromBody] UpdateRepairOrderDto dto, CancellationToken cancellationToken)
+    public async Task<IActionResult> Update(
+        long id,
+        [FromBody] UpdateRepairOrderDto dto,
+        CancellationToken cancellationToken)
     {
         if (dto.Status.Trim().ToUpperInvariant() is "APPROVED" or "REJECTED" or "CANCELLED"
-            && !User.IsInRole("BUSINESS_OWNER") && !User.IsInRole("ADMIN")) return Forbid();
+            && !User.IsInRole("BUSINESS_OWNER") && !User.IsInRole("ADMIN"))
+        {
+            return Forbid();
+        }
+
         if (User.IsInRole("REPAIR_TECHNICIAN"))
         {
             var access = await sender.Send(new GetTechnicianAccessQuery(id), cancellationToken);
-            if (!access.Assigned || dto.TechnicianId != currentUser.UserId) return Forbid();
-            if (access.Overdue) return Conflict(Error(RepairOrder.OverdueMessage));
+            if (!access.Assigned || dto.TechnicianId != currentUser.UserId)
+            {
+                return Forbid();
+            }
+
+            if (access.Overdue)
+            {
+                return Conflict(Error(RepairOrder.OverdueMessage));
+            }
         }
 
         var result = await sender.Send(new UpdateRepairOrderCommand(id, dto), cancellationToken);
@@ -94,13 +119,23 @@ public sealed class RepairOrdersController(
     [HttpPost("{id:long}/complete")]
     [PermissionAuthorize(PermissionCodes.RepairComplete)]
     [ProducesResponseType(typeof(RepairOrderDto), StatusCodes.Status200OK)]
-    public async Task<IActionResult> Complete(long id, [FromBody] CompleteRepairDto dto, CancellationToken cancellationToken)
+    public async Task<IActionResult> Complete(
+        long id,
+        [FromBody] CompleteRepairDto dto,
+        CancellationToken cancellationToken)
     {
         if (User.IsInRole("REPAIR_TECHNICIAN"))
         {
             var access = await sender.Send(new GetTechnicianAccessQuery(id), cancellationToken);
-            if (!access.Assigned) return Forbid();
-            if (access.Overdue) return Conflict(Error(RepairOrder.OverdueMessage));
+            if (!access.Assigned)
+            {
+                return Forbid();
+            }
+
+            if (access.Overdue)
+            {
+                return Conflict(Error(RepairOrder.OverdueMessage));
+            }
         }
 
         var result = await sender.Send(new CompleteRepairCommand(id, dto), cancellationToken);
@@ -112,7 +147,8 @@ public sealed class RepairOrdersController(
     [HttpPost("{id:long}/repairable-report")]
     [Authorize(Roles = "REPAIR_TECHNICIAN,BUSINESS_OWNER,ADMIN")]
     [PermissionAuthorize(PermissionCodes.RepairWrite)]
-    public async Task<IActionResult> SubmitRepairableReport(long id,
+    public async Task<IActionResult> SubmitRepairableReport(
+        long id,
         [FromBody(EmptyBodyBehavior = Microsoft.AspNetCore.Mvc.ModelBinding.EmptyBodyBehavior.Allow)] RepairableReportDto? input,
         CancellationToken cancellationToken)
     {
@@ -131,8 +167,15 @@ public sealed class RepairOrdersController(
         if (User.IsInRole("REPAIR_TECHNICIAN"))
         {
             var access = await sender.Send(new GetTechnicianAccessQuery(id), cancellationToken);
-            if (!access.Assigned) return Forbid();
-            if (access.Overdue) return Conflict(Error(RepairOrder.OverdueMessage));
+            if (!access.Assigned)
+            {
+                return Forbid();
+            }
+
+            if (access.Overdue)
+            {
+                return Conflict(Error(RepairOrder.OverdueMessage));
+            }
         }
 
         var result = await sender.Send(new DeleteRepairOrderCommand(id), cancellationToken);
@@ -175,13 +218,19 @@ public sealed class RepairOrdersController(
     public async Task<IActionResult> CancelAssignment(long id, CancelAssignmentInput input, CancellationToken cancellationToken)
     {
         var result = await sender.Send(new CancelRepairAssignmentCommand(id, input.RepairOrderId, input.Reason), cancellationToken);
-        return result.IsSuccess ? Ok(new { cancelledCount = result.Data }) : StatusCode(result.StatusCode, Error(result.Error));
+        return result.IsSuccess ? Ok(new
+        {
+            cancelledCount = result.Data
+        }) : StatusCode(result.StatusCode, Error(result.Error));
     }
 
     [HttpPost("assignments/{id:long}/overdue-request")]
     [Authorize(Roles = "REPAIR_TECHNICIAN")]
     [PermissionAuthorize(PermissionCodes.RepairWrite)]
-    public async Task<IActionResult> RequestOverdue(long id, RepairOverdueRequestDto input, CancellationToken cancellationToken)
+    public async Task<IActionResult> RequestOverdue(
+        long id,
+        RepairOverdueRequestDto input,
+        CancellationToken cancellationToken)
     {
         var result = await sender.Send(new RequestRepairOverdueCommand(id, input), cancellationToken);
         return result.IsSuccess
@@ -199,7 +248,10 @@ public sealed class RepairOrdersController(
     [HttpPost("assignments/{id:long}/overdue-resolution")]
     [Authorize(Roles = "BUSINESS_OWNER,OWNER")]
     [PermissionAuthorize(PermissionCodes.RepairWrite)]
-    public async Task<IActionResult> ResolveOverdue(long id, ResolveRepairOverdueDto input, CancellationToken cancellationToken)
+    public async Task<IActionResult> ResolveOverdue(
+        long id,
+        ResolveRepairOverdueDto input,
+        CancellationToken cancellationToken)
     {
         var result = await sender.Send(new ResolveRepairOverdueCommand(id, input), cancellationToken);
         return result.IsSuccess
@@ -218,7 +270,11 @@ public sealed class RepairOrdersController(
     {
         return new
         {
-            error = new { code = "REPAIR_ORDER_ERROR", message }
+            error = new
+            {
+                code = "REPAIR_ORDER_ERROR",
+                message
+            }
         };
     }
 }

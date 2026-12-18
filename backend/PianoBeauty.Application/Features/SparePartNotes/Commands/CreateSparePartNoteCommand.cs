@@ -43,13 +43,17 @@ public sealed class CreateSparePartNoteCommandHandler
         CancellationToken cancellationToken)
     {
         if (!_currentUser.IsAuthenticated || _currentUser.UserId is null)
+        {
             return Result<SparePartNoteDto>.Failure("Chưa đăng nhập", 401);
+        }
 
         var dto = request.Dto;
 
         if (dto.PreferredSupplierId.HasValue &&
             !await _supplierRepository.ExistsAsync(dto.PreferredSupplierId.Value))
+        {
             return Result<SparePartNoteDto>.Failure("Không tìm thấy nhà cung cấp", 404);
+        }
 
         var now = DateTime.UtcNow;
         var noteEntity = new SparePartNote
@@ -67,8 +71,10 @@ public sealed class CreateSparePartNoteCommandHandler
         {
             var sp = await _sparePartRepository.GetByIdAsync(item.SparePartId, cancellationToken);
             if (sp is null)
+            {
                 return Result<SparePartNoteDto>.Failure(
-                    $"Không tìm thấy linh kiện #{item.SparePartId}", 404);
+                                $"Không tìm thấy linh kiện #{item.SparePartId}", 404);
+            }
 
             noteEntity.Items.Add(new SparePartNoteItem
             {

@@ -25,27 +25,32 @@ namespace PianoBeauty.Infrastructure.Persistence.Configurations
             builder.HasIndex(e => new { e.ReceivingRecordId, e.SerialNumber });
             builder.HasIndex(e => e.MaterialisedInstrumentId);
 
-            builder.HasOne(e => e.ReceivingRecord)
+            builder
+                .HasOne(e => e.ReceivingRecord)
                 .WithMany(r => r.Instruments)
                 .HasForeignKey(e => e.ReceivingRecordId)
                 .OnDelete(DeleteBehavior.Cascade);
 
-            builder.HasOne(e => e.InstrumentType)
+            builder
+                .HasOne(e => e.InstrumentType)
                 .WithMany()
                 .HasForeignKey(e => e.InstrumentTypeId)
                 .OnDelete(DeleteBehavior.Restrict);
 
-            builder.HasOne(e => e.Model)
+            builder
+                .HasOne(e => e.Model)
                 .WithMany()
                 .HasForeignKey(e => e.ModelId)
                 .OnDelete(DeleteBehavior.Restrict);
 
-            builder.HasOne(e => e.MaterialisedInstrument)
+            builder
+                .HasOne(e => e.MaterialisedInstrument)
                 .WithMany()
                 .HasForeignKey(e => e.MaterialisedInstrumentId)
                 .OnDelete(DeleteBehavior.Restrict);
 
-            builder.HasOne(e => e.Location)
+            builder
+                .HasOne(e => e.Location)
                 .WithMany()
                 .HasForeignKey(e => e.LocationId)
                 .OnDelete(DeleteBehavior.Restrict);

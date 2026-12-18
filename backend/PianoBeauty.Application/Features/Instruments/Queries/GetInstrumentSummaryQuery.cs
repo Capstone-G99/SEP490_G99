@@ -34,7 +34,9 @@ public class GetInstrumentSummaryQueryHandler : IRequestHandler<GetInstrumentSum
 
         if (request.BrandId.HasValue)
         {
-            instruments = instruments.Where(i => i.Model != null && i.Model.BrandId == request.BrandId.Value).ToList();
+            instruments = instruments
+                .Where(i => i.Model != null && i.Model.BrandId == request.BrandId.Value)
+                .ToList();
         }
 
         if (request.ModelId.HasValue)
@@ -50,12 +52,14 @@ public class GetInstrumentSummaryQueryHandler : IRequestHandler<GetInstrumentSum
         if (!string.IsNullOrWhiteSpace(request.Search))
         {
             var s = request.Search.Trim();
-            instruments = instruments.Where(i =>
+            instruments = instruments
+                .Where(i =>
                 (!string.IsNullOrEmpty(i.InventoryNumber) && i.InventoryNumber.Contains(s, StringComparison.OrdinalIgnoreCase)) ||
                 (!string.IsNullOrEmpty(i.SerialNumber) && i.SerialNumber.Contains(s, StringComparison.OrdinalIgnoreCase)) ||
                 (i.Model != null && !string.IsNullOrEmpty(i.Model.ModelName) && i.Model.ModelName.Contains(s, StringComparison.OrdinalIgnoreCase)) ||
                 (i.Model?.Brand != null && !string.IsNullOrEmpty(i.Model.Brand.BrandName) && i.Model.Brand.BrandName.Contains(s, StringComparison.OrdinalIgnoreCase))
-            ).ToList();
+            )
+                .ToList();
         }
 
         var total = instruments.Count;
@@ -65,8 +69,8 @@ public class GetInstrumentSummaryQueryHandler : IRequestHandler<GetInstrumentSum
              string.Equals(i.Status, "CÓ SẴN", StringComparison.OrdinalIgnoreCase) ||
              string.Equals(i.Status, "Repaired", StringComparison.OrdinalIgnoreCase) ||
              string.Equals(i.Status, "Đã sửa chữa", StringComparison.OrdinalIgnoreCase)) &&
-            !(string.Equals(i.Condition, "Used", StringComparison.OrdinalIgnoreCase) && 
-              (string.Equals(i.Status, "Available", StringComparison.OrdinalIgnoreCase) || 
+            !(string.Equals(i.Condition, "Used", StringComparison.OrdinalIgnoreCase) &&
+              (string.Equals(i.Status, "Available", StringComparison.OrdinalIgnoreCase) ||
                string.Equals(i.Status, "CÓ SẴN", StringComparison.OrdinalIgnoreCase))));
 
         var outForRepair = instruments.Count(i =>
@@ -111,7 +115,8 @@ public class GetInstrumentSummaryQueryHandler : IRequestHandler<GetInstrumentSum
             Reserved = reserved,
             Damaged = damaged,
             Lost = lost,
-            Statuses = instruments.Select(GetFilterStatus)
+            Statuses = instruments
+                .Select(GetFilterStatus)
                 .OfType<string>()
                 .Where(status => !string.IsNullOrWhiteSpace(status))
                 .Distinct(StringComparer.OrdinalIgnoreCase)
@@ -145,4 +150,3 @@ public class GetInstrumentSummaryQueryHandler : IRequestHandler<GetInstrumentSum
         };
     }
 }
-

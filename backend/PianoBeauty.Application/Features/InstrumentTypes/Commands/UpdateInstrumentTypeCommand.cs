@@ -18,7 +18,9 @@ public class UpdateInstrumentTypeCommandHandler : IRequestHandler<UpdateInstrume
         _repository = repository;
     }
 
-    public async Task<Result<InstrumentTypeDto>> Handle(UpdateInstrumentTypeCommand request, CancellationToken cancellationToken = default)
+    public async Task<Result<InstrumentTypeDto>> Handle(
+        UpdateInstrumentTypeCommand request,
+        CancellationToken cancellationToken = default)
     {
         var instrumentType = await _repository.GetByIdAsync(request.Id);
         if (instrumentType == null)

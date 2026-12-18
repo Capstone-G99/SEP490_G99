@@ -84,12 +84,12 @@ public sealed class TransferInventoryCommandTests
     private static WarehouseLocation BuildTargetLocation(
         bool isActive = true,
         string locationType = "INSTRUMENT") => new()
-    {
-        LocationId = ToLocationId,
-        LocationCode = "B-01",
-        LocationType = locationType,
-        IsActive = isActive
-    };
+        {
+            LocationId = ToLocationId,
+            LocationCode = "B-01",
+            LocationType = locationType,
+            IsActive = isActive
+        };
 
     private Task SeedHappyPath()
     {
@@ -142,7 +142,7 @@ public sealed class TransferInventoryCommandTests
     public async Task Handle_MovesInstrument_AppendsPairedTransferTransactions()
     {
         await SeedHappyPath();
-                var result = await Sut.Handle(new TransferInventoryCommand(new TransferInventoryDto
+        var result = await Sut.Handle(new TransferInventoryCommand(new TransferInventoryDto
         {
             InstrumentId = 100,
             ToLocationId = ToLocationId,
@@ -179,7 +179,7 @@ public sealed class TransferInventoryCommandTests
     public async Task Handle_Unauthenticated_Returns401()
     {
         _currentUser.Setup(c => c.IsAuthenticated).Returns(false);
-                var result = await Sut.Handle(new TransferInventoryCommand(new TransferInventoryDto
+        var result = await Sut.Handle(new TransferInventoryCommand(new TransferInventoryDto
         {
             InstrumentId = 100,
             ToLocationId = ToLocationId
@@ -195,7 +195,7 @@ public sealed class TransferInventoryCommandTests
     public async Task Handle_UnknownInstrument_Returns404()
     {
         _instruments.Setup(i => i.GetByIdAsync(999)).ReturnsAsync((Instrument?)null);
-                var result = await Sut.Handle(new TransferInventoryCommand(new TransferInventoryDto
+        var result = await Sut.Handle(new TransferInventoryCommand(new TransferInventoryDto
         {
             InstrumentId = 999,
             ToLocationId = ToLocationId
@@ -211,7 +211,7 @@ public sealed class TransferInventoryCommandTests
     public async Task Handle_TerminalInstrumentStatus_Returns409(string status)
     {
         _instruments.Setup(i => i.GetByIdAsync(100)).ReturnsAsync(BuildInstrument(status));
-                var result = await Sut.Handle(new TransferInventoryCommand(new TransferInventoryDto
+        var result = await Sut.Handle(new TransferInventoryCommand(new TransferInventoryDto
         {
             InstrumentId = 100,
             ToLocationId = ToLocationId
@@ -227,7 +227,7 @@ public sealed class TransferInventoryCommandTests
     {
         _instruments.Setup(i => i.GetByIdAsync(100)).ReturnsAsync(BuildInstrument());
         _locations.Setup(l => l.GetByIdAsync(ToLocationId)).ReturnsAsync((WarehouseLocation?)null);
-                var result = await Sut.Handle(new TransferInventoryCommand(new TransferInventoryDto
+        var result = await Sut.Handle(new TransferInventoryCommand(new TransferInventoryDto
         {
             InstrumentId = 100,
             ToLocationId = ToLocationId
@@ -242,7 +242,7 @@ public sealed class TransferInventoryCommandTests
         _instruments.Setup(i => i.GetByIdAsync(100)).ReturnsAsync(BuildInstrument());
         _locations.Setup(l => l.GetByIdAsync(ToLocationId))
             .ReturnsAsync(BuildTargetLocation(isActive: false));
-                var result = await Sut.Handle(new TransferInventoryCommand(new TransferInventoryDto
+        var result = await Sut.Handle(new TransferInventoryCommand(new TransferInventoryDto
         {
             InstrumentId = 100,
             ToLocationId = ToLocationId
@@ -299,7 +299,7 @@ public sealed class TransferInventoryCommandTests
     {
         _instruments.Setup(i => i.GetByIdAsync(100))
             .ReturnsAsync(BuildInstrument(locationId: ToLocationId));
-                var result = await Sut.Handle(new TransferInventoryCommand(new TransferInventoryDto
+        var result = await Sut.Handle(new TransferInventoryCommand(new TransferInventoryDto
         {
             InstrumentId = 100,
             ToLocationId = ToLocationId
@@ -317,7 +317,10 @@ public sealed class TransferInventoryCommandTests
         _locations.Setup(l => l.GetWithCountAsync()).ReturnsAsync(
             new List<(WarehouseLocation, int, int)> { (BuildTargetLocation(), 1, 0) });
         var result = await Sut.Handle(new TransferInventoryCommand(new TransferInventoryDto
-        { InstrumentId = 100, ToLocationId = ToLocationId }));
+        {
+            InstrumentId = 100,
+            ToLocationId = ToLocationId
+        }));
         result.StatusCode.Should().Be(409);
         _transactions.Verify(t => t.AddAsync(It.IsAny<InventoryTransaction>(), It.IsAny<CancellationToken>()), Times.Never);
         _instruments.Verify(i => i.UpdateAsync(It.IsAny<Instrument>(), It.IsAny<CancellationToken>()), Times.Never);

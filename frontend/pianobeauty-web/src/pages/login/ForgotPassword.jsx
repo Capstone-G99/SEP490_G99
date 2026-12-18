@@ -1,29 +1,23 @@
-import { useState } from "react";
-import { Link } from "react-router-dom";
-import { requestPasswordReset } from "../../api/authService";
-import {
-  Music2,
-  Mail,
-  ArrowRight,
-  ArrowLeft,
-  CheckCircle,
-} from "lucide-react";
-import "./login.css";
+import { useState } from 'react';
+import { Link } from 'react-router-dom';
+import { requestPasswordReset } from '../../api/authService';
+import { Music2, Mail, ArrowRight, ArrowLeft, CheckCircle } from 'lucide-react';
+import './login.css';
 
 export default function ForgotPassword() {
-  const [email, setEmail] = useState("");
+  const [email, setEmail] = useState('');
   const [loading, setLoading] = useState(false);
-  const [error, setError] = useState("");
-  const [success, setSuccess] = useState("");
+  const [error, setError] = useState('');
+  const [success, setSuccess] = useState('');
 
   const handleSubmit = async (event) => {
     event.preventDefault();
-    setError("");
+    setError('');
 
     const normalizedEmail = email.trim().toLowerCase();
 
     if (!normalizedEmail) {
-      setError("Vui lòng nhập địa chỉ email của bạn.");
+      setError('Vui lòng nhập địa chỉ email của bạn.');
       return;
     }
 
@@ -31,9 +25,9 @@ export default function ForgotPassword() {
 
     try {
       const result = await requestPasswordReset(normalizedEmail);
-      setSuccess(result?.message || "Yêu cầu đã được tiếp nhận.");
+      setSuccess(result?.message || 'Yêu cầu đã được tiếp nhận.');
     } catch (err) {
-      setError(err.message || "Không thể gửi yêu cầu. Vui lòng thử lại.");
+      setError(err.message || 'Không thể gửi yêu cầu. Vui lòng thử lại.');
     } finally {
       setLoading(false);
     }
@@ -49,7 +43,10 @@ export default function ForgotPassword() {
       <section className="login-content">
         <header className="brand">
           <div className="brand-icon">
-            <Music2 size={31} strokeWidth={2} />
+            <Music2
+              size={31}
+              strokeWidth={2}
+            />
           </div>
 
           <h1 className="brand-name">PIANOBEAUTY</h1>
@@ -60,20 +57,52 @@ export default function ForgotPassword() {
         <section className="login-card">
           <div className="login-heading">
             <h2>YÊU CẦU CẤP LẠI MẬT KHẨU</h2>
-            <p>
-              Nhập email liên kết với tài khoản để nhận hướng dẫn khôi phục mật khẩu.
-            </p>
+            <p>Nhập email liên kết với tài khoản để nhận hướng dẫn khôi phục mật khẩu.</p>
           </div>
 
           {success ? (
-            <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: '16px', padding: '16px 0 0 0' }}>
-              <CheckCircle size={64} color="#10b981" />
-              <h3 style={{ fontSize: '20px', fontWeight: 'bold', color: '#0f172a', margin: 0 }}>Yêu cầu đã được gửi!</h3>
-              <p style={{ textAlign: 'center', color: '#64748b', fontSize: '14px', lineHeight: '1.6' }}>
-                {success} Link khôi phục sau khi được gửi chỉ có hiệu lực trong 10 phút và dùng được một lần.
+            <div
+              style={{
+                display: 'flex',
+                flexDirection: 'column',
+                alignItems: 'center',
+                gap: '16px',
+                padding: '16px 0 0 0',
+              }}
+            >
+              <CheckCircle
+                size={64}
+                color="#10b981"
+              />
+              <h3 style={{ fontSize: '20px', fontWeight: 'bold', color: '#0f172a', margin: 0 }}>
+                Yêu cầu đã được gửi!
+              </h3>
+              <p
+                style={{
+                  textAlign: 'center',
+                  color: '#64748b',
+                  fontSize: '14px',
+                  lineHeight: '1.6',
+                }}
+              >
+                {success} Link khôi phục sau khi được gửi chỉ có hiệu lực trong 10 phút và dùng được
+                một lần.
               </p>
-              <Link to="/login" className="login-button back-action-button" style={{ marginTop: '16px', textDecoration: 'none', display: 'flex', justifyContent: 'center', width: '100%' }}>
-                <ArrowLeft size={20} style={{ marginRight: '8px' }} />
+              <Link
+                to="/login"
+                className="login-button back-action-button"
+                style={{
+                  marginTop: '16px',
+                  textDecoration: 'none',
+                  display: 'flex',
+                  justifyContent: 'center',
+                  width: '100%',
+                }}
+              >
+                <ArrowLeft
+                  size={20}
+                  style={{ marginRight: '8px' }}
+                />
                 <span>Quay lại</span>
               </Link>
             </div>
@@ -96,21 +125,33 @@ export default function ForgotPassword() {
               </div>
 
               {error && (
-                <div className="login-error" role="alert">
+                <div
+                  className="login-error"
+                  role="alert"
+                >
                   {error}
                 </div>
               )}
 
-              <button type="submit" className="login-button" disabled={loading} style={{ marginTop: "24px" }}>
-                <span>{loading ? "ĐANG GỬI YÊU CẦU..." : "GỬI YÊU CẦU"}</span>
+              <button
+                type="submit"
+                className="login-button"
+                disabled={loading}
+                style={{ marginTop: '24px' }}
+              >
+                <span>{loading ? 'ĐANG GỬI YÊU CẦU...' : 'GỬI YÊU CẦU'}</span>
                 {!loading && <ArrowRight size={20} />}
               </button>
             </form>
           )}
 
           {!success && (
-            <div style={{ marginTop: "20px", textAlign: "center" }}>
-              <Link to="/login" className="forgot-link back-action-button" style={{ display: "inline-flex", alignItems: "center", gap: "8px" }}>
+            <div style={{ marginTop: '20px', textAlign: 'center' }}>
+              <Link
+                to="/login"
+                className="forgot-link back-action-button"
+                style={{ display: 'inline-flex', alignItems: 'center', gap: '8px' }}
+              >
                 <ArrowLeft size={16} />
                 Quay lại
               </Link>

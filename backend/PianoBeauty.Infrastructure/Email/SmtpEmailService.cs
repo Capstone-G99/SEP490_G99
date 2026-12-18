@@ -18,7 +18,12 @@ public sealed class SmtpEmailService : IEmailService
         _logger = logger;
     }
 
-    public async Task SendPasswordResetLinkAsync(string email, string fullName, string token, DateTime expiresAt, CancellationToken cancellationToken = default)
+    public async Task SendPasswordResetLinkAsync(
+        string email,
+        string fullName,
+        string token,
+        DateTime expiresAt,
+        CancellationToken cancellationToken = default)
     {
         var link = $"{_options.FrontendBaseUrl.TrimEnd('/')}/reset-password?token={Uri.EscapeDataString(token)}";
         if (string.IsNullOrWhiteSpace(_options.Host) || string.IsNullOrWhiteSpace(_options.FromEmail))
@@ -39,7 +44,10 @@ public sealed class SmtpEmailService : IEmailService
         using var client = new SmtpClient();
         await client.ConnectAsync(_options.Host, _options.Port, SecureSocketOptions.StartTlsWhenAvailable, cancellationToken);
         if (!string.IsNullOrWhiteSpace(_options.Username))
+        {
             await client.AuthenticateAsync(_options.Username, _options.Password, cancellationToken);
+        }
+
         await client.SendAsync(message, cancellationToken);
         await client.DisconnectAsync(true, cancellationToken);
     }

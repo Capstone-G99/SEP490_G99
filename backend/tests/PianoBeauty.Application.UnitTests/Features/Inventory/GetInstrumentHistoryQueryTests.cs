@@ -42,23 +42,27 @@ public sealed class GetInstrumentHistoryQueryTests
     }
 
     private static InventoryTransaction BuildTransaction(
-        long id, string type, DateTime date, long? fromLocationId, long? toLocationId) => new()
-    {
-        InventoryTransactionId = id,
-        InstrumentId = InstrumentId,
-        TransactionType = type,
-        TransactionDate = date,
-        FromLocationId = fromLocationId,
-        FromLocation = fromLocationId.HasValue
+        long id,
+            string type,
+            DateTime date,
+            long? fromLocationId,
+            long? toLocationId) => new()
+        {
+            InventoryTransactionId = id,
+            InstrumentId = InstrumentId,
+            TransactionType = type,
+            TransactionDate = date,
+            FromLocationId = fromLocationId,
+            FromLocation = fromLocationId.HasValue
             ? new WarehouseLocation { LocationId = fromLocationId.Value, LocationCode = "A-02" }
             : null,
-        ToLocationId = toLocationId,
-        ToLocation = toLocationId.HasValue
+            ToLocationId = toLocationId,
+            ToLocation = toLocationId.HasValue
             ? new WarehouseLocation { LocationId = toLocationId.Value, LocationCode = "B-01" }
             : null,
-        PerformedBy = 7,
-        PerformedByUser = new User { UserId = 7, Username = "warehouse.staff" }
-    };
+            PerformedBy = 7,
+            PerformedByUser = new User { UserId = 7, Username = "warehouse.staff" }
+        };
 
     private void SeedHistory(params InventoryTransaction[] transactions) =>
         _transactions
@@ -79,8 +83,10 @@ public sealed class GetInstrumentHistoryQueryTests
         result.IsSuccess.Should().BeTrue();
         result.StatusCode.Should().Be(200);
         var entries = result.Data!;
-        entries.Select(e => e.TransactionType)
-            .Should().ContainInOrder("Receipt", "TransferOut", "TransferIn");
+        entries
+            .Select(e => e.TransactionType)
+            .Should()
+                .ContainInOrder("Receipt", "TransferOut", "TransferIn");
         entries.Select(e => e.OccurredAt).Should().BeInAscendingOrder();
     }
 

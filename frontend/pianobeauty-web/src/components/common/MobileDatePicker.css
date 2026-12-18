@@ -16,7 +16,9 @@
   cursor: pointer;
 }
 
-.mobile-date-trigger svg { color: #64748b; }
+.mobile-date-trigger svg {
+  color: #64748b;
+}
 
 .mobile-date-dialog {
   box-sizing: border-box;
@@ -37,9 +39,13 @@
   box-shadow: 0 20px 48px rgba(15, 23, 42, 0.24);
 }
 
-.mobile-date-dialog::backdrop { background: rgba(15, 23, 42, 0.45); }
+.mobile-date-dialog::backdrop {
+  background: rgba(15, 23, 42, 0.45);
+}
 
-.mobile-date-panel { padding: 12px; }
+.mobile-date-panel {
+  padding: 12px;
+}
 
 .mobile-date-heading,
 .mobile-date-actions {
@@ -76,7 +82,9 @@
   font: inherit;
 }
 
-.mobile-date-dialog button { cursor: pointer; }
+.mobile-date-dialog button {
+  cursor: pointer;
+}
 
 .mobile-date-heading button,
 .mobile-date-nav button {
@@ -102,7 +110,9 @@
   text-align: center;
 }
 
-.mobile-date-nav input::-webkit-inner-spin-button { appearance: none; }
+.mobile-date-nav input::-webkit-inner-spin-button {
+  appearance: none;
+}
 
 .mobile-date-grid {
   display: grid;
@@ -149,7 +159,10 @@
   font-weight: 600;
 }
 
-.mobile-date-dialog button:disabled { opacity: 0.5; cursor: default; }
+.mobile-date-dialog button:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
 
 .mobile-date-trigger:focus-visible,
 .mobile-date-dialog :is(button, input, select):focus-visible {

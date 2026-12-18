@@ -16,7 +16,9 @@ public class GetAllWarehouseLocationsQueryHandler : IRequestHandler<GetAllWareho
         _repository = repository;
     }
 
-    public async Task<Result<IReadOnlyList<WarehouseLocationDto>>> Handle(GetAllWarehouseLocationsQuery request, CancellationToken cancellationToken = default)
+    public async Task<Result<IReadOnlyList<WarehouseLocationDto>>> Handle(
+        GetAllWarehouseLocationsQuery request,
+        CancellationToken cancellationToken = default)
     {
         var locations = request.IsActive.HasValue
             ? await _repository.GetByStatusAsync(request.IsActive.Value)
@@ -40,7 +42,8 @@ public class GetAllWarehouseLocationsQueryHandler : IRequestHandler<GetAllWareho
                 g => g.Key,
                 g => LocationContainerMapper.MapContainers(g));
 
-        var dtos = filteredLocations.Select(l => new WarehouseLocationDto
+        var dtos = filteredLocations
+            .Select(l => new WarehouseLocationDto
         {
             LocationId = l.LocationId,
             LocationCode = l.LocationCode,
@@ -55,7 +58,8 @@ public class GetAllWarehouseLocationsQueryHandler : IRequestHandler<GetAllWareho
             InstrumentHold = holds?.GetValueOrDefault(l.LocationId),
             PartStock = partStock.Where(s => s.LocationId == l.LocationId).ToList(),
             Containers = containersByLocation.TryGetValue(l.LocationId, out var cList) ? cList : Array.Empty<LocationContainerDto>()
-        }).ToList();
+        })
+            .ToList();
 
         return Result<IReadOnlyList<WarehouseLocationDto>>.Success(dtos);
     }

@@ -12,7 +12,11 @@ public sealed class DeleteAccessoryCommandHandler(IAccessoryRepository store)
     public async Task<bool> Handle(DeleteAccessoryCommand request, CancellationToken ct)
     {
         var item = await store.GetByIdAsync(request.Id, ct);
-        if (item == null) return false;
+        if (item == null)
+        {
+            return false;
+        }
+
         await store.RemoveAsync(item, ct);
         return true;
     }

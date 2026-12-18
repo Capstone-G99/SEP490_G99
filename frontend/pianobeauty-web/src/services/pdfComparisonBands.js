@@ -2,15 +2,24 @@
 // a line the parser missed, so it gets its own band when it is large enough.
 export function getPdfComparisonBands(rows) {
   const located = [];
-  const positioned = rows.filter(row => Number.isFinite(row.sourcePosition) && row.sourcePosition > 0 && row.sourcePosition < 1)
+  const positioned = rows
+    .filter(
+      (row) =>
+        Number.isFinite(row.sourcePosition) && row.sourcePosition > 0 && row.sourcePosition < 1,
+    )
     .sort((a, b) => a.sourcePosition - b.sourcePosition);
   for (const row of positioned) {
-    if (row.sourcePosition !== located.at(-1)?.sourcePosition) located.push(row);
+    if (row.sourcePosition !== located.at(-1)?.sourcePosition) {
+      located.push(row);
+    }
   }
   const matched = new Set(located);
-  const unlocated = rows.filter(row => !matched.has(row));
+  const unlocated = rows.filter((row) => !matched.has(row));
 
-  const gaps = located.slice(1).map((row, index) => row.sourcePosition - located[index].sourcePosition).sort((a, b) => a - b);
+  const gaps = located
+    .slice(1)
+    .map((row, index) => row.sourcePosition - located[index].sourcePosition)
+    .sort((a, b) => a - b);
   const radius = Math.min(0.025, (gaps[Math.floor(gaps.length / 2)] ?? 0.028) * 0.75);
   const bands = [];
   let end = 0;
@@ -19,10 +28,14 @@ export function getPdfComparisonBands(rows) {
     const previous = located[index - 1]?.sourcePosition ?? 0;
     const next = located[index + 1]?.sourcePosition ?? 1;
     const start = Math.max((center + previous) / 2, center - radius);
-    if (start - end > 1e-7) bands.push({ start: end, end: start });
+    if (start - end > 1e-7) {
+      bands.push({ start: end, end: start });
+    }
     end = Math.min((center + next) / 2, center + radius);
     bands.push({ row, center, start, end });
   }
-  if (end < 1) bands.push({ start: end, end: 1 });
-  return [...bands, ...unlocated.map(row => ({ row }))];
+  if (end < 1) {
+    bands.push({ start: end, end: 1 });
+  }
+  return [...bands, ...unlocated.map((row) => ({ row }))];
 }

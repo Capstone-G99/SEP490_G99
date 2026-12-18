@@ -8,7 +8,7 @@ export function connectNotificationSocket({ url, path = '/socket.io', readToken,
     autoConnect: false,
     forceNew: true,
     // Read the current JWT for every handshake, including reconnects.
-    auth: callback => callback({ token: readToken() }),
+    auth: (callback) => callback({ token: readToken() }),
     reconnection: true,
     reconnectionDelay: 1000,
     reconnectionDelayMax: 10000,
@@ -16,13 +16,32 @@ export function connectNotificationSocket({ url, path = '/socket.io', readToken,
   });
   const reconnect = () => {
     clearTimeout(retry);
-    if (!disposed) retry = setTimeout(() => { if (readToken()) socket.connect(); }, 5000);
+    if (!disposed) {
+      retry = setTimeout(() => {
+        if (readToken()) {
+          socket.connect();
+        }
+      }, 5000);
+    }
   };
-  socket.on('connect', () => { clearTimeout(retry); onChange(); });
+  socket.on('connect', () => {
+    clearTimeout(retry);
+    onChange();
+  });
   socket.on('notifications:changed', onChange);
-  socket.on('connect_error', () => { if (!socket.active) reconnect(); });
-  socket.on('disconnect', reason => { if (reason === 'io server disconnect') reconnect(); });
-  if (readToken()) socket.connect();
+  socket.on('connect_error', () => {
+    if (!socket.active) {
+      reconnect();
+    }
+  });
+  socket.on('disconnect', (reason) => {
+    if (reason === 'io server disconnect') {
+      reconnect();
+    }
+  });
+  if (readToken()) {
+    socket.connect();
+  }
   return () => {
     disposed = true;
     clearTimeout(retry);

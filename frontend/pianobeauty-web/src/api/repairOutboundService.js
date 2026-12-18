@@ -1,7 +1,7 @@
 /**
  * repairOutboundService.js
  * Quản lý lịch sử và trạng thái các đơn xuất linh kiện sửa chữa trong Quản Lý Xuất Kho.
- * 
+ *
  * Vòng đời đơn xuất linh kiện:
  * 1. Manager duyệt đơn kiểm định -> Trạng thái: "Chờ repair technician nhận hàng" (WAITING_TECHNICIAN_PICKUP)
  * 2. Technician bấm "Đã nhận linh kiện" -> Trạng thái: "Repair technician đã lấy hàng" (TECHNICIAN_PICKED)
@@ -19,7 +19,9 @@ const STORAGE_KEY = 'pb_repair_outbound_orders_v2';
 
 const clearLegacyStorage = () => {
   LEGACY_STORAGE_KEYS.forEach((key) => {
-    if (key !== STORAGE_KEY) localStorage.removeItem(key);
+    if (key !== STORAGE_KEY) {
+      localStorage.removeItem(key);
+    }
   });
 };
 
@@ -29,29 +31,29 @@ export const REPAIR_OUTBOUND_STATUSES = {
     label: 'Chờ repair technician nhận hàng',
     class: 'warning',
     color: '#d97706',
-    bgColor: '#fef3c7'
+    bgColor: '#fef3c7',
   },
   TECHNICIAN_PICKED: {
     code: 'TECHNICIAN_PICKED',
     label: 'Repair technician đã lấy hàng',
     class: 'success',
     color: '#059669',
-    bgColor: '#d1fae5'
+    bgColor: '#d1fae5',
   },
   CANCELLED_PART_WASTED: {
     code: 'CANCELLED_PART_WASTED',
     label: 'Hủy sửa chữa và hao hụt linh kiện',
     class: 'danger',
     color: '#dc2626',
-    bgColor: '#fee2e2'
+    bgColor: '#fee2e2',
   },
   CANCELLED_PART_RETURNED: {
     code: 'CANCELLED_PART_RETURNED',
     label: 'Hủy đơn sửa chữa và hoàn hàng',
     class: 'info',
     color: '#7c3aed',
-    bgColor: '#ede9fe'
-  }
+    bgColor: '#ede9fe',
+  },
 };
 
 const repairOutboundService = {
@@ -62,52 +64,69 @@ const repairOutboundService = {
    * - Phân định rõ ràng Đợt 1, Đợt 2 theo repairDetailId.
    */
   cleanAndDeduplicate(list = [], materials = []) {
-    if (!Array.isArray(list)) return [];
+    if (!Array.isArray(list)) {
+      return [];
+    }
 
     // 1. Tách riêng phiếu sửa chữa tận nơi (isDispatchRepair) để không bị gộp nhầm với đơn sửa chữa tại kho
     const dispatchMap = new Map();
     const workshopRaw = [];
     list.forEach((o) => {
-      if (!o) return;
-      const isDispatch = Boolean(o.isDispatchRepair) || (typeof o.outboundOrderId === 'string' && o.outboundOrderId.startsWith('XK-LK-DSP-'));
+      if (!o) {
+        return;
+      }
+      const isDispatch =
+        Boolean(o.isDispatchRepair) ||
+        (typeof o.outboundOrderId === 'string' && o.outboundOrderId.startsWith('XK-LK-DSP-'));
       if (isDispatch) {
         const key = String(o.outboundOrderIdRef || o.dispatchOrderId || o.outboundOrderId);
         const existing = dispatchMap.get(key);
-        dispatchMap.set(key, existing ? { ...existing, ...o, isDispatchRepair: true } : { ...o, isDispatchRepair: true });
+        dispatchMap.set(
+          key,
+          existing
+            ? { ...existing, ...o, isDispatchRepair: true }
+            : { ...o, isDispatchRepair: true },
+        );
       } else if (o.repairOrderId) {
         workshopRaw.push(o);
       }
     });
 
     // 2. Chuẩn hóa từng bản ghi sửa chữa tại kho trong list
-    const normalizedList = workshopRaw.map(o => {
+    const normalizedList = workshopRaw.map((o) => {
       let detailId = o.repairDetailId != null ? Number(o.repairDetailId) : null;
-      
+
       // Nếu chưa có detailId, thử trích xuất từ outboundOrderId (e.g. XK-LK-1-D2)
       if (!detailId && typeof o.outboundOrderId === 'string') {
         const match = o.outboundOrderId.match(/-D(\d+)$/i);
-        if (match) detailId = Number(match[1]);
+        if (match) {
+          detailId = Number(match[1]);
+        }
       }
 
       // Hoặc trích xuất từ items
       if (!detailId && Array.isArray(o.items)) {
-        const itemWithDetail = o.items.find(i => i.repairDetailId != null);
-        if (itemWithDetail) detailId = Number(itemWithDetail.repairDetailId);
+        const itemWithDetail = o.items.find((i) => i.repairDetailId != null);
+        if (itemWithDetail) {
+          detailId = Number(itemWithDetail.repairDetailId);
+        }
       }
 
       return {
         ...o,
         repairOrderId: Number(o.repairOrderId),
         repairDetailId: detailId,
-        roundNumber: o.roundNumber ? Number(o.roundNumber) : null
+        roundNumber: o.roundNumber ? Number(o.roundNumber) : null,
       };
     });
 
     // 2. Nhóm theo repairOrderId
     const orderMap = new Map();
-    normalizedList.forEach(item => {
+    normalizedList.forEach((item) => {
       const rId = item.repairOrderId;
-      if (!orderMap.has(rId)) orderMap.set(rId, []);
+      if (!orderMap.has(rId)) {
+        orderMap.set(rId, []);
+      }
       orderMap.get(rId).push(item);
     });
 
@@ -115,21 +134,34 @@ const repairOutboundService = {
 
     for (const [repairOrderId, orderItems] of orderMap.entries()) {
       // Lấy các allocations thuộc về repairOrderId này từ materials backend (nếu có)
-      const orderMaterials = (materials || []).filter(m => Number(m.repairOrderId) === repairOrderId);
-      
+      const orderMaterials = (materials || []).filter(
+        (m) => Number(m.repairOrderId) === repairOrderId,
+      );
+
       // Danh sách các repairDetailId hợp lệ từ backend materials
-      const backendDetailIds = [...new Set(orderMaterials.map(m => m.repairDetailId).filter(Boolean).map(Number))].sort((a, b) => a - b);
+      const backendDetailIds = [
+        ...new Set(
+          orderMaterials
+            .map((m) => m.repairDetailId)
+            .filter(Boolean)
+            .map(Number),
+        ),
+      ].sort((a, b) => a - b);
 
       // Nếu có bản ghi nào chưa xác định được detailId:
-      orderItems.forEach(item => {
+      orderItems.forEach((item) => {
         if (!item.repairDetailId) {
           // Cố gắng tìm detailId từ backend materials dựa vào số lượng hoặc part
           if (backendDetailIds.length === 1) {
             item.repairDetailId = backendDetailIds[0];
-          } else if (backendDetailIds.length > 1 && Array.isArray(item.items) && item.items.length > 0) {
+          } else if (
+            backendDetailIds.length > 1 &&
+            Array.isArray(item.items) &&
+            item.items.length > 0
+          ) {
             const totalQty = item.items.reduce((s, i) => s + (Number(i.quantity) || 0), 0);
             for (const dId of backendDetailIds) {
-              const matsOfDetail = orderMaterials.filter(m => Number(m.repairDetailId) === dId);
+              const matsOfDetail = orderMaterials.filter((m) => Number(m.repairDetailId) === dId);
               const detailQty = matsOfDetail.reduce((s, m) => s + (Number(m.quantity) || 0), 0);
               if (totalQty === detailQty) {
                 item.repairDetailId = dId;
@@ -142,15 +174,19 @@ const repairOutboundService = {
 
       // 3. Khử trùng lặp (Deduplication) cho từng repairDetailId
       // Nếu đã có các bản ghi có định dạng -D{detailId}, các bản ghi generic cũ không có -D sẽ bị loại bỏ
-      const hasDFormatted = orderItems.some(o => typeof o.outboundOrderId === 'string' && /-D\d+$/i.test(o.outboundOrderId));
+      const hasDFormatted = orderItems.some(
+        (o) => typeof o.outboundOrderId === 'string' && /-D\d+$/i.test(o.outboundOrderId),
+      );
 
       // Nhóm các bản ghi của đơn này theo detailId
       const detailMap = new Map();
       const unassigned = [];
 
-      orderItems.forEach(item => {
+      orderItems.forEach((item) => {
         if (item.repairDetailId) {
-          if (!detailMap.has(item.repairDetailId)) detailMap.set(item.repairDetailId, []);
+          if (!detailMap.has(item.repairDetailId)) {
+            detailMap.set(item.repairDetailId, []);
+          }
           detailMap.get(item.repairDetailId).push(item);
         } else {
           unassigned.push(item);
@@ -164,9 +200,15 @@ const repairOutboundService = {
         if (itemsOfDetail.length === 1) {
           keptOrderItems.push(itemsOfDetail[0]);
         } else {
-          const best = itemsOfDetail.find(o => typeof o.outboundOrderId === 'string' && o.outboundOrderId.endsWith(`-D${dId}`))
-            || itemsOfDetail.find(o => typeof o.outboundOrderId === 'string' && o.outboundOrderId.includes('-D'))
-            || itemsOfDetail[0];
+          const best =
+            itemsOfDetail.find(
+              (o) =>
+                typeof o.outboundOrderId === 'string' && o.outboundOrderId.endsWith(`-D${dId}`),
+            ) ||
+            itemsOfDetail.find(
+              (o) => typeof o.outboundOrderId === 'string' && o.outboundOrderId.includes('-D'),
+            ) ||
+            itemsOfDetail[0];
           keptOrderItems.push(best);
         }
       }
@@ -180,7 +222,9 @@ const repairOutboundService = {
 
       // 4. Sắp xếp các đợt theo repairDetailId hoặc ngày tạo để đánh số Đợt 1, Đợt 2...
       keptOrderItems.sort((a, b) => {
-        if (a.repairDetailId && b.repairDetailId) return a.repairDetailId - b.repairDetailId;
+        if (a.repairDetailId && b.repairDetailId) {
+          return a.repairDetailId - b.repairDetailId;
+        }
         return new Date(a.outboundDate || 0) - new Date(b.outboundDate || 0);
       });
 
@@ -216,9 +260,12 @@ const repairOutboundService = {
       // object from an earlier schema). Normalize it before reading `.length`.
       const parsed = Array.isArray(storedValue) ? storedValue : [];
       const cleaned = this.cleanAndDeduplicate(parsed);
-      if (raw && (!Array.isArray(storedValue)
-        || cleaned.length !== parsed.length
-        || JSON.stringify(cleaned) !== raw)) {
+      if (
+        raw &&
+        (!Array.isArray(storedValue) ||
+          cleaned.length !== parsed.length ||
+          JSON.stringify(cleaned) !== raw)
+      ) {
         this.saveAll(cleaned);
       }
       return cleaned;
@@ -231,31 +278,49 @@ const repairOutboundService = {
   getByRepairOrderId(repairOrderId, detailId = null, orderInfo = null) {
     const list = this.getAllByRepairOrderId(repairOrderId, orderInfo);
     if (detailId) {
-      const match = list.find(o => Number(o.repairDetailId) === Number(detailId));
-      if (match) return match;
+      const match = list.find((o) => Number(o.repairDetailId) === Number(detailId));
+      if (match) {
+        return match;
+      }
     }
     return list.length > 0 ? list[list.length - 1] : null;
   },
 
   getAllByRepairOrderId(repairOrderId, orderInfo = null) {
     const list = this.getAll();
-    return list.filter(o => {
-      if (Number(o.repairOrderId) !== Number(repairOrderId)) return false;
+    return list.filter((o) => {
+      if (Number(o.repairOrderId) !== Number(repairOrderId)) {
+        return false;
+      }
       if (orderInfo) {
         // Nếu truyền orderInfo mà đơn chưa duyệt và chưa xuất linh kiện -> không có phiếu xuất hợp lệ
         const unapprovedStatuses = ['PENDING', 'INSPECTING', 'PENDING_REVIEW', 'REJECTED'];
-        if (orderInfo.status && unapprovedStatuses.includes(orderInfo.status) && !orderInfo.isMaterialsIssued) {
+        if (
+          orderInfo.status &&
+          unapprovedStatuses.includes(orderInfo.status) &&
+          !orderInfo.isMaterialsIssued
+        ) {
           return false;
         }
         // Kiểm tra khớp instrumentId
-        if (orderInfo.instrumentId && o.instrumentId && Number(o.instrumentId) !== Number(orderInfo.instrumentId)) {
+        if (
+          orderInfo.instrumentId &&
+          o.instrumentId &&
+          Number(o.instrumentId) !== Number(orderInfo.instrumentId)
+        ) {
           return false;
         }
         // Kiểm tra khớp số serial
         if ((orderInfo.inventoryNumber || orderInfo.serialNumber) && o.instrumentSerial) {
           const curSerial = (orderInfo.inventoryNumber || orderInfo.serialNumber).trim();
           const slipSerial = String(o.instrumentSerial).trim();
-          if (curSerial && slipSerial && curSerial !== slipSerial && !slipSerial.startsWith('#') && !curSerial.startsWith('#')) {
+          if (
+            curSerial &&
+            slipSerial &&
+            curSerial !== slipSerial &&
+            !slipSerial.startsWith('#') &&
+            !curSerial.startsWith('#')
+          ) {
             return false;
           }
         }
@@ -265,22 +330,40 @@ const repairOutboundService = {
   },
 
   cleanMismatchedRecords(repairOrderId, orderInfo) {
-    if (!repairOrderId || !orderInfo) return;
+    if (!repairOrderId || !orderInfo) {
+      return;
+    }
     try {
       const list = this.getAll();
-      const filtered = list.filter(o => {
-        if (Number(o.repairOrderId) !== Number(repairOrderId)) return true;
+      const filtered = list.filter((o) => {
+        if (Number(o.repairOrderId) !== Number(repairOrderId)) {
+          return true;
+        }
         const unapprovedStatuses = ['PENDING', 'INSPECTING', 'PENDING_REVIEW', 'REJECTED'];
-        if (orderInfo.status && unapprovedStatuses.includes(orderInfo.status) && !orderInfo.isMaterialsIssued) {
+        if (
+          orderInfo.status &&
+          unapprovedStatuses.includes(orderInfo.status) &&
+          !orderInfo.isMaterialsIssued
+        ) {
           return false; // Đơn chưa duyệt không được có phiếu xuất cũ
         }
-        if (orderInfo.instrumentId && o.instrumentId && Number(o.instrumentId) !== Number(orderInfo.instrumentId)) {
+        if (
+          orderInfo.instrumentId &&
+          o.instrumentId &&
+          Number(o.instrumentId) !== Number(orderInfo.instrumentId)
+        ) {
           return false; // Thuộc về đàn khác từ DB cũ
         }
         if ((orderInfo.inventoryNumber || orderInfo.serialNumber) && o.instrumentSerial) {
           const curSerial = (orderInfo.inventoryNumber || orderInfo.serialNumber).trim();
           const slipSerial = String(o.instrumentSerial).trim();
-          if (curSerial && slipSerial && curSerial !== slipSerial && !slipSerial.startsWith('#') && !curSerial.startsWith('#')) {
+          if (
+            curSerial &&
+            slipSerial &&
+            curSerial !== slipSerial &&
+            !slipSerial.startsWith('#') &&
+            !curSerial.startsWith('#')
+          ) {
             return false;
           }
         }
@@ -306,21 +389,37 @@ const repairOutboundService = {
   createOutbound(order, items, approvedBy, detailId = null, roundNumber = 1) {
     const list = this.getAll();
     const repairOrderId = Number(order.repairOrderId);
-    const currentDetailId = detailId ? Number(detailId) : (order.activeDetailId ? Number(order.activeDetailId) : (items?.[0]?.repairDetailId ? Number(items[0].repairDetailId) : null));
+    const currentDetailId = detailId
+      ? Number(detailId)
+      : order.activeDetailId
+        ? Number(order.activeDetailId)
+        : items?.[0]?.repairDetailId
+          ? Number(items[0].repairDetailId)
+          : null;
     const totalRounds = (order.details || []).length;
-    const roundIdx = roundNumber || (currentDetailId && order.details ? (order.details.findIndex(d => Number(d.repairDetailId) === currentDetailId) + 1) : 1);
+    const roundIdx =
+      roundNumber ||
+      (currentDetailId && order.details
+        ? order.details.findIndex((d) => Number(d.repairDetailId) === currentDetailId) + 1
+        : 1);
 
     const outboundOrderId = currentDetailId
       ? `XK-LK-${repairOrderId}-D${currentDetailId}`
-      : (roundIdx > 1 ? `XK-LK-${repairOrderId}-${roundIdx}` : `XK-LK-${repairOrderId}`);
+      : roundIdx > 1
+        ? `XK-LK-${repairOrderId}-${roundIdx}`
+        : `XK-LK-${repairOrderId}`;
 
-    const orderCode = (totalRounds > 1 || roundIdx > 1)
-      ? `XK-LK-${repairOrderId} (Đợt ${roundIdx})`
-      : `XK-LK-${repairOrderId}`;
+    const orderCode =
+      totalRounds > 1 || roundIdx > 1
+        ? `XK-LK-${repairOrderId} (Đợt ${roundIdx})`
+        : `XK-LK-${repairOrderId}`;
 
-    const existingIndex = list.findIndex(o =>
-      (currentDetailId && o.repairDetailId && Number(o.repairDetailId) === Number(currentDetailId)) ||
-      o.outboundOrderId === outboundOrderId
+    const existingIndex = list.findIndex(
+      (o) =>
+        (currentDetailId &&
+          o.repairDetailId &&
+          Number(o.repairDetailId) === Number(currentDetailId)) ||
+        o.outboundOrderId === outboundOrderId,
     );
 
     const newRecord = {
@@ -338,10 +437,14 @@ const repairOutboundService = {
       approvedBy: approvedBy || 'Manager',
       status: 'WAITING_TECHNICIAN_PICKUP',
       statusLabel: 'Chờ repair technician nhận hàng',
-      items: (items || []).map(a => ({
+      items: (items || []).map((a) => ({
         partName: a.partName,
         sparePartId: a.sparePartId,
-        sparePartLotId: a.sparePartLotId || (typeof a.boxId === 'string' && a.boxId.startsWith('lot-') ? Number(a.boxId.replace('lot-', '')) : null),
+        sparePartLotId:
+          a.sparePartLotId ||
+          (typeof a.boxId === 'string' && a.boxId.startsWith('lot-')
+            ? Number(a.boxId.replace('lot-', ''))
+            : null),
         repairMaterialAllocationId: a.repairMaterialAllocationId || null,
         repairDetailId: currentDetailId || a.repairDetailId || null,
         partCode: a.partCode || '',
@@ -352,9 +455,9 @@ const repairOutboundService = {
         locationCode: a.locationCode || 'Chưa gán',
         locationFull: a.locationFull || '',
         isDepleted: Boolean(a.isDepleted),
-        note: a.note || ''
+        note: a.note || '',
       })),
-      remarks: `Xuất linh kiện sửa chữa đàn ${order.inventoryNumber || `#${order.instrumentId}`}${roundIdx > 1 ? ` (Đợt ${roundIdx})` : ''}`
+      remarks: `Xuất linh kiện sửa chữa đàn ${order.inventoryNumber || `#${order.instrumentId}`}${roundIdx > 1 ? ` (Đợt ${roundIdx})` : ''}`,
     };
 
     if (existingIndex >= 0) {
@@ -373,13 +476,14 @@ const repairOutboundService = {
     const list = this.getAll();
     let index = -1;
     if (detailId) {
-      index = list.findIndex(o => 
-        Number(o.repairOrderId) === Number(repairOrderId) &&
-        Number(o.repairDetailId) === Number(detailId)
+      index = list.findIndex(
+        (o) =>
+          Number(o.repairOrderId) === Number(repairOrderId) &&
+          Number(o.repairDetailId) === Number(detailId),
       );
     }
     if (index < 0) {
-      index = list.findIndex(o => Number(o.repairOrderId) === Number(repairOrderId));
+      index = list.findIndex((o) => Number(o.repairOrderId) === Number(repairOrderId));
     }
     if (index >= 0) {
       list[index].status = 'TECHNICIAN_PICKED';
@@ -394,9 +498,13 @@ const repairOutboundService = {
   // 3. Manager hủy trước khi KTV nhận hàng -> Xóa lịch sử đơn xuất này
   removeByRepairOrderId(repairOrderId, detailId = null) {
     const list = this.getAll();
-    const updated = list.filter(o => {
-      if (Number(o.repairOrderId) !== Number(repairOrderId)) return true;
-      if (detailId && o.repairDetailId && Number(o.repairDetailId) !== Number(detailId)) return true;
+    const updated = list.filter((o) => {
+      if (Number(o.repairOrderId) !== Number(repairOrderId)) {
+        return true;
+      }
+      if (detailId && o.repairDetailId && Number(o.repairDetailId) !== Number(detailId)) {
+        return true;
+      }
       return false;
     });
     this.saveAll(updated);
@@ -408,10 +516,14 @@ const repairOutboundService = {
     const list = this.getAll();
     let index = -1;
     if (detailId) {
-      index = list.findIndex(o => Number(o.repairOrderId) === Number(repairOrderId) && Number(o.repairDetailId) === Number(detailId));
+      index = list.findIndex(
+        (o) =>
+          Number(o.repairOrderId) === Number(repairOrderId) &&
+          Number(o.repairDetailId) === Number(detailId),
+      );
     }
     if (index < 0) {
-      index = list.findIndex(o => Number(o.repairOrderId) === Number(repairOrderId));
+      index = list.findIndex((o) => Number(o.repairOrderId) === Number(repairOrderId));
     }
     if (index >= 0) {
       list[index].status = 'CANCELLED_PART_WASTED';
@@ -429,10 +541,14 @@ const repairOutboundService = {
     const list = this.getAll();
     let index = -1;
     if (detailId) {
-      index = list.findIndex(o => Number(o.repairOrderId) === Number(repairOrderId) && Number(o.repairDetailId) === Number(detailId));
+      index = list.findIndex(
+        (o) =>
+          Number(o.repairOrderId) === Number(repairOrderId) &&
+          Number(o.repairDetailId) === Number(detailId),
+      );
     }
     if (index < 0) {
-      index = list.findIndex(o => Number(o.repairOrderId) === Number(repairOrderId));
+      index = list.findIndex((o) => Number(o.repairOrderId) === Number(repairOrderId));
     }
     if (index >= 0) {
       list[index].status = 'CANCELLED_PART_RETURNED';
@@ -447,7 +563,17 @@ const repairOutboundService = {
   },
 
   // 5. Tạo phiếu xuất linh kiện sửa chữa tận nơi cho khách khi Owner duyệt
-  createDispatchRepairOutbound({ dispatchOrderId, outboundOrderId, orderCode, instrument, staffId, staffName, approvedBy, parts, remarks }) {
+  createDispatchRepairOutbound({
+    dispatchOrderId,
+    outboundOrderId,
+    orderCode,
+    instrument,
+    staffId,
+    staffName,
+    approvedBy,
+    parts,
+    remarks,
+  }) {
     const list = this.getAll();
     const outboundOrderCode = `XK-LK-DSP-${outboundOrderId}`;
     const newRecord = {
@@ -466,7 +592,7 @@ const repairOutboundService = {
       approvedBy: approvedBy || 'Owner',
       status: 'TECHNICIAN_PICKED',
       statusLabel: 'Repair technician đã lấy hàng',
-      items: (parts || []).map(p => ({
+      items: (parts || []).map((p) => ({
         partName: p.partName,
         sparePartId: p.sparePartId,
         partCode: p.partCode || '',
@@ -474,11 +600,12 @@ const repairOutboundService = {
         unitCost: p.unitCost != null ? Number(p.unitCost) : undefined,
         containerName: p.containerName || 'Kho phụ tùng',
         locationCode: p.locationCode || 'Kho phụ tùng',
-        note: p.note || `Sửa chữa tận nơi DSP-${outboundOrderId}`
+        note: p.note || `Sửa chữa tận nơi DSP-${outboundOrderId}`,
       })),
-      remarks: remarks || `Xuất linh kiện sửa chữa tận nơi đơn xuất ${orderCode || outboundOrderId}`
+      remarks:
+        remarks || `Xuất linh kiện sửa chữa tận nơi đơn xuất ${orderCode || outboundOrderId}`,
     };
-    const existingIndex = list.findIndex(o => o.outboundOrderId === outboundOrderCode);
+    const existingIndex = list.findIndex((o) => o.outboundOrderId === outboundOrderCode);
     if (existingIndex >= 0) {
       list[existingIndex] = { ...list[existingIndex], ...newRecord };
     } else {
@@ -486,7 +613,7 @@ const repairOutboundService = {
     }
     this.saveAll(list);
     return newRecord;
-  }
+  },
 };
 
 export default repairOutboundService;

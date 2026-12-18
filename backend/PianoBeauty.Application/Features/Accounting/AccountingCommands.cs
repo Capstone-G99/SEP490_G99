@@ -64,7 +64,9 @@ public sealed record ConfirmAccountingDeliveryCommand(long Id) : IRequest<Operat
 public sealed class ConfirmAccountingDeliveryCommandHandler(IAccountingRepository repository)
     : IRequestHandler<ConfirmAccountingDeliveryCommand, OperationOutcome>
 {
-    public Task<OperationOutcome> Handle(ConfirmAccountingDeliveryCommand request, CancellationToken cancellationToken)
+    public Task<OperationOutcome> Handle(
+        ConfirmAccountingDeliveryCommand request,
+        CancellationToken cancellationToken)
     {
         return repository.DeliveryAsync(request.Id, cancellationToken);
     }
@@ -75,7 +77,9 @@ public sealed record SetAccountingCompletionCommand(long Id, DeliveryInput Input
 public sealed class SetAccountingCompletionCommandHandler(IAccountingRepository repository)
     : IRequestHandler<SetAccountingCompletionCommand, OperationOutcome>
 {
-    public Task<OperationOutcome> Handle(SetAccountingCompletionCommand request, CancellationToken cancellationToken)
+    public Task<OperationOutcome> Handle(
+        SetAccountingCompletionCommand request,
+        CancellationToken cancellationToken)
     {
         return repository.CompletionAsync(request.Id, request.Input, cancellationToken);
     }

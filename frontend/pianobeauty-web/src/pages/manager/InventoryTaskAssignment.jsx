@@ -1,7 +1,7 @@
 import Pagination, { PaginationSummary } from '../../components/common/Pagination';
 import { floorCategory } from '../../utils/warehouseFloorPlan';
-import { Fragment, useEffect, useMemo, useRef, useState } from "react";
-import { useNavigate, useLocation, useSearchParams } from "react-router-dom";
+import { Fragment, useEffect, useMemo, useRef, useState } from 'react';
+import { useNavigate, useLocation, useSearchParams } from 'react-router-dom';
 import {
   ClipboardList,
   Plus,
@@ -37,57 +37,94 @@ import {
   PackageMinus,
   PackageX,
   History,
-} from "lucide-react";
-import Sidebar from "../../components/sidebar/Sidebar";
-import { Header } from "../../components/header/Header.jsx";
-import inventoryAuditService from "../../api/inventoryAuditService.js";
-import { warehouseLocationService } from "../../api/masterDataService.js";
-import instrumentService from "../../api/instrumentService.js";
-import sparePartService from "../../api/sparePartService.js";
-import accessoryService from "../../api/accessoryService.js";
-import { formatDateTime } from "../../utils/dateUtils";
-import { getAuditDateTimeInputValue, parseAuditDeadlineInput, parseAuditDeadline, isTaskOverdue } from "../../utils/inventoryAuditDeadline.js";
-import userService from "../../api/userService.js";
-import { getCurrentUser } from "../../api/authStorage.js";
-import { notificationService } from "../../services/notificationService";
-import modal from "../../services/modalService";
-import InventoryAuditItemHistory from "../../components/admin/InventoryAuditItemHistory.jsx";
-import InstrumentLocationTrace from "../../components/inventory/InstrumentLocationTrace.jsx";
-import MobileSelect from "../../components/common/MobileSelect.jsx";
-import MobileDateTimePicker from "../../components/common/MobileDateTimePicker.jsx";
-import { auditItemKey, getAuditItemResult, getAuditLocation, getReportVersions, getTaskAuditHistory, formatAuditTime } from "../../services/inventoryAuditReview.js";
-import "./InventoryTaskAssignment.css";
-import "../inventory/InventoryAuditResponsive.css";
+} from 'lucide-react';
+import Sidebar from '../../components/sidebar/Sidebar';
+import { Header } from '../../components/header/Header.jsx';
+import inventoryAuditService from '../../api/inventoryAuditService.js';
+import { warehouseLocationService } from '../../api/masterDataService.js';
+import instrumentService from '../../api/instrumentService.js';
+import sparePartService from '../../api/sparePartService.js';
+import accessoryService from '../../api/accessoryService.js';
+import { formatDateTime } from '../../utils/dateUtils';
+import {
+  getAuditDateTimeInputValue,
+  parseAuditDeadlineInput,
+  parseAuditDeadline,
+  isTaskOverdue,
+} from '../../utils/inventoryAuditDeadline.js';
+import userService from '../../api/userService.js';
+import { getCurrentUser } from '../../api/authStorage.js';
+import { notificationService } from '../../services/notificationService';
+import modal from '../../services/modalService';
+import InventoryAuditItemHistory from '../../components/admin/InventoryAuditItemHistory.jsx';
+import InstrumentLocationTrace from '../../components/inventory/InstrumentLocationTrace.jsx';
+import MobileSelect from '../../components/common/MobileSelect.jsx';
+import MobileDateTimePicker from '../../components/common/MobileDateTimePicker.jsx';
+import {
+  auditItemKey,
+  getAuditItemResult,
+  getAuditLocation,
+  getReportVersions,
+  getTaskAuditHistory,
+  formatAuditTime,
+} from '../../services/inventoryAuditReview.js';
+import './InventoryTaskAssignment.css';
+import '../inventory/InventoryAuditResponsive.css';
 
-const MOBILE_QUERY = "(max-width: 768px)";
+const MOBILE_QUERY = '(max-width: 768px)';
 
 const STATUS_FILTER_OPTIONS = [
-  { value: "all", label: "Tất cả trạng thái" },
-  { value: "pending", label: "Chờ thực hiện" },
-  { value: "in_progress", label: "Đang kiểm kê" },
-  { value: "submitted", label: "Chờ Owner duyệt" },
-  { value: "approved", label: "Đã duyệt" },
-  { value: "rejected", label: "Yêu cầu kiểm lại" },
+  { value: 'all', label: 'Tất cả trạng thái' },
+  { value: 'pending', label: 'Chờ thực hiện' },
+  { value: 'in_progress', label: 'Đang kiểm kê' },
+  { value: 'submitted', label: 'Chờ Owner duyệt' },
+  { value: 'approved', label: 'Đã duyệt' },
+  { value: 'rejected', label: 'Yêu cầu kiểm lại' },
 ];
 const RESULT_FILTER_OPTIONS = [
-  { value: "all", label: "Tất cả kết quả" },
-  { value: "has_issues", label: "Có sai lệch / sự cố" },
-  { value: "matched", label: "Số lượng khớp 100%" },
+  { value: 'all', label: 'Tất cả kết quả' },
+  { value: 'has_issues', label: 'Có sai lệch / sự cố' },
+  { value: 'matched', label: 'Số lượng khớp 100%' },
 ];
 
 // Helpers to accurately determine Zone and Aisle matching WarehouseLocation
 export const getCategoryKey = (loc) => {
   const mechanism = floorCategory(loc);
-  if (mechanism === 'ACOUSTIC' || mechanism === 'ELECTRIC') return mechanism;
-  const z = String(loc?.zone || '').toUpperCase().trim();
-  const d = String(loc?.description || '').toUpperCase().trim();
-  const c = String(loc?.locationCode || '').toUpperCase().trim();
-  const a = String(loc?.aisle || '').toUpperCase().trim();
-  
-  if (d.includes('[CAT:LIQUIDATION]') || z.includes('THANH') || z.includes('LIQUIDATION') || d.includes('THANH LÝ') || c.startsWith('TL-') || (!loc?.rack && c.startsWith('TL'))) {
+  if (mechanism === 'ACOUSTIC' || mechanism === 'ELECTRIC') {
+    return mechanism;
+  }
+  const z = String(loc?.zone || '')
+    .toUpperCase()
+    .trim();
+  const d = String(loc?.description || '')
+    .toUpperCase()
+    .trim();
+  const c = String(loc?.locationCode || '')
+    .toUpperCase()
+    .trim();
+  const a = String(loc?.aisle || '')
+    .toUpperCase()
+    .trim();
+
+  if (
+    d.includes('[CAT:LIQUIDATION]') ||
+    z.includes('THANH') ||
+    z.includes('LIQUIDATION') ||
+    d.includes('THANH LÝ') ||
+    c.startsWith('TL-') ||
+    (!loc?.rack && c.startsWith('TL'))
+  ) {
     return 'LIQUIDATION';
   }
-  if (d.includes('[CAT:ACCESSORY]') || z.includes('PHỤ KIỆN') || z.includes('PHU KIEN') || z.includes('ACCESSORY') || d.includes('PHỤ KIỆN') || c.startsWith('PK-') || (!loc?.rack && c.startsWith('PK'))) {
+  if (
+    d.includes('[CAT:ACCESSORY]') ||
+    z.includes('PHỤ KIỆN') ||
+    z.includes('PHU KIEN') ||
+    z.includes('ACCESSORY') ||
+    d.includes('PHỤ KIỆN') ||
+    c.startsWith('PK-') ||
+    (!loc?.rack && c.startsWith('PK'))
+  ) {
     return 'ACCESSORY';
   }
   if (d.includes('[CAT:USED]') || z.includes('CŨ') || z.includes('USED') || d.includes('ĐÀN CŨ')) {
@@ -96,62 +133,128 @@ export const getCategoryKey = (loc) => {
   if (d.includes('[CAT:NEW]') || z.includes('MỚI') || z.includes('NEW') || d.includes('ĐÀN MỚI')) {
     return 'NEW';
   }
-  if (a.includes('THANH LÝ')) return 'LIQUIDATION';
-  if (a.includes('PHỤ KIỆN')) return 'ACCESSORY';
-  if (a.includes('CŨ')) return 'USED';
+  if (a.includes('THANH LÝ')) {
+    return 'LIQUIDATION';
+  }
+  if (a.includes('PHỤ KIỆN')) {
+    return 'ACCESSORY';
+  }
+  if (a.includes('CŨ')) {
+    return 'USED';
+  }
   return 'NEW';
 };
 
 export const getInstrumentZoneName = (loc) => {
   const z = String(loc?.zone || '').trim();
   if (z) {
-    if (z.toLowerCase() === 'mới' || z.toUpperCase() === 'NEW' || z.toLowerCase().includes('đàn mới')) return 'Khu vực Đàn Mới';
-    if (z.toLowerCase() === 'cũ' || z.toUpperCase() === 'USED' || z.toLowerCase().includes('đàn cũ')) return 'Khu vực Đàn Cũ';
-    if (z.toLowerCase() === 'thanh lý' || z.toUpperCase() === 'LIQUIDATION' || z.toLowerCase().includes('thanh lý')) return 'Khu vực Đàn Thanh Lý';
-    if (z.toLowerCase() === 'phụ kiện' || z.toUpperCase() === 'ACCESSORY' || z.toLowerCase().includes('phụ kiện')) return 'Khu vực Phụ Kiện';
+    if (
+      z.toLowerCase() === 'mới' ||
+      z.toUpperCase() === 'NEW' ||
+      z.toLowerCase().includes('đàn mới')
+    ) {
+      return 'Khu vực Đàn Mới';
+    }
+    if (
+      z.toLowerCase() === 'cũ' ||
+      z.toUpperCase() === 'USED' ||
+      z.toLowerCase().includes('đàn cũ')
+    ) {
+      return 'Khu vực Đàn Cũ';
+    }
+    if (
+      z.toLowerCase() === 'thanh lý' ||
+      z.toUpperCase() === 'LIQUIDATION' ||
+      z.toLowerCase().includes('thanh lý')
+    ) {
+      return 'Khu vực Đàn Thanh Lý';
+    }
+    if (
+      z.toLowerCase() === 'phụ kiện' ||
+      z.toUpperCase() === 'ACCESSORY' ||
+      z.toLowerCase().includes('phụ kiện')
+    ) {
+      return 'Khu vực Phụ Kiện';
+    }
     return z;
   }
   const cat = getCategoryKey(loc);
-  if (cat === 'ACOUSTIC') return 'Khu vực Đàn cơ';
-  if (cat === 'ELECTRIC') return 'Khu vực Đàn điện';
-  if (cat === 'USED') return 'Khu vực Đàn Cũ';
-  if (cat === 'LIQUIDATION') return 'Khu vực Đàn Thanh Lý';
-  if (cat === 'ACCESSORY') return 'Khu vực Phụ Kiện';
+  if (cat === 'ACOUSTIC') {
+    return 'Khu vực Đàn cơ';
+  }
+  if (cat === 'ELECTRIC') {
+    return 'Khu vực Đàn điện';
+  }
+  if (cat === 'USED') {
+    return 'Khu vực Đàn Cũ';
+  }
+  if (cat === 'LIQUIDATION') {
+    return 'Khu vực Đàn Thanh Lý';
+  }
+  if (cat === 'ACCESSORY') {
+    return 'Khu vực Phụ Kiện';
+  }
   return 'Khu vực Đàn Mới';
 };
 
 export const getInstrumentAisleName = (loc) => {
   const a = String(loc?.aisle || '').trim();
-  if (a) return a;
+  if (a) {
+    return a;
+  }
   return 'Dãy chung';
 };
 
 export const formatContainerStatus = (rawStatus) => {
-  if (!rawStatus) return "Chưa kiểm tra";
+  if (!rawStatus) {
+    return 'Chưa kiểm tra';
+  }
   const s = String(rawStatus).toLowerCase().trim();
-  if (s === "good") return "Đầy đủ & Nguyên vẹn";
-  if (s === "surplus") return "Dư thừa";
-  if (s === "shortage") return "Hao hụt / Thiếu số lượng";
-  if (s === "damaged_box") return "Rách / Hư bao bì";
-  if (s === "damaged") return "Hư hỏng";
-  if (s === "lost") return "Bị mất";
+  if (s === 'good') {
+    return 'Đầy đủ & Nguyên vẹn';
+  }
+  if (s === 'surplus') {
+    return 'Dư thừa';
+  }
+  if (s === 'shortage') {
+    return 'Hao hụt / Thiếu số lượng';
+  }
+  if (s === 'damaged_box') {
+    return 'Rách / Hư bao bì';
+  }
+  if (s === 'damaged') {
+    return 'Hư hỏng';
+  }
+  if (s === 'lost') {
+    return 'Bị mất';
+  }
   return rawStatus;
 };
 
 export const getContainerBadgeClass = (rawStatus) => {
-  const s = String(rawStatus || "").toLowerCase().trim();
-  if (s === "good") return "res-badge res-ok";
-  if (s === "lost") return "res-badge res-lost";
-  if (s === "shortage" || s === "damaged_box" || s === "damaged") return "res-badge res-damaged";
-  return "res-badge res-box";
+  const s = String(rawStatus || '')
+    .toLowerCase()
+    .trim();
+  if (s === 'good') {
+    return 'res-badge res-ok';
+  }
+  if (s === 'lost') {
+    return 'res-badge res-lost';
+  }
+  if (s === 'shortage' || s === 'damaged_box' || s === 'damaged') {
+    return 'res-badge res-damaged';
+  }
+  return 'res-badge res-box';
 };
 
 const getAssignmentErrorMessage = (error) => {
   const responseData = error?.response?.data;
-  return responseData?.error?.message
-    || responseData?.message
-    || error?.message
-    || "Không thể giao nhiệm vụ kiểm kê. Vui lòng thử lại.";
+  return (
+    responseData?.error?.message ||
+    responseData?.message ||
+    error?.message ||
+    'Không thể giao nhiệm vụ kiểm kê. Vui lòng thử lại.'
+  );
 };
 
 export default function InventoryTaskAssignment() {
@@ -178,7 +281,6 @@ export default function InventoryTaskAssignment() {
     }
   }, [role, isOwner, navigate]);
 
-
   // Core data states
   const [tasks, setTasks] = useState([]);
   const [reports, setReports] = useState([]);
@@ -191,58 +293,76 @@ export default function InventoryTaskAssignment() {
   const [loading, setLoading] = useState(false);
   const [actionLoading, setActionLoading] = useState(false);
   const [assignmentLoading, setAssignmentLoading] = useState(false);
-  const [syncError, setSyncError] = useState("");
+  const [syncError, setSyncError] = useState('');
 
   // Filters
-  const [search, setSearch] = useState("");
-  const [statusFilter, setStatusFilter] = useState("all");
-  const [resultFilter, setResultFilter] = useState("all");
+  const [search, setSearch] = useState('');
+  const [statusFilter, setStatusFilter] = useState('all');
+  const [resultFilter, setResultFilter] = useState('all');
   const [isMobile, setIsMobile] = useState(() => window.matchMedia(MOBILE_QUERY).matches);
 
   useEffect(() => {
     const media = window.matchMedia(MOBILE_QUERY);
     const update = () => setIsMobile(media.matches);
     update();
-    media.addEventListener("change", update);
-    return () => media.removeEventListener("change", update);
+    media.addEventListener('change', update);
+    return () => media.removeEventListener('change', update);
   }, []);
 
   // Modals
   const [showCreateModal, setShowCreateModal] = useState(false);
   const [reviewTask, setReviewTask] = useState(null); // Task being viewed or reviewed
-  const [selectedReportId, setSelectedReportId] = useState("");
-  const [expandedHistoryKey, setExpandedHistoryKey] = useState("");
-  const [reviewItemFilter, setReviewItemFilter] = useState("all");
+  const [selectedReportId, setSelectedReportId] = useState('');
+  const [expandedHistoryKey, setExpandedHistoryKey] = useState('');
+  const [reviewItemFilter, setReviewItemFilter] = useState('all');
   const [reviewPage, setReviewPage] = useState(1);
   const MOBILE_REVIEW_PAGE_SIZE = 10;
   const reviewItemsHeadingRef = useRef(null);
-  const [managerNotes, setManagerNotes] = useState("");
-  const [rejectionReason, setRejectionReason] = useState("");
-  const [recheckDeadline, setRecheckDeadline] = useState("");
+  const [managerNotes, setManagerNotes] = useState('');
+  const [rejectionReason, setRejectionReason] = useState('');
+  const [recheckDeadline, setRecheckDeadline] = useState('');
   const [showRejectInput, setShowRejectInput] = useState(false);
-  const [extensionDeadline, setExtensionDeadline] = useState("");
-  const [extensionReason, setExtensionReason] = useState("");
+  const [extensionDeadline, setExtensionDeadline] = useState('');
+  const [extensionReason, setExtensionReason] = useState('');
 
   // Create Task Form State
-  const [formTitle, setFormTitle] = useState("");
-  const [formStaffId, setFormStaffId] = useState("");
-  const [formDeadline, setFormDeadline] = useState("");
-  const [formNote, setFormNote] = useState("");
+  const [formTitle, setFormTitle] = useState('');
+  const [formStaffId, setFormStaffId] = useState('');
+  const [formDeadline, setFormDeadline] = useState('');
+  const [formNote, setFormNote] = useState('');
   const [selectedLocationIds, setSelectedLocationIds] = useState(new Set());
-  const [locationTypeFilter, setLocationTypeFilter] = useState("ALL"); // 'ALL' | 'INSTRUMENT' | 'SPARE_PART'
-  const [locationZoneFilter, setLocationZoneFilter] = useState("ALL");
-  const [locationSearch, setLocationSearch] = useState("");
+  const [locationTypeFilter, setLocationTypeFilter] = useState('ALL'); // 'ALL' | 'INSTRUMENT' | 'SPARE_PART'
+  const [locationZoneFilter, setLocationZoneFilter] = useState('ALL');
+  const [locationSearch, setLocationSearch] = useState('');
 
   // Only allow active users with role WAREHOUSE_STAFF or legacy STAFF
   const warehouseStaffUsers = useMemo(() => {
     return staffUsers.filter((u) => {
-      if (u.isActive === false) return false;
-      const roleCode = String(u.roleCode || u.role?.roleCode || (typeof u.role === "string" ? u.role : "") || "").toUpperCase().trim();
-      const roleName = String(u.roleName || u.role?.roleName || "").toLowerCase().trim();
+      if (u.isActive === false) {
+        return false;
+      }
+      const roleCode = String(
+        u.roleCode || u.role?.roleCode || (typeof u.role === 'string' ? u.role : '') || '',
+      )
+        .toUpperCase()
+        .trim();
+      const roleName = String(u.roleName || u.role?.roleName || '')
+        .toLowerCase()
+        .trim();
 
-      if (roleCode === "WAREHOUSE_STAFF" || roleCode === "STAFF") return true;
-      if (roleName === "warehouse staff" || roleName === "nhân viên kho") return true;
-      if (roleName.includes("kho") && !roleName.includes("quản lý") && !roleName.includes("manager")) return true;
+      if (roleCode === 'WAREHOUSE_STAFF' || roleCode === 'STAFF') {
+        return true;
+      }
+      if (roleName === 'warehouse staff' || roleName === 'nhân viên kho') {
+        return true;
+      }
+      if (
+        roleName.includes('kho') &&
+        !roleName.includes('quản lý') &&
+        !roleName.includes('manager')
+      ) {
+        return true;
+      }
       return false;
     });
   }, [staffUsers]);
@@ -264,38 +384,44 @@ export default function InventoryTaskAssignment() {
       setSpareParts(Array.isArray(spList) ? spList : []);
       setAccessories(Array.isArray(accList) ? accList : []);
 
-      const allUsers = Array.isArray(userRes) ? userRes : (userRes?.items || []);
+      const allUsers = Array.isArray(userRes) ? userRes : userRes?.items || [];
       setStaffUsers(allUsers);
     } catch (err) {
-      console.error("Lỗi khi tải dữ liệu kiểm kho:", err);
+      console.error('Lỗi khi tải dữ liệu kiểm kho:', err);
     } finally {
       setLoading(false);
     }
   };
 
   const refreshTasks = () => {
-    setSyncError("");
+    setSyncError('');
     const nextTasks = inventoryAuditService.getTasks();
     setTasks(nextTasks);
-    setReviewTask(previous => previous ? nextTasks.find(task => task.id === previous.id) || previous : null);
+    setReviewTask((previous) =>
+      previous ? nextTasks.find((task) => task.id === previous.id) || previous : null,
+    );
     setReports(inventoryAuditService.getReports());
   };
 
   useEffect(() => {
-    if (role && !isOwner) return;
+    if (role && !isOwner) {
+      return;
+    }
     loadSystemData();
     refreshTasks();
-    inventoryAuditService.syncWithBackend().catch(() => setSyncError("Không thể tải nhiệm vụ kiểm kê từ máy chủ. Vui lòng tải lại."));
+    inventoryAuditService
+      .syncWithBackend()
+      .catch(() => setSyncError('Không thể tải nhiệm vụ kiểm kê từ máy chủ. Vui lòng tải lại.'));
 
     const handleUpdate = () => refreshTasks();
-    window.addEventListener("storage", handleUpdate);
-    window.addEventListener("stocktake-updated", handleUpdate);
-    window.addEventListener("inventory-audit-changed", handleUpdate);
+    window.addEventListener('storage', handleUpdate);
+    window.addEventListener('stocktake-updated', handleUpdate);
+    window.addEventListener('inventory-audit-changed', handleUpdate);
 
     return () => {
-      window.removeEventListener("storage", handleUpdate);
-      window.removeEventListener("stocktake-updated", handleUpdate);
-      window.removeEventListener("inventory-audit-changed", handleUpdate);
+      window.removeEventListener('storage', handleUpdate);
+      window.removeEventListener('stocktake-updated', handleUpdate);
+      window.removeEventListener('inventory-audit-changed', handleUpdate);
     };
   }, [role, isOwner]);
 
@@ -303,32 +429,34 @@ export default function InventoryTaskAssignment() {
   const enrichedLocations = useMemo(() => {
     return locations.map((loc) => {
       // 1. Strict separation: SPARE_PART is ONLY when locationType is explicitly 'SPARE_PART'
-      const isSparePart = (loc.locationType || "").toUpperCase() === "SPARE_PART";
-      const isRepairWorkspace = (loc.locationType || "").toUpperCase() === "REPAIR_WORKSPACE"
-        || ["WORK_ACOUSTIC", "WORK_ELECTRIC"].includes((loc.locationCode || "").toUpperCase());
+      const isSparePart = (loc.locationType || '').toUpperCase() === 'SPARE_PART';
+      const isRepairWorkspace =
+        (loc.locationType || '').toUpperCase() === 'REPAIR_WORKSPACE' ||
+        ['WORK_ACOUSTIC', 'WORK_ELECTRIC'].includes((loc.locationCode || '').toUpperCase());
 
       let isAccessory = false;
       let isInst = false;
-      let normalizedType = "";
-      let zoneName = "";
-      let aisleName = "";
+      let normalizedType = '';
+      let zoneName = '';
+      let aisleName = '';
 
       if (isSparePart) {
-        normalizedType = "SPARE_PART";
-        zoneName = loc.zone?.trim() || "Khu Vực Linh Kiện";
-        aisleName = loc.aisle?.trim() || (loc.rack ? `Dãy kệ ${loc.rack}` : "Dãy linh kiện");
+        normalizedType = 'SPARE_PART';
+        zoneName = loc.zone?.trim() || 'Khu Vực Linh Kiện';
+        aisleName = loc.aisle?.trim() || (loc.rack ? `Dãy kệ ${loc.rack}` : 'Dãy linh kiện');
       } else {
         // Instrument layout location (Piano or Accessory)
         const catKey = getCategoryKey(loc);
-        isAccessory = catKey === "ACCESSORY" ||
-          (loc.locationType || "").toUpperCase() === "ACCESSORY" ||
-          (loc.zone || "").toLowerCase().includes("phụ kiện") ||
-          (loc.locationCode || "").startsWith("PK-");
+        isAccessory =
+          catKey === 'ACCESSORY' ||
+          (loc.locationType || '').toUpperCase() === 'ACCESSORY' ||
+          (loc.zone || '').toLowerCase().includes('phụ kiện') ||
+          (loc.locationCode || '').startsWith('PK-');
 
         isInst = !isAccessory;
-        normalizedType = isAccessory ? "ACCESSORY" : "INSTRUMENT";
+        normalizedType = isAccessory ? 'ACCESSORY' : 'INSTRUMENT';
         zoneName = isAccessory
-          ? (loc.zone?.trim() || "Khu vực Phụ Kiện")
+          ? loc.zone?.trim() || 'Khu vực Phụ Kiện'
           : getInstrumentZoneName(loc);
         aisleName = getInstrumentAisleName(loc);
       }
@@ -338,7 +466,11 @@ export default function InventoryTaskAssignment() {
         ? instruments.filter((inst) => Number(inst.locationId) === Number(loc.locationId))
         : [];
       const newInstCount = locInstruments.filter(
-        (i) => String(i.condition || "").toLowerCase() === "new" || String(i.condition || "").toLowerCase().includes("mới")
+        (i) =>
+          String(i.condition || '').toLowerCase() === 'new' ||
+          String(i.condition || '')
+            .toLowerCase()
+            .includes('mới'),
       ).length;
       const usedInstCount = locInstruments.length - newInstCount;
 
@@ -347,21 +479,32 @@ export default function InventoryTaskAssignment() {
         ? accessories.filter((acc) => Number(acc.locationId) === Number(loc.locationId))
         : [];
       const accessoryCount = locAccessories.length;
-      const totalAccessoryStock = locAccessories.reduce((sum, a) => sum + (Number(a.stockQuantity ?? a.quantity ?? a.stock ?? 0)), 0);
+      const totalAccessoryStock = locAccessories.reduce(
+        (sum, a) => sum + Number(a.stockQuantity ?? a.quantity ?? a.stock ?? 0),
+        0,
+      );
 
       // Spare part containers: only at spare part locations
       let containers = [];
       if (isSparePart) {
         if (Array.isArray(loc.partStock) && loc.partStock.length > 0) {
           containers = loc.partStock
-            .filter((s) => Number(s.remainingQuantity) > 0 || (Number(s.receivedQuantity) > 0 && s.remainingQuantity != null))
+            .filter(
+              (s) =>
+                Number(s.remainingQuantity) > 0 ||
+                (Number(s.receivedQuantity) > 0 && s.remainingQuantity != null),
+            )
             .map((s, idx) => ({
-              containerId: s.sparePartLotId ? `LOT-${s.sparePartLotId}` : `BOX-${loc.locationId}-${s.sparePartId || idx + 1}`,
+              containerId: s.sparePartLotId
+                ? `LOT-${s.sparePartLotId}`
+                : `BOX-${loc.locationId}-${s.sparePartId || idx + 1}`,
               containerCode: s.boxCode || s.containerName || `Thùng #${idx + 1}`,
               sparePartId: s.sparePartId,
               sparePartName: s.partName,
               partCode: s.partCode,
-              unit: s.unit || spareParts.find(part => String(part.sparePartId) === String(s.sparePartId))?.unit,
+              unit:
+                s.unit ||
+                spareParts.find((part) => String(part.sparePartId) === String(s.sparePartId))?.unit,
               remainingQuantity: Number(s.remainingQuantity) || 0,
               quantity: Number(s.remainingQuantity) || 0,
               receivedQuantity: Number(s.receivedQuantity) || Number(s.remainingQuantity) || 0,
@@ -373,11 +516,15 @@ export default function InventoryTaskAssignment() {
           containers = loc.containers
             .filter((c) => Number(c.quantity) > 0 || Number(c.remainingQuantity) > 0)
             .map((c, idx) => ({
-              containerId: c.receivingQuantityEntryId ? `ENTRY-${c.receivingQuantityEntryId}` : (c.containerId || `BOX-${loc.locationId}-${idx + 1}`),
+              containerId: c.receivingQuantityEntryId
+                ? `ENTRY-${c.receivingQuantityEntryId}`
+                : c.containerId || `BOX-${loc.locationId}-${idx + 1}`,
               containerCode: c.boxCode || c.containerName || c.containerCode || `Thùng #${idx + 1}`,
               sparePartId: c.sparePartId,
-              sparePartName: c.sparePartName || c.itemName || "Linh kiện",
-              unit: c.unit || spareParts.find(part => String(part.sparePartId) === String(c.sparePartId))?.unit,
+              sparePartName: c.sparePartName || c.itemName || 'Linh kiện',
+              unit:
+                c.unit ||
+                spareParts.find((part) => String(part.sparePartId) === String(c.sparePartId))?.unit,
               remainingQuantity: Number(c.remainingQuantity ?? c.quantity ?? 0),
               quantity: Number(c.quantity ?? c.remainingQuantity ?? 0),
               receivedQuantity: Number(c.receivedQuantity ?? c.quantity ?? 0),
@@ -386,22 +533,28 @@ export default function InventoryTaskAssignment() {
 
         if (containers.length === 0) {
           const locSpareParts = (spareParts || []).filter(
-            (sp) => Number(sp.locationId) === Number(loc.locationId) && Number(sp.stockQuantity) > 0
+            (sp) =>
+              Number(sp.locationId) === Number(loc.locationId) && Number(sp.stockQuantity) > 0,
           );
           if (locSpareParts.length > 0) {
             containers = locSpareParts.map((sp, idx) => {
               let boxCode = null;
               if (sp.description) {
                 const matchThung = String(sp.description).match(/Thùng\s*#?\d+/i);
-                if (matchThung) boxCode = matchThung[0];
-                else {
+                if (matchThung) {
+                  boxCode = matchThung[0];
+                } else {
                   const m = String(sp.description).match(/Mã thùng:\s*([^;\n\r|]+)/i);
-                  if (m) boxCode = m[1].trim();
+                  if (m) {
+                    boxCode = m[1].trim();
+                  }
                 }
               }
-              if (!boxCode && sp.partCode) boxCode = `Thùng ${sp.partCode}`;
+              if (!boxCode && sp.partCode) {
+                boxCode = `Thùng ${sp.partCode}`;
+              }
               const containerName = boxCode
-                ? `${boxCode}${sp.partCode && !boxCode.includes(sp.partCode) ? ` (${sp.partCode})` : ""}`
+                ? `${boxCode}${sp.partCode && !boxCode.includes(sp.partCode) ? ` (${sp.partCode})` : ''}`
                 : `Thùng #${idx + 1}`;
 
               return {
@@ -421,7 +574,10 @@ export default function InventoryTaskAssignment() {
       }
 
       const containerCount = containers.length;
-      const totalPartQuantity = containers.reduce((sum, c) => sum + (Number(c.remainingQuantity) || 0), 0);
+      const totalPartQuantity = containers.reduce(
+        (sum, c) => sum + (Number(c.remainingQuantity) || 0),
+        0,
+      );
 
       return {
         ...loc,
@@ -442,18 +598,28 @@ export default function InventoryTaskAssignment() {
         containers,
         containerCount,
         totalPartQuantity,
-        hasProducts: isSparePart ? totalPartQuantity > 0 : isAccessory ? totalAccessoryStock > 0 : locInstruments.length > 0,
+        hasProducts: isSparePart
+          ? totalPartQuantity > 0
+          : isAccessory
+            ? totalAccessoryStock > 0
+            : locInstruments.length > 0,
       };
     });
   }, [locations, instruments, spareParts, accessories]);
 
-  const assignmentLocations = useMemo(() => enrichedLocations.filter(
-    (loc) => !loc.isRepairWorkspace && getCategoryKey(loc) !== "LIQUIDATION"
-  ), [enrichedLocations]);
+  const assignmentLocations = useMemo(
+    () =>
+      enrichedLocations.filter(
+        (loc) => !loc.isRepairWorkspace && getCategoryKey(loc) !== 'LIQUIDATION',
+      ),
+    [enrichedLocations],
+  );
 
-  const selectableLocationIds = useMemo(() => new Set(
-    assignmentLocations.filter((loc) => loc.hasProducts).map((loc) => loc.locationId)
-  ), [assignmentLocations]);
+  const selectableLocationIds = useMemo(
+    () =>
+      new Set(assignmentLocations.filter((loc) => loc.hasProducts).map((loc) => loc.locationId)),
+    [assignmentLocations],
+  );
 
   useEffect(() => {
     setSelectedLocationIds((prev) => {
@@ -466,7 +632,9 @@ export default function InventoryTaskAssignment() {
   const zones = useMemo(() => {
     const set = new Set();
     assignmentLocations.forEach((loc) => {
-      if (loc.zone) set.add(loc.zone);
+      if (loc.zone) {
+        set.add(loc.zone);
+      }
     });
     return Array.from(set).sort();
   }, [assignmentLocations]);
@@ -477,14 +645,20 @@ export default function InventoryTaskAssignment() {
 
     // 1. Non-spare parts: Đàn & Phụ kiện (Gom theo Khu vực -> Dãy)
     const instAccLocs = assignmentLocations.filter((loc) => {
-      if (loc.locationType === "SPARE_PART") return false;
-      if (locationZoneFilter !== "ALL" && loc.zone !== locationZoneFilter) return false;
+      if (loc.locationType === 'SPARE_PART') {
+        return false;
+      }
+      if (locationZoneFilter !== 'ALL' && loc.zone !== locationZoneFilter) {
+        return false;
+      }
       if (q) {
-        const matchCode = (loc.locationCode || "").toLowerCase().includes(q);
-        const matchName = (loc.locationName || "").toLowerCase().includes(q);
-        const matchZone = (loc.zone || "").toLowerCase().includes(q);
-        const matchAisle = (loc.aisle || "").toLowerCase().includes(q);
-        if (!matchCode && !matchName && !matchZone && !matchAisle) return false;
+        const matchCode = (loc.locationCode || '').toLowerCase().includes(q);
+        const matchName = (loc.locationName || '').toLowerCase().includes(q);
+        const matchZone = (loc.zone || '').toLowerCase().includes(q);
+        const matchAisle = (loc.aisle || '').toLowerCase().includes(q);
+        if (!matchCode && !matchName && !matchZone && !matchAisle) {
+          return false;
+        }
       }
       return true;
     });
@@ -495,7 +669,7 @@ export default function InventoryTaskAssignment() {
       if (!zoneMap.has(zName)) {
         zoneMap.set(zName, {
           zoneName: zName,
-          isAccessory: loc.locationType === "ACCESSORY" || zName.toLowerCase().includes("phụ kiện"),
+          isAccessory: loc.locationType === 'ACCESSORY' || zName.toLowerCase().includes('phụ kiện'),
           aisleMap: new Map(),
         });
       }
@@ -506,7 +680,10 @@ export default function InventoryTaskAssignment() {
           aisleKey: `${zName}__${aName}`,
           aisleName: aName,
           zoneName: zName,
-          isAccessory: loc.locationType === "ACCESSORY" || aName.toLowerCase().includes("phụ kiện") || zName.toLowerCase().includes("phụ kiện"),
+          isAccessory:
+            loc.locationType === 'ACCESSORY' ||
+            aName.toLowerCase().includes('phụ kiện') ||
+            zName.toLowerCase().includes('phụ kiện'),
           locations: [],
         });
       }
@@ -516,7 +693,11 @@ export default function InventoryTaskAssignment() {
     const zonesList = Array.from(zoneMap.values()).map((z) => {
       const aisles = Array.from(z.aisleMap.values()).map((a) => {
         // Sort locations within this aisle naturally by rack / locationCode
-        a.locations.sort((l1, l2) => (l1.rack || l1.locationCode || '').localeCompare(l2.rack || l2.locationCode || '', 'vi', { numeric: true }));
+        a.locations.sort((l1, l2) =>
+          (l1.rack || l1.locationCode || '').localeCompare(l2.rack || l2.locationCode || '', 'vi', {
+            numeric: true,
+          }),
+        );
 
         const locIds = a.locations.filter((l) => l.hasProducts).map((l) => l.locationId);
         const selectedCount = locIds.filter((id) => selectedLocationIds.has(id)).length;
@@ -527,7 +708,10 @@ export default function InventoryTaskAssignment() {
         const newInstCount = a.locations.reduce((sum, l) => sum + (l.newInstCount || 0), 0);
         const usedInstCount = a.locations.reduce((sum, l) => sum + (l.usedInstCount || 0), 0);
         const accessoryCount = a.locations.reduce((sum, l) => sum + (l.accessoryCount || 0), 0);
-        const totalAccessoryStock = a.locations.reduce((sum, l) => sum + (l.totalAccessoryStock || 0), 0);
+        const totalAccessoryStock = a.locations.reduce(
+          (sum, l) => sum + (l.totalAccessoryStock || 0),
+          0,
+        );
 
         return {
           ...a,
@@ -584,20 +768,28 @@ export default function InventoryTaskAssignment() {
     zonesList.sort((z1, z2) => {
       const order1 = ZONE_ORDER[z1.zoneName] || 99;
       const order2 = ZONE_ORDER[z2.zoneName] || 99;
-      if (order1 !== order2) return order1 - order2;
+      if (order1 !== order2) {
+        return order1 - order2;
+      }
       return z1.zoneName.localeCompare(z2.zoneName, 'vi');
     });
 
     // 2. Spare Part Locations (Kệ linh kiện ONLY)
     const sparePartLocs = assignmentLocations.filter((loc) => {
-      if (loc.locationType !== "SPARE_PART") return false;
-      if (locationZoneFilter !== "ALL" && loc.zone !== locationZoneFilter) return false;
+      if (loc.locationType !== 'SPARE_PART') {
+        return false;
+      }
+      if (locationZoneFilter !== 'ALL' && loc.zone !== locationZoneFilter) {
+        return false;
+      }
       if (q) {
-        const matchCode = (loc.locationCode || "").toLowerCase().includes(q);
-        const matchName = (loc.locationName || "").toLowerCase().includes(q);
-        const matchZone = (loc.zone || "").toLowerCase().includes(q);
-        const matchRack = (loc.rack || "").toLowerCase().includes(q);
-        if (!matchCode && !matchName && !matchZone && !matchRack) return false;
+        const matchCode = (loc.locationCode || '').toLowerCase().includes(q);
+        const matchName = (loc.locationName || '').toLowerCase().includes(q);
+        const matchZone = (loc.zone || '').toLowerCase().includes(q);
+        const matchRack = (loc.rack || '').toLowerCase().includes(q);
+        if (!matchCode && !matchName && !matchZone && !matchRack) {
+          return false;
+        }
       }
       return true;
     });
@@ -605,8 +797,14 @@ export default function InventoryTaskAssignment() {
     // Sort spare parts by Zone, Aisle, Rack
     sparePartLocs.sort((l1, l2) => {
       const zDiff = (l1.zone || '').localeCompare(l2.zone || '', 'vi');
-      if (zDiff !== 0) return zDiff;
-      return (l1.rack || l1.locationCode || '').localeCompare(l2.rack || l2.locationCode || '', 'vi', { numeric: true });
+      if (zDiff !== 0) {
+        return zDiff;
+      }
+      return (l1.rack || l1.locationCode || '').localeCompare(
+        l2.rack || l2.locationCode || '',
+        'vi',
+        { numeric: true },
+      );
     });
 
     return {
@@ -617,7 +815,9 @@ export default function InventoryTaskAssignment() {
 
   // Toggle selection for an entire Aisle (Dãy)
   const toggleAisle = (aisle) => {
-    if (aisle.locationIds.length === 0) return;
+    if (aisle.locationIds.length === 0) {
+      return;
+    }
     setSelectedLocationIds((prev) => {
       const next = new Set(prev);
       const isAllSelected = aisle.locationIds.every((id) => next.has(id));
@@ -632,7 +832,9 @@ export default function InventoryTaskAssignment() {
 
   // Toggle selection for an entire Zone (Khu vực)
   const toggleZone = (zone) => {
-    if (zone.allLocationIds.length === 0) return;
+    if (zone.allLocationIds.length === 0) {
+      return;
+    }
     setSelectedLocationIds((prev) => {
       const next = new Set(prev);
       const isAllSelected = zone.allLocationIds.every((id) => next.has(id));
@@ -647,7 +849,9 @@ export default function InventoryTaskAssignment() {
 
   // Toggle single location
   const toggleLocation = (locId) => {
-    if (!selectableLocationIds.has(locId)) return;
+    if (!selectableLocationIds.has(locId)) {
+      return;
+    }
     setSelectedLocationIds((prev) => {
       const next = new Set(prev);
       if (next.has(locId)) {
@@ -663,8 +867,11 @@ export default function InventoryTaskAssignment() {
   const toggleExpandAisle = (aisleKey) => {
     setExpandedAisleKeys((prev) => {
       const next = new Set(prev);
-      if (next.has(aisleKey)) next.delete(aisleKey);
-      else next.add(aisleKey);
+      if (next.has(aisleKey)) {
+        next.delete(aisleKey);
+      } else {
+        next.add(aisleKey);
+      }
       return next;
     });
   };
@@ -682,15 +889,19 @@ export default function InventoryTaskAssignment() {
 
     assignmentLocations.forEach((loc) => {
       if (selectedLocationIds.has(loc.locationId)) {
-        if (loc.locationType === "INSTRUMENT") {
+        if (loc.locationType === 'INSTRUMENT') {
           instCount += loc.instrumentCount || 0;
           newInst += loc.newInstCount || 0;
           usedInst += loc.usedInstCount || 0;
-          if (loc.aisle) selectedAisleKeys.add(`${loc.zone}__${loc.aisle}`);
-        } else if (loc.locationType === "ACCESSORY") {
+          if (loc.aisle) {
+            selectedAisleKeys.add(`${loc.zone}__${loc.aisle}`);
+          }
+        } else if (loc.locationType === 'ACCESSORY') {
           accStock += loc.totalAccessoryStock || 0;
           accCount += loc.accessoryCount || 0;
-          if (loc.aisle) selectedAisleKeys.add(`${loc.zone}__${loc.aisle}`);
+          if (loc.aisle) {
+            selectedAisleKeys.add(`${loc.zone}__${loc.aisle}`);
+          }
         } else {
           boxCount += loc.containerCount || 0;
         }
@@ -716,41 +927,55 @@ export default function InventoryTaskAssignment() {
     const deadline = parseAuditDeadlineInput(formDeadline);
     const validationErrors = [];
 
-    if (!formStaffId) validationErrors.push("Vui lòng chọn nhân viên kho phụ trách.");
-    if (!formDeadline) {
-      validationErrors.push("Vui lòng chọn hạn hoàn thành.");
-    } else if (!deadline) {
-      validationErrors.push("Hạn hoàn thành không hợp lệ.");
-    } else if (deadline < new Date()) {
-      validationErrors.push("Hạn hoàn thành không được là ngày trong quá khứ.");
+    if (!formStaffId) {
+      validationErrors.push('Vui lòng chọn nhân viên kho phụ trách.');
     }
-    if (selectedLocationIds.size === 0) validationErrors.push("Vui lòng chọn ít nhất 1 vị trí để kiểm kê.");
+    if (!formDeadline) {
+      validationErrors.push('Vui lòng chọn hạn hoàn thành.');
+    } else if (!deadline) {
+      validationErrors.push('Hạn hoàn thành không hợp lệ.');
+    } else if (deadline < new Date()) {
+      validationErrors.push('Hạn hoàn thành không được là ngày trong quá khứ.');
+    }
+    if (selectedLocationIds.size === 0) {
+      validationErrors.push('Vui lòng chọn ít nhất 1 vị trí để kiểm kê.');
+    }
     if ([...selectedLocationIds].some((id) => !selectableLocationIds.has(id))) {
-      validationErrors.push("Vui lòng chỉ chọn vị trí có sản phẩm để kiểm kê.");
+      validationErrors.push('Vui lòng chỉ chọn vị trí có sản phẩm để kiểm kê.');
     }
 
     if (validationErrors.length > 0) {
-      await modal.alert(validationErrors.join("\n"), "Vui lòng kiểm tra thông tin", { variant: "warning" });
+      await modal.alert(validationErrors.join('\n'), 'Vui lòng kiểm tra thông tin', {
+        variant: 'warning',
+      });
       return;
     }
 
-    const assignedStaff = warehouseStaffUsers.find((u) => String(u.userId || u.id) === String(formStaffId));
+    const assignedStaff = warehouseStaffUsers.find(
+      (u) => String(u.userId || u.id) === String(formStaffId),
+    );
     if (!assignedStaff) {
-      await modal.alert("Chỉ được phân công cho nhân viên có vai trò Nhân viên kho (Warehouse Staff).", "Thông báo", { variant: "warning" });
+      await modal.alert(
+        'Chỉ được phân công cho nhân viên có vai trò Nhân viên kho (Warehouse Staff).',
+        'Thông báo',
+        { variant: 'warning' },
+      );
       return;
     }
 
-    const staffName = assignedStaff?.fullName || assignedStaff?.username || "Nhân viên kho";
+    const staffName = assignedStaff?.fullName || assignedStaff?.username || 'Nhân viên kho';
 
     // Gather selected locations and snapshots of items
-    const selectedLocs = assignmentLocations.filter((loc) => selectedLocationIds.has(loc.locationId));
+    const selectedLocs = assignmentLocations.filter((loc) =>
+      selectedLocationIds.has(loc.locationId),
+    );
     const snapshotItems = [];
 
     selectedLocs.forEach((loc) => {
-      if (loc.locationType === "INSTRUMENT" || loc.instruments?.length > 0) {
+      if (loc.locationType === 'INSTRUMENT' || loc.instruments?.length > 0) {
         (loc.instruments || []).forEach((inst) => {
           snapshotItems.push({
-            type: "INSTRUMENT",
+            type: 'INSTRUMENT',
             locationId: loc.locationId,
             locationCode: loc.locationCode,
             locationName: loc.locationName,
@@ -759,22 +984,22 @@ export default function InventoryTaskAssignment() {
             instrumentId: inst.instrumentId,
             id: inst.inventoryNumber || inst.instrumentId,
             inventoryNumber: inst.inventoryNumber,
-            serialNumber: inst.serialNumber || "",
-            modelName: inst.modelName || inst.model?.modelName || "",
-            brandName: inst.brandName || inst.model?.brand?.brandName || "",
-            name: `${inst.modelName || inst.model?.modelName || "Chưa có model"} - ${inst.serialNumber || "Chưa có serial"}`,
-            condition: inst.condition || "New",
-            status: inst.status || "Available",
+            serialNumber: inst.serialNumber || '',
+            modelName: inst.modelName || inst.model?.modelName || '',
+            brandName: inst.brandName || inst.model?.brand?.brandName || '',
+            name: `${inst.modelName || inst.model?.modelName || 'Chưa có model'} - ${inst.serialNumber || 'Chưa có serial'}`,
+            condition: inst.condition || 'New',
+            status: inst.status || 'Available',
             expectedQuantity: 1,
             rawItem: inst,
           });
         });
       }
 
-      if (loc.locationType === "ACCESSORY" || loc.accessories?.length > 0) {
+      if (loc.locationType === 'ACCESSORY' || loc.accessories?.length > 0) {
         (loc.accessories || []).forEach((acc, idx) => {
           snapshotItems.push({
-            type: "ACCESSORY",
+            type: 'ACCESSORY',
             locationId: loc.locationId,
             locationCode: loc.locationCode,
             locationName: loc.locationName,
@@ -783,10 +1008,10 @@ export default function InventoryTaskAssignment() {
             accessoryId: acc.accessoryId,
             id: `ACC-${acc.accessoryId || idx + 1}`,
             accessoryCode: acc.accessoryCode || `PK-${acc.accessoryId}`,
-            name: acc.accessoryName || acc.name || "Phụ kiện",
-            category: acc.category || "Phụ kiện",
+            name: acc.accessoryName || acc.name || 'Phụ kiện',
+            category: acc.category || 'Phụ kiện',
             unit: acc.unit,
-            brand: acc.brand || "",
+            brand: acc.brand || '',
             stockQuantity: Number(acc.stockQuantity ?? acc.quantity ?? acc.stock ?? 1),
             expectedQuantity: Number(acc.stockQuantity ?? acc.quantity ?? acc.stock ?? 1),
             rawItem: acc,
@@ -794,10 +1019,10 @@ export default function InventoryTaskAssignment() {
         });
       }
 
-      if (loc.locationType === "SPARE_PART") {
+      if (loc.locationType === 'SPARE_PART') {
         (loc.containers || []).forEach((c, idx) => {
           snapshotItems.push({
-            type: "SPARE_PART_CONTAINER",
+            type: 'SPARE_PART_CONTAINER',
             locationId: loc.locationId,
             locationCode: loc.locationCode,
             locationName: loc.locationName,
@@ -806,7 +1031,7 @@ export default function InventoryTaskAssignment() {
             containerId: c.containerId || `BOX-${loc.locationId}-${idx + 1}`,
             containerCode: c.containerCode || c.boxCode || c.containerName || `THUNG-${idx + 1}`,
             sparePartId: c.sparePartId,
-            sparePartName: c.sparePartName || c.partName || "Linh kiện",
+            sparePartName: c.sparePartName || c.partName || 'Linh kiện',
             unit: c.unit,
             expectedQuantity: Number(c.remainingQuantity ?? c.quantity ?? 1),
             boxIndex: idx + 1,
@@ -815,74 +1040,81 @@ export default function InventoryTaskAssignment() {
       }
     });
 
-    const uniqueAisles = Array.from(new Set(selectedLocs.map((l) => l.aisle || "Dãy chung"))).filter(Boolean);
-    const defaultTitle = uniqueAisles.length > 0
-      ? `Kiểm kê ${uniqueAisles.slice(0, 3).join(", ")}${uniqueAisles.length > 3 ? "..." : ""} (${selectedLocs.length} vị trí)`
-      : `Kiểm kê ${selectedLocs.length} vị trí kho`;
+    const uniqueAisles = Array.from(
+      new Set(selectedLocs.map((l) => l.aisle || 'Dãy chung')),
+    ).filter(Boolean);
+    const defaultTitle =
+      uniqueAisles.length > 0
+        ? `Kiểm kê ${uniqueAisles.slice(0, 3).join(', ')}${uniqueAisles.length > 3 ? '...' : ''} (${selectedLocs.length} vị trí)`
+        : `Kiểm kê ${selectedLocs.length} vị trí kho`;
 
     setAssignmentLoading(true);
     try {
-    const createdTask = await inventoryAuditService.createTask({
-      title: formTitle.trim() || defaultTitle,
-      staffId: formStaffId,
-      staffName,
-      deadline: deadline.toISOString(),
-      note: formNote,
-      selectedLocations: selectedLocs.map((l) => ({
-        locationId: l.locationId,
-        locationCode: l.locationCode,
-        locationName: l.locationName,
-        locationType: l.locationType,
-        zone: l.zone,
-        aisle: l.aisle,
-        rack: l.rack,
-        expectedCount: l.locationType === "INSTRUMENT" ? l.instrumentCount : l.containerCount,
-      })),
-      items: snapshotItems,
-    });
-
-    // Tự động gửi thông báo đến tài khoản của Nhân viên kho phụ trách (Warehouse Staff)
-    try {
-      const deadlineText = createdTask.deadline
-        ? formatDateTime(createdTask.deadline)
-        : "Sớm nhất";
-      notificationService.add({
-        dedupKey: `audit_assigned_${createdTask.id}`,
-        type: "INVENTORY_TASK_ASSIGNED",
-        role: "WAREHOUSE_STAFF",
-        targetUserId: assignedStaff.userId || assignedStaff.id,
-        targetUsername: assignedStaff.username,
-        targetEmail: assignedStaff.email,
-        assignedToStaffId: formStaffId,
-        assignedToStaffName: staffName,
-        title: "Nhiệm vụ kiểm kho mới",
-        desc: `Bạn vừa được giao nhiệm vụ kiểm kho: "${createdTask.title}" (${selectedLocs.length} vị trí, ${snapshotItems.length} sản phẩm). Hạn chót: ${deadlineText}.`,
-        time: "Vừa xong",
-        data: {
-          taskId: createdTask.id,
-          taskTitle: createdTask.title,
-          staffId: formStaffId,
-          staffName,
-          deadline: createdTask.deadline,
-          locationCount: selectedLocs.length,
-          itemCount: snapshotItems.length,
-        },
+      const createdTask = await inventoryAuditService.createTask({
+        title: formTitle.trim() || defaultTitle,
+        staffId: formStaffId,
+        staffName,
+        deadline: deadline.toISOString(),
+        note: formNote,
+        selectedLocations: selectedLocs.map((l) => ({
+          locationId: l.locationId,
+          locationCode: l.locationCode,
+          locationName: l.locationName,
+          locationType: l.locationType,
+          zone: l.zone,
+          aisle: l.aisle,
+          rack: l.rack,
+          expectedCount: l.locationType === 'INSTRUMENT' ? l.instrumentCount : l.containerCount,
+        })),
+        items: snapshotItems,
       });
-    } catch (err) {
-      console.warn("Không thể gửi thông báo phân công kiểm kho:", err);
-    }
 
-    // Reset and close
-    setShowCreateModal(false);
-    setFormTitle("");
-    setFormStaffId("");
-    setFormDeadline("");
-    setFormNote("");
-    setSelectedLocationIds(new Set());
-    refreshTasks();
-    await modal.alert("Đã phân công nhiệm vụ kiểm kê thành công!", "Thành công", { variant: "success" });
+      // Tự động gửi thông báo đến tài khoản của Nhân viên kho phụ trách (Warehouse Staff)
+      try {
+        const deadlineText = createdTask.deadline
+          ? formatDateTime(createdTask.deadline)
+          : 'Sớm nhất';
+        notificationService.add({
+          dedupKey: `audit_assigned_${createdTask.id}`,
+          type: 'INVENTORY_TASK_ASSIGNED',
+          role: 'WAREHOUSE_STAFF',
+          targetUserId: assignedStaff.userId || assignedStaff.id,
+          targetUsername: assignedStaff.username,
+          targetEmail: assignedStaff.email,
+          assignedToStaffId: formStaffId,
+          assignedToStaffName: staffName,
+          title: 'Nhiệm vụ kiểm kho mới',
+          desc: `Bạn vừa được giao nhiệm vụ kiểm kho: "${createdTask.title}" (${selectedLocs.length} vị trí, ${snapshotItems.length} sản phẩm). Hạn chót: ${deadlineText}.`,
+          time: 'Vừa xong',
+          data: {
+            taskId: createdTask.id,
+            taskTitle: createdTask.title,
+            staffId: formStaffId,
+            staffName,
+            deadline: createdTask.deadline,
+            locationCount: selectedLocs.length,
+            itemCount: snapshotItems.length,
+          },
+        });
+      } catch (err) {
+        console.warn('Không thể gửi thông báo phân công kiểm kho:', err);
+      }
+
+      // Reset and close
+      setShowCreateModal(false);
+      setFormTitle('');
+      setFormStaffId('');
+      setFormDeadline('');
+      setFormNote('');
+      setSelectedLocationIds(new Set());
+      refreshTasks();
+      await modal.alert('Đã phân công nhiệm vụ kiểm kê thành công!', 'Thành công', {
+        variant: 'success',
+      });
     } catch (error) {
-      await modal.alert(getAssignmentErrorMessage(error), "Không thể giao nhiệm vụ", { variant: "danger" });
+      await modal.alert(getAssignmentErrorMessage(error), 'Không thể giao nhiệm vụ', {
+        variant: 'danger',
+      });
     } finally {
       setAssignmentLoading(false);
     }
@@ -892,11 +1124,11 @@ export default function InventoryTaskAssignment() {
   const stats = useMemo(() => {
     return {
       total: tasks.length,
-      pending: tasks.filter((t) => t.status === "pending").length,
-      inProgress: tasks.filter((t) => t.status === "in_progress").length,
-      submitted: tasks.filter((t) => t.status === "submitted").length,
-      approved: tasks.filter((t) => t.status === "approved" || t.status === "completed").length,
-      rejected: tasks.filter((t) => t.status === "rejected").length,
+      pending: tasks.filter((t) => t.status === 'pending').length,
+      inProgress: tasks.filter((t) => t.status === 'in_progress').length,
+      submitted: tasks.filter((t) => t.status === 'submitted').length,
+      approved: tasks.filter((t) => t.status === 'approved' || t.status === 'completed').length,
+      rejected: tasks.filter((t) => t.status === 'rejected').length,
     };
   }, [tasks]);
 
@@ -904,25 +1136,48 @@ export default function InventoryTaskAssignment() {
   const visibleTasks = useMemo(() => {
     const q = search.trim().toLowerCase();
     return tasks.filter((task) => {
-      if (statusFilter !== "all" && task.status !== statusFilter) return false;
+      if (statusFilter !== 'all' && task.status !== statusFilter) {
+        return false;
+      }
 
       const report = reports.find((r) => r.taskId === task.id);
-      const hasDamaged = (report?.findings?.damagedCount || task.findingsSummary?.damagedCount || 0) > 0;
+      const hasDamaged =
+        (report?.findings?.damagedCount || task.findingsSummary?.damagedCount || 0) > 0;
       const hasLost = (report?.findings?.lostCount || task.findingsSummary?.lostCount || 0) > 0;
-      const hasMisplaced = (report?.findings?.wrongLocationCount || task.findingsSummary?.wrongLocationCount || 0) > 0;
-      const hasFoundElsewhere = (report?.findings?.foundElsewhereCount || task.findingsSummary?.foundElsewhereCount || 0) > 0;
+      const hasMisplaced =
+        (report?.findings?.wrongLocationCount || task.findingsSummary?.wrongLocationCount || 0) > 0;
+      const hasFoundElsewhere =
+        (report?.findings?.foundElsewhereCount || task.findingsSummary?.foundElsewhereCount || 0) >
+        0;
 
-      if (resultFilter === "has_issues" && !hasDamaged && !hasLost && !hasMisplaced && !hasFoundElsewhere) return false;
-      if (resultFilter === "matched" && (hasDamaged || hasLost || hasMisplaced || hasFoundElsewhere)) return false;
+      if (
+        resultFilter === 'has_issues' &&
+        !hasDamaged &&
+        !hasLost &&
+        !hasMisplaced &&
+        !hasFoundElsewhere
+      ) {
+        return false;
+      }
+      if (
+        resultFilter === 'matched' &&
+        (hasDamaged || hasLost || hasMisplaced || hasFoundElsewhere)
+      ) {
+        return false;
+      }
 
       if (q) {
-        const matchId = (task.id || "").toLowerCase().includes(q);
-        const matchTitle = (task.title || "").toLowerCase().includes(q);
-        const matchStaff = (task.staffName || "").toLowerCase().includes(q);
-        const matchLoc = (task.locations || []).some((l) =>
-          (l.locationCode || "").toLowerCase().includes(q) || (l.locationName || "").toLowerCase().includes(q)
+        const matchId = (task.id || '').toLowerCase().includes(q);
+        const matchTitle = (task.title || '').toLowerCase().includes(q);
+        const matchStaff = (task.staffName || '').toLowerCase().includes(q);
+        const matchLoc = (task.locations || []).some(
+          (l) =>
+            (l.locationCode || '').toLowerCase().includes(q) ||
+            (l.locationName || '').toLowerCase().includes(q),
         );
-        if (!matchId && !matchTitle && !matchStaff && !matchLoc) return false;
+        if (!matchId && !matchTitle && !matchStaff && !matchLoc) {
+          return false;
+        }
       }
       return true;
     });
@@ -931,22 +1186,22 @@ export default function InventoryTaskAssignment() {
   // Open review modal
   const handleOpenReview = (task) => {
     setReviewTask(task);
-    setSelectedReportId("");
-    setExpandedHistoryKey("");
-    setReviewItemFilter("all");
-    setManagerNotes(task.managerNotes || "");
-    setRejectionReason("");
-    setRecheckDeadline("");
+    setSelectedReportId('');
+    setExpandedHistoryKey('');
+    setReviewItemFilter('all');
+    setManagerNotes(task.managerNotes || '');
+    setRejectionReason('');
+    setRecheckDeadline('');
     setShowRejectInput(false);
-    setExtensionDeadline("");
-    setExtensionReason("");
+    setExtensionDeadline('');
+    setExtensionReason('');
   };
 
   const [searchParams] = useSearchParams();
   const location = useLocation();
 
   useEffect(() => {
-    const targetTaskId = searchParams.get("taskId") || location.state?.taskId;
+    const targetTaskId = searchParams.get('taskId') || location.state?.taskId;
     if (targetTaskId && tasks.length > 0) {
       const foundTask = tasks.find((t) => t.id === targetTaskId);
       if (foundTask) {
@@ -957,20 +1212,38 @@ export default function InventoryTaskAssignment() {
 
   // Approve Report
   const handleApproveReport = async () => {
-    if (!reviewTask || !isLatestReport || !latestReport || actionLoading) return;
-    const hasLocationComparison = Object.values(latestReport.instrumentResults || {}).some(result =>
-      result.locationTrace?.enabled && ['found', 'not_found'].includes(result.locationTrace.outcome));
+    if (!reviewTask || !isLatestReport || !latestReport || actionLoading) {
+      return;
+    }
+    const hasLocationComparison = Object.values(latestReport.instrumentResults || {}).some(
+      (result) =>
+        result.locationTrace?.enabled &&
+        ['found', 'not_found'].includes(result.locationTrace.outcome),
+    );
     const confirmMsg =
-      "Xác nhận phê duyệt kết quả kiểm kê?\n\n" +
-      "Hệ thống sẽ tự động cập nhật:\n" +
+      'Xác nhận phê duyệt kết quả kiểm kê?\n\n' +
+      'Hệ thống sẽ tự động cập nhật:\n' +
       "- Các cây đàn mới bị hỏng -> Phân loại 'Đàn cũ' & Trạng thái 'Chưa sửa chữa'\n" +
-      ((latestReport.findings?.lostCount || 0) > 0 ? "- Các cây đàn bị mất trong báo cáo cũ -> Trạng thái 'Bị mất'\n" : "") +
-      ((latestReport.findings?.wrongLocationCount || 0) > 0 ? "- Ghi nhận đàn không tìm thấy tại vị trí lưu kho để kiểm tra lại\n" : "") +
-      (hasLocationComparison ? "- Cập nhật vị trí thực tế của toàn bộ đàn trong chuỗi đối chiếu và ghi lịch sử vị trí. Đàn chưa tìm thấy sẽ chuyển sang chưa xác định vị trí\n" : "") +
-      "- Tồn từng thùng linh kiện, tổng tồn linh kiện và phụ kiện -> Số lượng thực tế đã kiểm kê";
+      ((latestReport.findings?.lostCount || 0) > 0
+        ? "- Các cây đàn bị mất trong báo cáo cũ -> Trạng thái 'Bị mất'\n"
+        : '') +
+      ((latestReport.findings?.wrongLocationCount || 0) > 0
+        ? '- Ghi nhận đàn không tìm thấy tại vị trí lưu kho để kiểm tra lại\n'
+        : '') +
+      (hasLocationComparison
+        ? '- Cập nhật vị trí thực tế của toàn bộ đàn trong chuỗi đối chiếu và ghi lịch sử vị trí. Đàn chưa tìm thấy sẽ chuyển sang chưa xác định vị trí\n'
+        : '') +
+      '- Tồn từng thùng linh kiện, tổng tồn linh kiện và phụ kiện -> Số lượng thực tế đã kiểm kê';
 
-    const confirmed = await modal.confirm({ title: "Phê duyệt kết quả kiểm kê", message: confirmMsg, variant: "warning", confirmText: "Xác nhận duyệt" });
-    if (!confirmed) return;
+    const confirmed = await modal.confirm({
+      title: 'Phê duyệt kết quả kiểm kê',
+      message: confirmMsg,
+      variant: 'warning',
+      confirmText: 'Xác nhận duyệt',
+    });
+    if (!confirmed) {
+      return;
+    }
 
     setActionLoading(true);
     try {
@@ -978,42 +1251,59 @@ export default function InventoryTaskAssignment() {
       refreshTasks();
       loadSystemData();
 
-      const damagedCount = res.updatedPianos.filter((p) => p.type === "damaged").length;
-      const lostCount = res.updatedPianos.filter((p) => p.type === "lost").length;
-      const correctedLocations = (res.stockChanges || []).filter(change => change.status === 'location_corrected').length;
-      const unconfirmedLocations = (res.stockChanges || []).filter(change => change.status === 'location_unconfirmed').length;
+      const damagedCount = res.updatedPianos.filter((p) => p.type === 'damaged').length;
+      const lostCount = res.updatedPianos.filter((p) => p.type === 'lost').length;
+      const correctedLocations = (res.stockChanges || []).filter(
+        (change) => change.status === 'location_corrected',
+      ).length;
+      const unconfirmedLocations = (res.stockChanges || []).filter(
+        (change) => change.status === 'location_unconfirmed',
+      ).length;
 
       await modal.alert(
         `Phê duyệt thành công!\n\n` +
-        `Đã tự động cập nhật:\n` +
-        (damagedCount > 0 ? `• ${damagedCount} đàn mới bị hỏng -> Chuyển thành Đàn cũ (Chưa sửa chữa)\n` : "") +
-        (lostCount > 0 ? `• ${lostCount} đàn bị mất -> Chuyển trạng thái Bị mất\n` : "") +
-        ((latestReport.findings?.wrongLocationCount || 0) > 0 ? `• ${latestReport.findings.wrongLocationCount} đàn không tìm thấy đã được ghi nhận\n` : "") +
-        (correctedLocations > 0 ? `• ${correctedLocations} đàn đã cập nhật vị trí thực tế và ghi lịch sử\n` : "") +
-        (unconfirmedLocations > 0 ? `• ${unconfirmedLocations} đàn chưa xác định vị trí; đã bỏ vị trí cũ và ghi lịch sử đối chiếu\n` : "") +
-        `• ${(res.stockChanges || []).filter(change => !change.instrumentId && change.before !== change.after).length} dòng linh kiện/phụ kiện đã cập nhật số tồn thực tế`,
-        "Phê duyệt thành công",
-        { variant: "success" }
+          `Đã tự động cập nhật:\n` +
+          (damagedCount > 0
+            ? `• ${damagedCount} đàn mới bị hỏng -> Chuyển thành Đàn cũ (Chưa sửa chữa)\n`
+            : '') +
+          (lostCount > 0 ? `• ${lostCount} đàn bị mất -> Chuyển trạng thái Bị mất\n` : '') +
+          ((latestReport.findings?.wrongLocationCount || 0) > 0
+            ? `• ${latestReport.findings.wrongLocationCount} đàn không tìm thấy đã được ghi nhận\n`
+            : '') +
+          (correctedLocations > 0
+            ? `• ${correctedLocations} đàn đã cập nhật vị trí thực tế và ghi lịch sử\n`
+            : '') +
+          (unconfirmedLocations > 0
+            ? `• ${unconfirmedLocations} đàn chưa xác định vị trí; đã bỏ vị trí cũ và ghi lịch sử đối chiếu\n`
+            : '') +
+          `• ${(res.stockChanges || []).filter((change) => !change.instrumentId && change.before !== change.after).length} dòng linh kiện/phụ kiện đã cập nhật số tồn thực tế`,
+        'Phê duyệt thành công',
+        { variant: 'success' },
       );
 
       // Gửi thông báo đến nhân viên kho phụ trách
       try {
         notificationService.add({
           dedupKey: `audit_approved_${reviewTask.id}_${inventoryAuditService.getTaskById(reviewTask.id)?.approvedAt}`,
-          type: "INVENTORY_TASK_ASSIGNED",
-          role: "WAREHOUSE_STAFF",
+          type: 'INVENTORY_TASK_ASSIGNED',
+          role: 'WAREHOUSE_STAFF',
           targetUserId: reviewTask.staffId,
           targetUsername: reviewTask.staffName,
-          title: "Đợt kiểm kê đã được Quản lý duyệt",
+          title: 'Đợt kiểm kê đã được Quản lý duyệt',
           desc: `Quản lý đã phê duyệt và hoàn tất kết quả kiểm kho cho nhiệm vụ "${reviewTask.title}".`,
-          time: "Vừa xong",
+          time: 'Vừa xong',
           data: { taskId: reviewTask.id },
         });
       } catch {}
 
       setReviewTask(null);
     } catch (err) {
-      await modal.alert("Lỗi khi duyệt kết quả: " + (err.response?.data?.error?.message || err.message || "Vui lòng thử lại"), "Lỗi", { variant: "danger" });
+      await modal.alert(
+        'Lỗi khi duyệt kết quả: ' +
+          (err.response?.data?.error?.message || err.message || 'Vui lòng thử lại'),
+        'Lỗi',
+        { variant: 'danger' },
+      );
     } finally {
       setActionLoading(false);
     }
@@ -1021,41 +1311,55 @@ export default function InventoryTaskAssignment() {
 
   // Reject Report
   const handleRejectReport = async () => {
-    if (!reviewTask || !isLatestReport || !latestReport || actionLoading) return;
+    if (!reviewTask || !isLatestReport || !latestReport || actionLoading) {
+      return;
+    }
     if (!rejectionReason.trim()) {
-      await modal.alert("Vui lòng nhập lý do yêu cầu kiểm tra lại.", "Thông báo", { variant: "warning" });
+      await modal.alert('Vui lòng nhập lý do yêu cầu kiểm tra lại.', 'Thông báo', {
+        variant: 'warning',
+      });
       return;
     }
     const deadline = parseAuditDeadlineInput(recheckDeadline);
     if (!deadline || deadline <= new Date()) {
-      await modal.alert("Vui lòng chọn ngày, giờ và phút hoàn thành kiểm kê lại trong tương lai.", "Thời hạn không hợp lệ", { variant: "warning" });
+      await modal.alert(
+        'Vui lòng chọn ngày, giờ và phút hoàn thành kiểm kê lại trong tương lai.',
+        'Thời hạn không hợp lệ',
+        { variant: 'warning' },
+      );
       return;
     }
 
     setActionLoading(true);
     try {
-      await inventoryAuditService.rejectReport(reviewTask.id, rejectionReason, deadline.toISOString());
+      await inventoryAuditService.rejectReport(
+        reviewTask.id,
+        rejectionReason,
+        deadline.toISOString(),
+      );
       refreshTasks();
 
       // Gửi thông báo yêu cầu kiểm lại đến nhân viên kho phụ trách
       try {
         notificationService.add({
           dedupKey: `audit_rejected_${reviewTask.id}_${inventoryAuditService.getTaskById(reviewTask.id)?.rejectedAt}`,
-          type: "INVENTORY_TASK_ASSIGNED",
-          role: "WAREHOUSE_STAFF",
+          type: 'INVENTORY_TASK_ASSIGNED',
+          role: 'WAREHOUSE_STAFF',
           targetUserId: reviewTask.staffId,
           targetUsername: reviewTask.staffName,
-          title: "Yêu cầu kiểm tra lại kho",
+          title: 'Yêu cầu kiểm tra lại kho',
           desc: `Quản lý yêu cầu kiểm tra lại nhiệm vụ "${reviewTask.title}". Lý do: "${rejectionReason.trim()}". Hạn hoàn thành mới: ${formatDateTime(deadline)}.`,
-          time: "Vừa xong",
+          time: 'Vừa xong',
           data: { taskId: reviewTask.id },
         });
       } catch {}
 
-      await modal.alert("Đã gửi yêu cầu kiểm tra lại cho nhân viên kho.", "Thành công", { variant: "success" });
+      await modal.alert('Đã gửi yêu cầu kiểm tra lại cho nhân viên kho.', 'Thành công', {
+        variant: 'success',
+      });
       setReviewTask(null);
     } catch (err) {
-      await modal.alert("Lỗi: " + err.message, "Lỗi", { variant: "danger" });
+      await modal.alert('Lỗi: ' + err.message, 'Lỗi', { variant: 'danger' });
     } finally {
       setActionLoading(false);
     }
@@ -1064,37 +1368,52 @@ export default function InventoryTaskAssignment() {
   // Delete task
   const handleDeleteTask = async (taskId) => {
     const confirmed = await modal.confirm({
-      title: "Xóa nhiệm vụ kiểm kê",
-      message: "Bạn có chắc muốn xóa nhiệm vụ kiểm kê này?",
-      variant: "danger",
-      confirmText: "Xóa nhiệm vụ",
+      title: 'Xóa nhiệm vụ kiểm kê',
+      message: 'Bạn có chắc muốn xóa nhiệm vụ kiểm kê này?',
+      variant: 'danger',
+      confirmText: 'Xóa nhiệm vụ',
     });
     if (confirmed) {
       try {
         await inventoryAuditService.deleteTask(taskId);
         refreshTasks();
       } catch (error) {
-        await modal.alert(error.response?.data?.error?.message || "Không thể xóa nhiệm vụ kiểm kê.", "Lỗi", { variant: "danger" });
+        await modal.alert(
+          error.response?.data?.error?.message || 'Không thể xóa nhiệm vụ kiểm kê.',
+          'Lỗi',
+          { variant: 'danger' },
+        );
       }
     }
   };
 
   const handleExtendDeadline = async () => {
-    if (!reviewTask || actionLoading) return;
+    if (!reviewTask || actionLoading) {
+      return;
+    }
     if (!extensionDeadline) {
-      await modal.alert("Vui lòng chọn thời hạn mới.", "Thiếu thông tin", { variant: "warning" });
+      await modal.alert('Vui lòng chọn thời hạn mới.', 'Thiếu thông tin', { variant: 'warning' });
       return;
     }
     const deadline = parseAuditDeadlineInput(extensionDeadline);
     const currentDeadline = parseAuditDeadline(reviewTask.deadline);
     if (!deadline || !currentDeadline || deadline <= currentDeadline || deadline < new Date()) {
-      await modal.alert("Thời hạn mới phải sau thời hạn hiện tại và không nằm trong quá khứ.", "Thời hạn không hợp lệ", { variant: "warning" });
+      await modal.alert(
+        'Thời hạn mới phải sau thời hạn hiện tại và không nằm trong quá khứ.',
+        'Thời hạn không hợp lệ',
+        { variant: 'warning' },
+      );
       return;
     }
-    const reason = (reviewTask.extensionRequest?.status === "pending"
-      ? reviewTask.extensionRequest.reason : extensionReason)?.trim() || "";
+    const reason =
+      (reviewTask.extensionRequest?.status === 'pending'
+        ? reviewTask.extensionRequest.reason
+        : extensionReason
+      )?.trim() || '';
     if (!reason) {
-      await modal.alert("Vui lòng nhập lý do gia hạn.", "Thiếu lý do gia hạn", { variant: "warning" });
+      await modal.alert('Vui lòng nhập lý do gia hạn.', 'Thiếu lý do gia hạn', {
+        variant: 'warning',
+      });
       return;
     }
 
@@ -1105,27 +1424,39 @@ export default function InventoryTaskAssignment() {
         extensionReason: reason,
       });
       setReviewTask(updatedTask);
-      setExtensionDeadline("");
-      setExtensionReason("");
+      setExtensionDeadline('');
+      setExtensionReason('');
       refreshTasks();
-      await modal.alert("Đã cập nhật thời hạn mới và lưu lịch sử gia hạn.", "Gia hạn thành công", { variant: "success" });
+      await modal.alert('Đã cập nhật thời hạn mới và lưu lịch sử gia hạn.', 'Gia hạn thành công', {
+        variant: 'success',
+      });
     } catch (error) {
-      await modal.alert(getAssignmentErrorMessage(error), "Không thể gia hạn", { variant: "danger" });
+      await modal.alert(getAssignmentErrorMessage(error), 'Không thể gia hạn', {
+        variant: 'danger',
+      });
     } finally {
       setActionLoading(false);
     }
   };
 
   const handleRejectExtension = async () => {
-    if (!reviewTask || actionLoading || reviewTask.extensionRequest?.status !== "pending") return;
+    if (!reviewTask || actionLoading || reviewTask.extensionRequest?.status !== 'pending') {
+      return;
+    }
     setActionLoading(true);
     try {
       const updatedTask = await inventoryAuditService.rejectDeadlineExtension(reviewTask.id);
       setReviewTask(updatedTask);
       refreshTasks();
-      await modal.alert("Đã từ chối gia hạn và tự động gửi các kết quả kiểm kê đã có.", "Đã xử lý", { variant: "success" });
+      await modal.alert(
+        'Đã từ chối gia hạn và tự động gửi các kết quả kiểm kê đã có.',
+        'Đã xử lý',
+        { variant: 'success' },
+      );
     } catch (error) {
-      await modal.alert(getAssignmentErrorMessage(error), "Không thể từ chối gia hạn", { variant: "danger" });
+      await modal.alert(getAssignmentErrorMessage(error), 'Không thể từ chối gia hạn', {
+        variant: 'danger',
+      });
     } finally {
       setActionLoading(false);
     }
@@ -1133,35 +1464,63 @@ export default function InventoryTaskAssignment() {
 
   const getStatusBadge = (status, task = null) => {
     if (task && isTaskOverdue(task)) {
-      const overdueLabel = status === "submitted" ? "Quá hạn · Chờ Owner duyệt"
-        : task.extensionRequest?.status === "pending" ? "Quá hạn · Chờ gia hạn" : "Quá hạn";
-      return <span className="audit-badge badge-rejected"><AlertTriangle size={12} /> {overdueLabel}</span>;
+      const overdueLabel =
+        status === 'submitted'
+          ? 'Quá hạn · Chờ Owner duyệt'
+          : task.extensionRequest?.status === 'pending'
+            ? 'Quá hạn · Chờ gia hạn'
+            : 'Quá hạn';
+      return (
+        <span className="audit-badge badge-rejected"><AlertTriangle size={12} /> {overdueLabel}</span>
+      );
     }
     switch (status) {
-      case "pending":
-        return <span className="audit-badge badge-pending">Chờ thực hiện</span>;
-      case "in_progress":
-        return <span className="audit-badge badge-progress">Đang kiểm kê</span>;
-      case "submitted":
-        return <span className="audit-badge badge-submitted">Chờ Owner duyệt</span>;
-      case "approved":
-      case "completed":
-        return <span className="audit-badge badge-approved">Đã duyệt & Cập nhật</span>;
-      case "rejected":
-        return <span className="audit-badge badge-rejected">Yêu cầu kiểm lại</span>;
+      case 'pending':
+        return (
+          <span className="audit-badge badge-pending">Chờ thực hiện</span>
+        );
+      case 'in_progress':
+        return (
+          <span className="audit-badge badge-progress">Đang kiểm kê</span>
+        );
+      case 'submitted':
+        return (
+          <span className="audit-badge badge-submitted">Chờ Owner duyệt</span>
+        );
+      case 'approved':
+      case 'completed':
+        return (
+          <span className="audit-badge badge-approved">Đã duyệt & Cập nhật</span>
+        );
+      case 'rejected':
+        return (
+          <span className="audit-badge badge-rejected">Yêu cầu kiểm lại</span>
+        );
       default:
-        return <span className="audit-badge">{status}</span>;
+        return (
+          <span className="audit-badge">{status}</span>
+        );
     }
   };
 
   const latestReport = reviewTask ? reports.find((r) => r.taskId === reviewTask.id) : null;
   const reportVersions = getReportVersions(latestReport);
-  const activeReport = reportVersions.find(report => report.id === selectedReportId) || latestReport;
+  const activeReport =
+    reportVersions.find((report) => report.id === selectedReportId) || latestReport;
   const isLatestReport = Boolean(latestReport && activeReport?.id === latestReport.id);
   const taskHistory = getTaskAuditHistory(reviewTask, latestReport);
-  const historyActionNames = { assigned: "Giao nhiệm vụ", in_progress: "Bắt đầu / tiếp tục kiểm kê", submitted: "Gửi kết quả — Chờ Owner duyệt", rejected: "Yêu cầu kiểm lại", approved: "Owner phê duyệt", extension_requested: "Nhân viên xin gia hạn", extension_rejected: "Owner từ chối gia hạn", deadline_extended: "Gia hạn nhiệm vụ" };
+  const historyActionNames = {
+    assigned: 'Giao nhiệm vụ',
+    in_progress: 'Bắt đầu / tiếp tục kiểm kê',
+    submitted: 'Gửi kết quả — Chờ Owner duyệt',
+    rejected: 'Yêu cầu kiểm lại',
+    approved: 'Owner phê duyệt',
+    extension_requested: 'Nhân viên xin gia hạn',
+    extension_rejected: 'Owner từ chối gia hạn',
+    deadline_extended: 'Gia hạn nhiệm vụ',
+  };
   const reviewLocations = activeReport?.locations || reviewTask?.locations || [];
-  const locationDisplay = item => getAuditLocation(item, reviewLocations, enrichedLocations);
+  const locationDisplay = (item) => getAuditLocation(item, reviewLocations, enrichedLocations);
 
   useEffect(() => {
     setReviewPage(1);
@@ -1647,7 +2006,7 @@ export default function InventoryTaskAssignment() {
                                         checked={aisle.isSelected}
                                         disabled={aisle.locationIds.length === 0}
                                         title={aisle.locationIds.length === 0 ? "Dãy không có sản phẩm" : undefined}
-                                        ref={input => { if (input) input.indeterminate = aisle.isPartial; }}
+                                        ref={input => { if (input) { input.indeterminate = aisle.isPartial; } }}
                                         aria-label={`Chọn ${aisle.aisleName}, ${zone.zoneName}`}
                                         onClick={event => event.stopPropagation()}
                                         onChange={() => toggleAisle(aisle)}

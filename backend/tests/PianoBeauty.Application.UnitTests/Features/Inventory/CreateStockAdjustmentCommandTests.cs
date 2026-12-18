@@ -69,7 +69,7 @@ public sealed class CreateStockAdjustmentCommandTests
         _instruments.Setup(i => i.GetByIdAsync(InstrumentId)).ReturnsAsync(BuildInstrument());
         _adjustments.Setup(a => a.HasPendingAsync(InstrumentId, It.IsAny<CancellationToken>()))
             .ReturnsAsync(false);
-                var result = await Sut.Handle(new CreateStockAdjustmentCommand(new CreateStockAdjustmentDto
+        var result = await Sut.Handle(new CreateStockAdjustmentCommand(new CreateStockAdjustmentDto
         {
             InstrumentId = InstrumentId,
             AdjustmentType = "Damaged",
@@ -95,7 +95,7 @@ public sealed class CreateStockAdjustmentCommandTests
     public async Task Handle_Unauthenticated_Returns401()
     {
         _currentUser.Setup(c => c.IsAuthenticated).Returns(false);
-                var result = await Sut.Handle(new CreateStockAdjustmentCommand(new CreateStockAdjustmentDto
+        var result = await Sut.Handle(new CreateStockAdjustmentCommand(new CreateStockAdjustmentDto
         {
             InstrumentId = InstrumentId,
             AdjustmentType = "Lost",
@@ -109,7 +109,7 @@ public sealed class CreateStockAdjustmentCommandTests
     public async Task Handle_UnknownInstrument_Returns404()
     {
         _instruments.Setup(i => i.GetByIdAsync(InstrumentId)).ReturnsAsync((Instrument?)null);
-                var result = await Sut.Handle(new CreateStockAdjustmentCommand(new CreateStockAdjustmentDto
+        var result = await Sut.Handle(new CreateStockAdjustmentCommand(new CreateStockAdjustmentDto
         {
             InstrumentId = InstrumentId,
             AdjustmentType = "Lost",
@@ -126,7 +126,7 @@ public sealed class CreateStockAdjustmentCommandTests
     public async Task Handle_TerminalInstrumentStatus_Returns409(string status)
     {
         _instruments.Setup(i => i.GetByIdAsync(InstrumentId)).ReturnsAsync(BuildInstrument(status));
-                var result = await Sut.Handle(new CreateStockAdjustmentCommand(new CreateStockAdjustmentDto
+        var result = await Sut.Handle(new CreateStockAdjustmentCommand(new CreateStockAdjustmentDto
         {
             InstrumentId = InstrumentId,
             AdjustmentType = "Lost",
@@ -143,7 +143,7 @@ public sealed class CreateStockAdjustmentCommandTests
     public async Task Handle_InvalidAdjustmentType_Returns400(string adjustmentType)
     {
         _instruments.Setup(i => i.GetByIdAsync(InstrumentId)).ReturnsAsync(BuildInstrument());
-                var result = await Sut.Handle(new CreateStockAdjustmentCommand(new CreateStockAdjustmentDto
+        var result = await Sut.Handle(new CreateStockAdjustmentCommand(new CreateStockAdjustmentDto
         {
             InstrumentId = InstrumentId,
             AdjustmentType = adjustmentType,
@@ -157,7 +157,7 @@ public sealed class CreateStockAdjustmentCommandTests
     public async Task Handle_QuantityOtherThanOne_Returns400()
     {
         _instruments.Setup(i => i.GetByIdAsync(InstrumentId)).ReturnsAsync(BuildInstrument());
-                var result = await Sut.Handle(new CreateStockAdjustmentCommand(new CreateStockAdjustmentDto
+        var result = await Sut.Handle(new CreateStockAdjustmentCommand(new CreateStockAdjustmentDto
         {
             InstrumentId = InstrumentId,
             AdjustmentType = "Lost",
@@ -174,7 +174,7 @@ public sealed class CreateStockAdjustmentCommandTests
     public async Task Handle_BlankReason_Returns400(string reason)
     {
         _instruments.Setup(i => i.GetByIdAsync(InstrumentId)).ReturnsAsync(BuildInstrument());
-                var result = await Sut.Handle(new CreateStockAdjustmentCommand(new CreateStockAdjustmentDto
+        var result = await Sut.Handle(new CreateStockAdjustmentCommand(new CreateStockAdjustmentDto
         {
             InstrumentId = InstrumentId,
             AdjustmentType = "Lost",
@@ -190,7 +190,7 @@ public sealed class CreateStockAdjustmentCommandTests
         _instruments.Setup(i => i.GetByIdAsync(InstrumentId)).ReturnsAsync(BuildInstrument());
         _adjustments.Setup(a => a.HasPendingAsync(InstrumentId, It.IsAny<CancellationToken>()))
             .ReturnsAsync(true);
-                var result = await Sut.Handle(new CreateStockAdjustmentCommand(new CreateStockAdjustmentDto
+        var result = await Sut.Handle(new CreateStockAdjustmentCommand(new CreateStockAdjustmentDto
         {
             InstrumentId = InstrumentId,
             AdjustmentType = "Lost",

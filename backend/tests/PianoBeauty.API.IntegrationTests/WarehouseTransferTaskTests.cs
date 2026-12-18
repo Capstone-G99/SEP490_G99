@@ -22,8 +22,13 @@ public sealed class WarehouseTransferTaskTests : IDisposable
     private WarehouseTransferTasksController Controller(long id, string role)
     {
         var controller = new WarehouseTransferTasksController(ControllerTestSender.Create(db, new Actor(id), Store()));
-        controller.ControllerContext = new ControllerContext { HttpContext = new DefaultHttpContext
-        { User = new ClaimsPrincipal(new ClaimsIdentity([new Claim(ClaimTypes.Role, role)], "test")) } };
+        controller.ControllerContext = new ControllerContext
+        {
+            HttpContext = new DefaultHttpContext
+            {
+                User = new ClaimsPrincipal(new ClaimsIdentity([new Claim(ClaimTypes.Role, role)], "test"))
+            }
+        };
         return controller;
     }
     private async Task Seed()
@@ -34,10 +39,22 @@ public sealed class WarehouseTransferTaskTests : IDisposable
             new User { UserId = 7, Username = "actual-staff", FullName = "Actual staff", PasswordHash = "test", Role = role, IsActive = true });
         db.WarehouseLocations.AddRange(new WarehouseLocation { LocationId = 11, LocationCode = "OLD", IsActive = true },
             new WarehouseLocation { LocationId = 21, LocationCode = "TL", IsActive = true });
-        db.Instruments.Add(new Instrument { InstrumentId = 20, InventoryNumber = "INS-20", ModelId = 1,
-            Model = new InstrumentModel { ModelId = 1, ModelName = "U3", BrandId = 1,
-                Brand = new Brand { BrandId = 1, BrandName = "Yamaha" } },
-            Condition = "Used", Status = "Out-for-repair", LocationId = 11 });
+        db.Instruments.Add(new Instrument
+        {
+            InstrumentId = 20,
+            InventoryNumber = "INS-20",
+            ModelId = 1,
+            Model = new InstrumentModel
+            {
+                ModelId = 1,
+                ModelName = "U3",
+                BrandId = 1,
+                Brand = new Brand { BrandId = 1, BrandName = "Yamaha" }
+            },
+            Condition = "Used",
+            Status = "Out-for-repair",
+            LocationId = 11
+        });
         await db.SaveChangesAsync();
     }
     private static List<WarehouseTransferTask> Tasks(IActionResult result) =>
@@ -81,14 +98,23 @@ public sealed class WarehouseTransferTaskTests : IDisposable
     {
         await Seed();
         var first = (await db.WarehouseLocations.FindAsync(11L))!;
-        first.Zone = "Room A"; first.Aisle = "Row 1"; first.Rack = "1";
+        first.Zone = "Room A";
+        first.Aisle = "Row 1";
+        first.Rack = "1";
         db.WarehouseLocations.AddRange(
             new WarehouseLocation { LocationId = 12, LocationCode = "A-2", Zone = "Room A", Aisle = "Row 1", Rack = "2", IsActive = true },
             new WarehouseLocation { LocationId = 13, LocationCode = "A-3", Zone = "Room A", Aisle = "Row 1", Rack = "3", IsActive = true },
             new WarehouseLocation { LocationId = 14, LocationCode = "B-1", Zone = "Room A", Aisle = "Row 2", Rack = "1", IsActive = true },
             new WarehouseLocation { LocationId = 15, LocationCode = "A-4", Zone = "Room A", Aisle = "Row 1", Rack = "4", IsActive = true });
-        db.Instruments.Add(new Instrument { InstrumentId = 30, InventoryNumber = "INS-30", ModelId = 1,
-            Condition = "Used", Status = "Available", LocationId = 12 });
+        db.Instruments.Add(new Instrument
+        {
+            InstrumentId = 30,
+            InventoryNumber = "INS-30",
+            ModelId = 1,
+            Condition = "Used",
+            Status = "Available",
+            LocationId = 12
+        });
         await db.SaveChangesAsync();
     }
 
@@ -97,8 +123,12 @@ public sealed class WarehouseTransferTaskTests : IDisposable
     {
         await SeedArrangement();
         var manager = Controller(1, "MANAGER");
-        var input = new PianoBeauty.Application.Features.WarehouseTransferTasks.ArrangementAssignment(Guid.NewGuid(), "MANUAL", 7,
-            DateTimeOffset.UtcNow.AddHours(2), [new(20, 11, 12), new(30, 12, 11)]);
+        var input = new PianoBeauty.Application.Features.WarehouseTransferTasks.ArrangementAssignment(
+            Guid.NewGuid(),
+            "MANUAL",
+            7,
+            DateTimeOffset.UtcNow.AddHours(2),
+                [new(20, 11, 12), new(30, 12, 11)]);
         var task = Assert.IsType<WarehouseTransferTask>(Assert.IsType<OkObjectResult>(await manager.AssignArrangement(input, default)).Value);
         var retry = Assert.IsType<WarehouseTransferTask>(Assert.IsType<OkObjectResult>(await manager.AssignArrangement(input, default)).Value);
         retry.TaskId.Should().Be(task.TaskId);
@@ -123,16 +153,37 @@ public sealed class WarehouseTransferTaskTests : IDisposable
     {
         await SeedArrangement();
         var manager = Controller(1, "WAREHOUSE_MANAGER");
-        var plan = new PianoBeauty.Application.Features.WarehouseTransferTasks.ArrangementAssignment(Guid.NewGuid(), "SMART", 7,
-            DateTimeOffset.UtcNow.AddHours(2), [new(20, 11, 13), new(30, 12, 15)]);
+        var plan = new PianoBeauty.Application.Features.WarehouseTransferTasks.ArrangementAssignment(
+            Guid.NewGuid(),
+            "SMART",
+            7,
+            DateTimeOffset.UtcNow.AddHours(2),
+                [new(20, 11, 13), new(30, 12, 15)]);
         Assert.IsType<ForbidResult>(await Controller(7, "WAREHOUSE_STAFF").AssignArrangement(plan, default));
-        Assert.IsType<ObjectResult>(await manager.AssignArrangement(plan with { Deadline = DateTimeOffset.UtcNow.AddMinutes(-1) }, default)).StatusCode.Should().Be(400);
-        Assert.IsType<ObjectResult>(await manager.AssignArrangement(plan with { Moves = [new(20, 11, 14)] }, default)).StatusCode.Should().Be(409);
+        Assert.IsType<ObjectResult>(await manager.AssignArrangement(plan with
+        {
+            Deadline = DateTimeOffset.UtcNow.AddMinutes(-1)
+        }, default)).StatusCode.Should().Be(400);
+        Assert.IsType<ObjectResult>(await manager.AssignArrangement(plan with
+        {
+            Moves = [new(20, 11, 14)]
+        }, default)).StatusCode.Should().Be(409);
         var task = Assert.IsType<WarehouseTransferTask>(Assert.IsType<OkObjectResult>(await manager.AssignArrangement(plan, default)).Value);
-        Assert.IsType<ObjectResult>(await manager.AssignArrangement(plan with { RequestId = Guid.NewGuid(), Moves = [new(30, 12, 13)] }, default)).StatusCode.Should().Be(409);
+        Assert.IsType<ObjectResult>(await manager.AssignArrangement(plan with
+        {
+            RequestId = Guid.NewGuid(),
+            Moves = [new(30, 12, 13)]
+        }, default)).StatusCode.Should().Be(409);
 
-        db.Instruments.Add(new Instrument { InstrumentId = 40, InventoryNumber = "INS-40", ModelId = 1,
-            Condition = "New", Status = "Available", LocationId = 15 });
+        db.Instruments.Add(new Instrument
+        {
+            InstrumentId = 40,
+            InventoryNumber = "INS-40",
+            ModelId = 1,
+            Condition = "New",
+            Status = "Available",
+            LocationId = 15
+        });
         await db.SaveChangesAsync();
         var conflicting = await Controller(7, "WAREHOUSE_STAFF").Complete(task.TaskId, new(null), default);
         Assert.IsType<ObjectResult>(conflicting).StatusCode.Should().Be(409);
@@ -144,8 +195,16 @@ public sealed class WarehouseTransferTaskTests : IDisposable
         Tasks(await manager.GetAll()).Single().Status.Should().Be("Cancelled");
     }
 
-    public void Dispose() { db.Dispose(); if (Directory.Exists(root)) Directory.Delete(root, true); }
-    private sealed class Actor(long id) : ICurrentUserService { public long? UserId => id; public bool IsAuthenticated => true; }
+    public void Dispose()
+    {
+        db.Dispose();
+        if (Directory.Exists(root))
+            Directory.Delete(root, true);
+    }
+    private sealed class Actor(long id) : ICurrentUserService
+    {
+        public long? UserId => id; public bool IsAuthenticated => true;
+    }
     private sealed class TestEnvironment : IWebHostEnvironment
     {
         public string EnvironmentName { get; set; } = "Test";

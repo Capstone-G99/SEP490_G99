@@ -10,14 +10,18 @@ namespace PianoBeauty.API.IntegrationTests;
 
 internal static class ControllerTestSender
 {
-    public static ISender Create(PianoBeautyDbContext db, ICurrentUserService? actor = null,
+    public static ISender Create(
+        PianoBeautyDbContext db,
+        ICurrentUserService? actor = null,
         WarehouseTransferTaskStore? store = null)
     {
         var services = new ServiceCollection();
         services.AddApplicationServices();
         services.AddSingleton(db);
-        if (actor != null) services.AddSingleton(actor);
-        if (store != null) services.AddSingleton(store);
+        if (actor != null)
+            services.AddSingleton(actor);
+        if (store != null)
+            services.AddSingleton(store);
         services.AddScoped<IAccountingRepository, AccountingRepository>();
         services.AddScoped<IInstrumentSellingPricesRepository, InstrumentSellingPricesRepository>();
         services.AddScoped<ISparePartPurchasesRepository, SparePartPurchasesRepository>();

@@ -15,9 +15,13 @@ public sealed class UpdateInvoiceStatusHandler(IInboundDocumentRepository store)
     public async Task<Result<CommercialInvoiceDto>> Handle(UpdateInvoiceStatusCommand dto, CancellationToken ct)
     {
         var invoice = await store.FindInvoiceAsync(dto.Id, ct);
-        if (invoice == null) return Result<CommercialInvoiceDto>.Failure("Không tìm thấy hóa đơn", 404);
+        if (invoice == null)
+        {
+            return Result<CommercialInvoiceDto>.Failure("Không tìm thấy hóa đơn", 404);
+        }
+
         if (string.Equals(invoice.Status, "Cancelled", StringComparison.OrdinalIgnoreCase)
-            && !string.Equals(dto.Status, "Cancelled", StringComparison.OrdinalIgnoreCase))
+                    && !string.Equals(dto.Status, "Cancelled", StringComparison.OrdinalIgnoreCase))
         {
             return Result<CommercialInvoiceDto>.Failure("Invoice đã bị hủy. Vui lòng import lại Invoice để đối chiếu.", 409);
         }

@@ -72,7 +72,10 @@ public sealed class CreateReceivingRecordHandlerTests
             });
 
     /// <summary>The entity handed to <c>AddAsync</c> by the handler.</summary>
-    private ReceivingRecord? Persisted { get; set; }
+    private ReceivingRecord? Persisted
+    {
+        get; set;
+    }
 
     private static CreateReceivingRecordCommand ValidCommand(
         long? supplierId = 3,

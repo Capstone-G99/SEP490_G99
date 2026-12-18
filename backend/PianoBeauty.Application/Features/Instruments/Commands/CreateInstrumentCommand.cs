@@ -26,7 +26,9 @@ public class CreateInstrumentCommandHandler : IRequestHandler<CreateInstrumentCo
         _locationRepository = locationRepository;
     }
 
-    public async Task<Result<InstrumentDto>> Handle(CreateInstrumentCommand request, CancellationToken cancellationToken = default)
+    public async Task<Result<InstrumentDto>> Handle(
+        CreateInstrumentCommand request,
+        CancellationToken cancellationToken = default)
     {
         if (await _instrumentRepository.ExistsByInventoryNumberAsync(request.Dto.InventoryNumber))
         {

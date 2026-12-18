@@ -17,7 +17,9 @@ public class UpdateInstrumentStatusCommandHandler : IRequestHandler<UpdateInstru
         _repository = repository;
     }
 
-    public async Task<Result<InstrumentDto>> Handle(UpdateInstrumentStatusCommand request, CancellationToken cancellationToken = default)
+    public async Task<Result<InstrumentDto>> Handle(
+        UpdateInstrumentStatusCommand request,
+        CancellationToken cancellationToken = default)
     {
         var instrument = await _repository.GetByIdAsync(request.Id);
         if (instrument == null)
@@ -69,7 +71,7 @@ public class UpdateInstrumentStatusCommandValidator : AbstractValidator<UpdateIn
 
         RuleFor(x => x.Dto.Status)
             .NotEmpty().WithMessage("Trạng thái không được để trống")
-            .Must(s => new[] { 
+            .Must(s => new[] {
                 "Available", "Reserved", "Dispatching", "Out-for-repair", "Sold", "Scrapped",
                 "Lost", "Bị mất", "Chưa sửa chữa", "CHƯA SỬA CHỮA", "Chờ sửa chữa", "CHỜ SỬA CHỮA", "Repaired", "Đã sửa chữa", "Under-repair", "Đang sửa chữa",
                 "PendingDisposal", "Chờ thanh lý", "PendingDisposalTransfer"

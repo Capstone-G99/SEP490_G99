@@ -5,7 +5,10 @@ namespace PianoBeauty.Infrastructure.Persistence.Repositories;
 
 internal static class SequentialDocumentCode
 {
-    public static async Task SaveAsync(PianoBeautyDbContext context, Func<Task> insert, Func<Task> assign,
+    public static async Task SaveAsync(
+        PianoBeautyDbContext context,
+        Func<Task> insert,
+        Func<Task> assign,
         CancellationToken cancellationToken)
     {
         async Task SaveBothAsync()
@@ -17,13 +20,17 @@ internal static class SequentialDocumentCode
         }
 
         if (!context.Database.IsRelational() || context.Database.CurrentTransaction != null)
+        {
             await SaveBothAsync();
+        }
         else
+        {
             await context.Database.CreateExecutionStrategy().ExecuteAsync(async () =>
-            {
-                await using var transaction = await context.Database.BeginTransactionAsync(IsolationLevel.Serializable, cancellationToken);
-                await SaveBothAsync();
-                await transaction.CommitAsync(cancellationToken);
-            });
+                    {
+                        await using var transaction = await context.Database.BeginTransactionAsync(IsolationLevel.Serializable, cancellationToken);
+                        await SaveBothAsync();
+                        await transaction.CommitAsync(cancellationToken);
+                    });
+        }
     }
 }

@@ -14,9 +14,11 @@ public interface IOrderHandoverRepository
 
     Task<OrderHandover?> GetByIdAsync(long id, CancellationToken cancellationToken = default);
     Task<OrderHandover?> GetByOutboundOrderIdAsync(long outboundOrderId, CancellationToken cancellationToken = default);
-    Task<bool> CodeExistsAsync(string code, long? excludeId = null, CancellationToken cancellationToken = default);
+    Task<bool> CodeExistsAsync(
+        string code,
+        long? excludeId = null,
+        CancellationToken cancellationToken = default);
     Task<OrderHandover> AddAsync(OrderHandover handover, CancellationToken cancellationToken = default);
     Task UpdateAsync(OrderHandover handover, CancellationToken cancellationToken = default);
     Task DeleteAsync(OrderHandover handover, CancellationToken cancellationToken = default);
 }
-

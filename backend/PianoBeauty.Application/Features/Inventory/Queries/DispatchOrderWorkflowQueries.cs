@@ -12,20 +12,26 @@ public sealed record GetDispatchReturnTasksQuery(long Id, DispatchOrderActorDto 
 public sealed class GetDispatchOrdersQueryHandler(IDispatchOrderRepository orders)
     : IRequestHandler<GetDispatchOrdersQuery, Result<DispatchOrderResponseDto>>
 {
-    public Task<Result<DispatchOrderResponseDto>> Handle(GetDispatchOrdersQuery request, CancellationToken ct) =>
-        orders.GetAllAsync(request.Actor, ct);
+    public Task<Result<DispatchOrderResponseDto>> Handle(GetDispatchOrdersQuery request, CancellationToken ct)
+    {
+        return orders.GetAllAsync(request.Actor, ct);
+    }
 }
 
 public sealed class ExportDispatchInvoiceQueryHandler(IDispatchOrderRepository orders)
     : IRequestHandler<ExportDispatchInvoiceQuery, Result<DispatchOrderResponseDto>>
 {
-    public Task<Result<DispatchOrderResponseDto>> Handle(ExportDispatchInvoiceQuery request, CancellationToken ct) =>
-        orders.ExportInvoiceAsync(request.Id, request.IncludeSellerDetails, request.Actor, ct);
+    public Task<Result<DispatchOrderResponseDto>> Handle(ExportDispatchInvoiceQuery request, CancellationToken ct)
+    {
+        return orders.ExportInvoiceAsync(request.Id, request.IncludeSellerDetails, request.Actor, ct);
+    }
 }
 
 public sealed class GetDispatchReturnTasksQueryHandler(IDispatchOrderRepository orders)
     : IRequestHandler<GetDispatchReturnTasksQuery, Result<DispatchOrderResponseDto>>
 {
-    public Task<Result<DispatchOrderResponseDto>> Handle(GetDispatchReturnTasksQuery request, CancellationToken ct) =>
-        orders.GetReturnTasksAsync(request.Id, request.Actor, ct);
+    public Task<Result<DispatchOrderResponseDto>> Handle(GetDispatchReturnTasksQuery request, CancellationToken ct)
+    {
+        return orders.GetReturnTasksAsync(request.Id, request.Actor, ct);
+    }
 }

@@ -25,7 +25,8 @@ public class GetAllBrandsQueryHandler : IRequestHandler<GetAllBrandsQuery, Resul
             brands = brands.Where(b => b.IsActive == request.IsActive.Value).ToList();
         }
 
-        var dtos = brands.Select(b => new BrandDto
+        var dtos = brands
+            .Select(b => new BrandDto
         {
             BrandId = b.BrandId,
             BrandName = b.BrandName,
@@ -33,7 +34,8 @@ public class GetAllBrandsQueryHandler : IRequestHandler<GetAllBrandsQuery, Resul
             IsActive = b.IsActive,
             CreatedAt = b.CreatedAt,
             UpdatedAt = b.UpdatedAt
-        }).ToList();
+        })
+            .ToList();
 
         return Result<IReadOnlyList<BrandDto>>.Success(dtos);
     }

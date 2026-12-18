@@ -37,30 +37,46 @@ public sealed class DecideQuantityDiscrepancyCommandHandler
         _uow = uow;
     }
 
-    public async Task<Result<DiscrepancyReportDto>> Handle(DecideQuantityDiscrepancyCommand request, CancellationToken cancellationToken)
+    public async Task<Result<DiscrepancyReportDto>> Handle(
+        DecideQuantityDiscrepancyCommand request,
+        CancellationToken cancellationToken)
     {
         Result<DiscrepancyReportDto>? result = null;
         await _uow.ExecuteInTransactionAsync(async ct => result = await DecideAsync(request, ct), cancellationToken);
         return result!;
     }
 
-    private async Task<Result<DiscrepancyReportDto>> DecideAsync(DecideQuantityDiscrepancyCommand request, CancellationToken cancellationToken)
+    private async Task<Result<DiscrepancyReportDto>> DecideAsync(
+        DecideQuantityDiscrepancyCommand request,
+        CancellationToken cancellationToken)
     {
         if (_currentUser.UserId is null)
+        {
             return Result<DiscrepancyReportDto>.Failure("Chưa đăng nhập", 401);
+        }
+
         var report = await _reports.GetByIdAsync(request.ReportId, cancellationToken);
         if (report is null)
+        {
             return Result<DiscrepancyReportDto>.Failure("Không tìm thấy báo cáo sai lệch", 404);
+        }
+
         if (!string.Equals(report.Status, "PendingManager", StringComparison.OrdinalIgnoreCase))
+        {
             return Result<DiscrepancyReportDto>.Failure("Báo cáo sai lệch đã được xử lý", 409);
+        }
 
         var record = await _records.GetByIdWithDetailsAsync(report.ReceivingRecordId, cancellationToken);
         if (record is null)
+        {
             return Result<DiscrepancyReportDto>.Failure("Không tìm thấy phiếu nhập kho", 404);
+        }
 
         var original = await _batches.GetByIdWithInstrumentsAsync(report.BatchId);
         if (original is null)
+        {
             return Result<DiscrepancyReportDto>.Failure("Không tìm thấy PO gốc", 404);
+        }
 
         record.Batch = original;
 
@@ -74,10 +90,15 @@ public sealed class DecideQuantityDiscrepancyCommandHandler
         var decision = request.Dto.Decision.Trim();
         var requestSupplement = string.Equals(decision, "RequestSupplement", StringComparison.OrdinalIgnoreCase);
         if (!requestSupplement && !string.Equals(decision, "AcceptActual", StringComparison.OrdinalIgnoreCase))
+        {
             return Result<DiscrepancyReportDto>.Failure("Quyết định phải là AcceptActual hoặc RequestSupplement", 400);
+        }
+
         var shortages = comparisons.Where(item => item.Difference < 0).ToList();
         if (requestSupplement && shortages.Count == 0)
+        {
             return Result<DiscrepancyReportDto>.Failure("Không có số lượng thiếu để tạo PO bổ sung", 409);
+        }
 
         Result<ReceivingRecordDto>? inspectionResult = null;
         if (record.Instruments.Count > 0)
@@ -91,20 +112,26 @@ public sealed class DecideQuantityDiscrepancyCommandHandler
                         ? "Manager yêu cầu tạo PO bổ sung; số lượng thực tế đã được nhập kho."
                         : "Manager chấp nhận số lượng thực tế.",
                     SkipBatchCompletion = true,
-                    LineResults = record.Instruments.Select(item => new ReceivingLineInspectionItemDto
+                    LineResults = record.Instruments
+                        .Select(item => new ReceivingLineInspectionItemDto
                     {
                         ReceivingInstrumentId = item.ReceivingInstrumentId,
                         Result = "Passed"
-                    }).ToList()
+                    })
+                        .ToList()
                 }), cancellationToken);
         }
 
         if (inspectionResult is not null && !inspectionResult.IsSuccess)
+        {
             return Result<DiscrepancyReportDto>.Failure(inspectionResult.Error ?? "Không thể nhập số lượng thực tế vào kho", inspectionResult.StatusCode);
+        }
 
         // Cập nhật tồn kho cho linh kiện thực nhận (nếu có)
         var sparePartComparisons = inspectionResult == null
-            ? comparisons.Where(c => c.IsSparePart && c.SparePartId.HasValue && c.ActualQuantity > 0).ToList()
+            ? comparisons
+                .Where(c => c.IsSparePart && c.SparePartId.HasValue && c.ActualQuantity > 0)
+                .ToList()
             : [];
         foreach (var spComp in sparePartComparisons)
         {
@@ -137,7 +164,11 @@ public sealed class DecideQuantityDiscrepancyCommandHandler
             }
         }
 
-        if (sparePartComparisons.Count > 0) await _uow.RecordSparePartLotsAsync(record, cancellationToken);
+        if (sparePartComparisons.Count > 0)
+        {
+            await _uow.RecordSparePartLotsAsync(record, cancellationToken);
+        }
+
         Batch? supplementalBatch = null;
         if (requestSupplement)
         {
@@ -155,7 +186,8 @@ public sealed class DecideQuantityDiscrepancyCommandHandler
                 Notes = $"PO bổ sung cho {original.BatchCode}; báo cáo sai lệch #{report.DiscrepancyReportId}",
                 TotalQuantity = shortages.Sum(item => -item.Difference),
                 Status = "PendingSend",
-                BatchItems = shortages.Select(item =>
+                BatchItems = shortages
+                    .Select(item =>
                 {
                     BatchItem? source = null;
                     if (item.BatchItemId.HasValue)
@@ -206,7 +238,8 @@ public sealed class DecideQuantityDiscrepancyCommandHandler
                         IsSparePart = isSpare,
                         SparePartId = item.SparePartId ?? source?.SparePartId
                     };
-                }).ToList()
+                })
+                    .ToList()
             });
 
             // Cập nhật trạng thái phiếu nhập và đơn PO hiện tại thành WaitingSupplemental

@@ -63,7 +63,8 @@ public sealed class ReceivingEndpointsTests : IClassFixture<ReceivingWorkflowApi
     [Fact]
     public async Task ContractSerialPrecheck_BlocksExistingStock_AndCorrectedContractCanImportInvoice()
     {
-        if (Skip) return;
+        if (Skip)
+            return;
         using var scope = _factory.Services.CreateScope();
         var db = scope.ServiceProvider.GetRequiredService<PianoBeautyDbContext>();
         var role = await db.Roles.SingleAsync(role => role.RoleCode == ManagerRole);
@@ -84,8 +85,10 @@ public sealed class ReceivingEndpointsTests : IClassFixture<ReceivingWorkflowApi
         using var client = ManagerClient();
         const string endpoint = "/api/v1/sales-contracts";
         var contractNo = $"LOCAL-{Guid.NewGuid():N}";
-        var existing = await db.Instruments.Where(item => item.InstrumentId == _factory.Seeded.InstrumentId)
-            .Select(item => item.SerialNumber).SingleAsync();
+        var existing = await db.Instruments
+            .Where(item => item.InstrumentId == _factory.Seeded.InstrumentId)
+            .Select(item => item.SerialNumber)
+                .SingleAsync();
         var duplicate = $" {existing!.ToLowerInvariant()} ";
         var preview = await client.PostAsJsonAsync($"{endpoint}/validate-serials", new[] { new { lineNo = 1, serialNo = duplicate } });
         preview.StatusCode.Should().Be(HttpStatusCode.OK, await preview.Content.ReadAsStringAsync());
@@ -111,7 +114,9 @@ public sealed class ReceivingEndpointsTests : IClassFixture<ReceivingWorkflowApi
         var body = await created.Content.ReadFromJsonAsync<JsonElement>();
         var invoice = await client.PostAsJsonAsync("/api/v1/invoices", new
         {
-            invoiceNo = contractNo, contractNo, contractId = body.GetProperty("contractId").GetInt64()
+            invoiceNo = contractNo,
+            contractNo,
+            contractId = body.GetProperty("contractId").GetInt64()
         });
         invoice.StatusCode.Should().Be(HttpStatusCode.Created, await invoice.Content.ReadAsStringAsync());
     }
@@ -122,7 +127,8 @@ public sealed class ReceivingEndpointsTests : IClassFixture<ReceivingWorkflowApi
     [InlineData("compensation", false)]
     public async Task FinalizeInvoice_RecordsStockAndCompletesReceiptOnce(string resolution, bool accessoriesOnly)
     {
-        if (Skip) return;
+        if (Skip)
+            return;
         var invoiceNo = $"INVOICE-{Guid.NewGuid():N}";
         var serial = $"SER-{Guid.NewGuid():N}";
         using var scope = _factory.Services.CreateScope();
@@ -130,17 +136,28 @@ public sealed class ReceivingEndpointsTests : IClassFixture<ReceivingWorkflowApi
         var contract = new PianoBeauty.Domain.Entities.SalesContract { ContractNo = invoiceNo, Status = "AwaitingReceiving" };
         db.SalesContracts.Add(contract);
         await db.SaveChangesAsync();
-        db.CommercialInvoices.Add(new() { InvoiceNo = invoiceNo, ContractNo = contract.ContractNo, ContractId = contract.ContractId, Status = "AwaitingReceiving" });
+        db.CommercialInvoices.Add(new()
+        {
+            InvoiceNo = invoiceNo,
+            ContractNo = contract.ContractNo,
+            ContractId = contract.ContractId,
+            Status = "AwaitingReceiving"
+        });
         var location = new PianoBeauty.Domain.Entities.WarehouseLocation
         {
-            LocationCode = $"LOC-{Guid.NewGuid():N}", LocationType = "INSTRUMENT", IsActive = true
+            LocationCode = $"LOC-{Guid.NewGuid():N}",
+            LocationType = "INSTRUMENT",
+            IsActive = true
         };
         db.WarehouseLocations.Add(location);
         await db.SaveChangesAsync();
 
         var payload = new
         {
-            invoiceNo, resolution, exchangeRate = 165, finalTotalAmount = 2000,
+            invoiceNo,
+            resolution,
+            exchangeRate = 165,
+            finalTotalAmount = 2000,
             shortageDeductedAmount = resolution == "deduct" ? 500 : 0,
             pendingCompensationItems = resolution == "compensation" ? new[] { new { quantity = 1 } } : [],
             instruments = accessoriesOnly ? [] : new[] { new
@@ -167,10 +184,14 @@ public sealed class ReceivingEndpointsTests : IClassFixture<ReceivingWorkflowApi
         var retryBody = await retry.Content.ReadFromJsonAsync<JsonElement>(JsonOptions);
         retryBody.GetProperty("receivingRecordId").GetInt64().Should().Be(recordId);
 
-        var invoice = await db.CommercialInvoices.AsNoTracking().SingleAsync(i => i.InvoiceNo == invoiceNo);
+        var invoice = await db.CommercialInvoices
+            .AsNoTracking()
+            .SingleAsync(i => i.InvoiceNo == invoiceNo);
         invoice.ReceivingRecordId.Should().Be(recordId);
         invoice.Status.Should().Be("Completed");
-        (await db.SalesContracts.AsNoTracking().SingleAsync(c => c.ContractId == contract.ContractId)).Status.Should().Be("Completed");
+        (await db.SalesContracts
+            .AsNoTracking()
+            .SingleAsync(c => c.ContractId == contract.ContractId)).Status.Should().Be("Completed");
         invoice.ShortageResolution.Should().Be(resolution);
         invoice.CompensationStatus.Should().Be(resolution == "compensation" ? "PendingCompensation" : "None");
         (await db.ReceivingRecords.CountAsync(r => r.InvoiceNo == invoiceNo)).Should().Be(1);
@@ -194,7 +215,8 @@ public sealed class ReceivingEndpointsTests : IClassFixture<ReceivingWorkflowApi
     [InlineData(true)]
     public async Task RecoverDeduction_UsesReceiptLedgerForEligibilityAndPosting(bool alreadyPosted)
     {
-        if (Skip) return;
+        if (Skip)
+            return;
         using var client = ManagerClient();
         using var scope = _factory.Services.CreateScope();
         var db = scope.ServiceProvider.GetRequiredService<PianoBeautyDbContext>();
@@ -206,32 +228,55 @@ public sealed class ReceivingEndpointsTests : IClassFixture<ReceivingWorkflowApi
         var now = DateTime.UtcNow;
         var location = new WarehouseLocation
         {
-            LocationCode = $"LOC-{Guid.NewGuid():N}", LocationType = "INSTRUMENT", IsActive = true
+            LocationCode = $"LOC-{Guid.NewGuid():N}",
+            LocationType = "INSTRUMENT",
+            IsActive = true
         };
         db.WarehouseLocations.Add(location);
         record.InvoiceNo = invoiceNo;
         db.CommercialInvoices.Add(new CommercialInvoice
         {
-            InvoiceNo = invoiceNo, ReceivingRecordId = recordId, ReceivingCode = record.ReceivingCode,
-            Status = "AwaitingReceiving", ShortageResolution = "deduct", ShortageDeductedAmount = 500,
-            FinalTotalAmount = 2000, ExchangeRate = 165
+            InvoiceNo = invoiceNo,
+            ReceivingRecordId = recordId,
+            ReceivingCode = record.ReceivingCode,
+            Status = "AwaitingReceiving",
+            ShortageResolution = "deduct",
+            ShortageDeductedAmount = 500,
+            FinalTotalAmount = 2000,
+            ExchangeRate = 165
         });
         record.Instruments.Add(new ReceivingInstrument
         {
-            InstrumentTypeId = _factory.Seeded.InstrumentTypeId, ModelId = _factory.Seeded.ModelId,
-            SerialNumber = serial, Location = location, Condition = "New", InspectionResult = "Pending",
-            PurchasePrice = 200_000, CurrentCostPrice = 200_000, CreatedAt = now, UpdatedAt = now
+            InstrumentTypeId = _factory.Seeded.InstrumentTypeId,
+            ModelId = _factory.Seeded.ModelId,
+            SerialNumber = serial,
+            Location = location,
+            Condition = "New",
+            InspectionResult = "Pending",
+            PurchasePrice = 200_000,
+            CurrentCostPrice = 200_000,
+            CreatedAt = now,
+            UpdatedAt = now
         });
         record.QuantityEntries.Add(new ReceivingQuantityEntry
         {
-            InstrumentTypeId = _factory.Seeded.InstrumentTypeId, ModelId = _factory.Seeded.ModelId,
-            InstrumentName = "Piano", ContainerName = "CTN-1", Quantity = 1, Location = location,
-            CreatedBy = _factory.Seeded.ManagerUserId, ReceivedAt = now, CreatedAt = now
+            InstrumentTypeId = _factory.Seeded.InstrumentTypeId,
+            ModelId = _factory.Seeded.ModelId,
+            InstrumentName = "Piano",
+            ContainerName = "CTN-1",
+            Quantity = 1,
+            Location = location,
+            CreatedBy = _factory.Seeded.ManagerUserId,
+            ReceivedAt = now,
+            CreatedAt = now
         });
         db.InventoryTransactions.Add(new InventoryTransaction
         {
-            TransactionType = "Receipt", ReferenceType = "ReceivingRecord", ReferenceId = alreadyPosted ? recordId : 0,
-            InstrumentId = _factory.Seeded.InstrumentId, PerformedBy = _factory.Seeded.ManagerUserId,
+            TransactionType = "Receipt",
+            ReferenceType = "ReceivingRecord",
+            ReferenceId = alreadyPosted ? recordId : 0,
+            InstrumentId = _factory.Seeded.InstrumentId,
+            PerformedBy = _factory.Seeded.ManagerUserId,
             TransactionDate = now
         });
         await db.SaveChangesAsync();
@@ -272,30 +317,49 @@ public sealed class ReceivingEndpointsTests : IClassFixture<ReceivingWorkflowApi
     [Fact]
     public async Task FinalizeInvoice_ReusesMatchingAccessoryAndPreservesEachReceiptQuantity()
     {
-        if (Skip) return;
+        if (Skip)
+            return;
         using var scope = _factory.Services.CreateScope();
         var db = scope.ServiceProvider.GetRequiredService<PianoBeautyDbContext>();
         var location = new PianoBeauty.Domain.Entities.WarehouseLocation
         {
-            LocationCode = $"LOC-{Guid.NewGuid():N}", LocationType = "INSTRUMENT", IsActive = true
+            LocationCode = $"LOC-{Guid.NewGuid():N}",
+            LocationType = "INSTRUMENT",
+            IsActive = true
         };
         var otherLocation = new PianoBeauty.Domain.Entities.WarehouseLocation
         {
-            LocationCode = $"LOC-{Guid.NewGuid():N}", LocationType = "INSTRUMENT", IsActive = true
+            LocationCode = $"LOC-{Guid.NewGuid():N}",
+            LocationType = "INSTRUMENT",
+            IsActive = true
         };
         var firstNo = $"INVOICE-{Guid.NewGuid():N}";
         var secondNo = $"INVOICE-{Guid.NewGuid():N}";
         db.WarehouseLocations.AddRange(location, otherLocation);
         db.CommercialInvoices.AddRange(
-            new() { InvoiceNo = firstNo, Status = "AwaitingReceiving" },
-            new() { InvoiceNo = secondNo, Status = "AwaitingReceiving" });
+            new()
+            {
+                InvoiceNo = firstNo,
+                Status = "AwaitingReceiving"
+            },
+            new()
+            {
+                InvoiceNo = secondNo,
+                Status = "AwaitingReceiving"
+            });
         await db.SaveChangesAsync();
 
         object Payload(string invoiceNo, object[] accessories) => new
         {
-            invoiceNo, resolution = "full", exchangeRate = 165, finalTotalAmount = 2000,
-            shortageDeductedAmount = 0, pendingCompensationItems = Array.Empty<object>(),
-            instruments = Array.Empty<object>(), accessories, spareParts = Array.Empty<object>()
+            invoiceNo,
+            resolution = "full",
+            exchangeRate = 165,
+            finalTotalAmount = 2000,
+            shortageDeductedAmount = 0,
+            pendingCompensationItems = Array.Empty<object>(),
+            instruments = Array.Empty<object>(),
+            accessories,
+            spareParts = Array.Empty<object>()
         };
         var first = Payload(firstNo, [new { accessoryName = "PIANO BENCH", stockQuantity = 2, locationId = location.LocationId }]);
         var second = Payload(secondNo,
@@ -313,14 +377,22 @@ public sealed class ReceivingEndpointsTests : IClassFixture<ReceivingWorkflowApi
         var secondId = (await secondResponse.Content.ReadFromJsonAsync<JsonElement>(JsonOptions)).GetProperty("receivingRecordId").GetInt64();
         (await client.PostAsJsonAsync(endpoint, second)).StatusCode.Should().Be(HttpStatusCode.OK);
 
-        var stock = await db.Accessories.AsNoTracking().Where(a => a.LocationId == location.LocationId || a.LocationId == otherLocation.LocationId).ToListAsync();
+        var stock = await db.Accessories
+            .AsNoTracking()
+            .Where(a => a.LocationId == location.LocationId || a.LocationId == otherLocation.LocationId)
+            .ToListAsync();
         stock.Should().HaveCount(2);
         stock.Single(a => a.LocationId == location.LocationId).StockQuantity.Should().Be(5);
         stock.Single(a => a.LocationId == otherLocation.LocationId).StockQuantity.Should().Be(4);
         var firstDetail = await client.GetFromJsonAsync<JsonElement>($"/api/v1/receiving/records/{firstId}", JsonOptions);
         var secondDetail = await client.GetFromJsonAsync<JsonElement>($"/api/v1/receiving/records/{secondId}", JsonOptions);
         firstDetail.GetProperty("items").EnumerateArray().Single().GetProperty("quantity").GetInt32().Should().Be(2);
-        secondDetail.GetProperty("items").EnumerateArray().Select(i => i.GetProperty("quantity").GetInt32()).Should().Equal(3, 4);
+        secondDetail
+            .GetProperty("items")
+            .EnumerateArray()
+            .Select(i => i.GetProperty("quantity").GetInt32())
+            .Should()
+            .Equal(3, 4);
     }
 
     private static object CreateRecordBody(long? supplierId = null) => new
@@ -366,7 +438,8 @@ public sealed class ReceivingEndpointsTests : IClassFixture<ReceivingWorkflowApi
     [Fact]
     public async Task GetRecords_Returns401_WhenNoTokenIsProvided()
     {
-        if (Skip) return;
+        if (Skip)
+            return;
 
         var response = await _factory.CreateClient().GetAsync("/api/v1/receiving/records");
 
@@ -376,7 +449,8 @@ public sealed class ReceivingEndpointsTests : IClassFixture<ReceivingWorkflowApi
     [Fact]
     public async Task CreateRecord_Returns401_WhenNoTokenIsProvided()
     {
-        if (Skip) return;
+        if (Skip)
+            return;
 
         var response = await _factory.CreateClient().PostAsJsonAsync(
             "/api/v1/receiving/records",
@@ -388,7 +462,8 @@ public sealed class ReceivingEndpointsTests : IClassFixture<ReceivingWorkflowApi
     [Fact]
     public async Task CreateRecord_Returns403_WhenRoleLacksInventoryWrite()
     {
-        if (Skip) return;
+        if (Skip)
+            return;
 
         // WAREHOUSE_STAFF only holds inventory.read.
         var response = await ReadOnlyClient().PostAsJsonAsync(
@@ -401,7 +476,8 @@ public sealed class ReceivingEndpointsTests : IClassFixture<ReceivingWorkflowApi
     [Fact]
     public async Task GetRecords_IsAllowed_WhenRoleOnlyHasInventoryRead()
     {
-        if (Skip) return;
+        if (Skip)
+            return;
 
         var response = await ReadOnlyClient().GetAsync("/api/v1/receiving/records");
 
@@ -413,7 +489,8 @@ public sealed class ReceivingEndpointsTests : IClassFixture<ReceivingWorkflowApi
     [Fact]
     public async Task GetRecordById_Returns404_WhenRecordDoesNotExist()
     {
-        if (Skip) return;
+        if (Skip)
+            return;
 
         var response = await ManagerClient().GetAsync("/api/v1/receiving/records/999999");
 
@@ -428,7 +505,8 @@ public sealed class ReceivingEndpointsTests : IClassFixture<ReceivingWorkflowApi
     [Fact]
     public async Task ReceivingFlow_MaterialisesInstrument_WhenEveryLinePasses()
     {
-        if (Skip) return;
+        if (Skip)
+            return;
 
         var client = ManagerClient();
         var record = await CreateRecordAsync(client);
@@ -481,24 +559,29 @@ public sealed class ReceivingEndpointsTests : IClassFixture<ReceivingWorkflowApi
         await using var scope = _factory.Services.CreateAsyncScope();
         var db = scope.ServiceProvider.GetRequiredService<PianoBeautyDbContext>();
 
-        var savedCode = await db.ReceivingRecords.Where(r => r.ReceivingRecordId == recordId)
-            .Select(r => r.ReceivingCode).SingleAsync();
+        var savedCode = await db.ReceivingRecords
+            .Where(r => r.ReceivingRecordId == recordId)
+            .Select(r => r.ReceivingCode)
+                .SingleAsync();
         savedCode.Should().Be(receivingCode);
 
-        var instrument = await db.Instruments.AsNoTracking()
+        var instrument = await db.Instruments
+            .AsNoTracking()
             .SingleAsync(i => i.InstrumentId == materialisedId);
         instrument.InventoryNumber.Should().MatchRegex(@"^INS-\d{8}-\d{4}$");
         instrument.SerialNumber.Should().Be(line.GetProperty("serialNumber").GetString());
         instrument.PurchasePrice.Should().Be(1000.00m);
 
-        var receipt = await db.InventoryTransactions.AsNoTracking()
+        var receipt = await db.InventoryTransactions
+            .AsNoTracking()
             .SingleAsync(t => t.InstrumentId == materialisedId);
         receipt.TransactionType.Should().Be("Receipt");
         receipt.ReferenceType.Should().Be("ReceivingRecord");
         receipt.ReferenceId.Should().Be(recordId);
         receipt.PerformedBy.Should().Be(_factory.Seeded.ManagerUserId);
 
-        var inspection = await db.ReceivingInspections.AsNoTracking()
+        var inspection = await db.ReceivingInspections
+            .AsNoTracking()
             .SingleAsync(i => i.ReceivingRecordId == recordId);
         inspection.Result.Should().Be("Passed");
         inspection.InspectorId.Should().Be(_factory.Seeded.ManagerUserId);
@@ -507,10 +590,14 @@ public sealed class ReceivingEndpointsTests : IClassFixture<ReceivingWorkflowApi
     [Fact]
     public async Task CreateAccessory_WithoutCode_ReturnsAndPersistsCodeBasedOnId()
     {
-        if (Skip) return;
+        if (Skip)
+            return;
 
         using var client = ManagerClient();
-        var response = await client.PostAsJsonAsync("/api/v1/accessories", new { accessoryName = "Test bench" });
+        var response = await client.PostAsJsonAsync("/api/v1/accessories", new
+        {
+            accessoryName = "Test bench"
+        });
         response.StatusCode.Should().Be(HttpStatusCode.Created, await response.Content.ReadAsStringAsync());
         var created = await response.Content.ReadFromJsonAsync<JsonElement>(JsonOptions);
         var id = created.GetProperty("accessoryId").GetInt64();
@@ -519,15 +606,18 @@ public sealed class ReceivingEndpointsTests : IClassFixture<ReceivingWorkflowApi
 
         await using var scope = _factory.Services.CreateAsyncScope();
         var db = scope.ServiceProvider.GetRequiredService<PianoBeautyDbContext>();
-        var savedCode = await db.Accessories.Where(a => a.AccessoryId == id)
-            .Select(a => a.AccessoryCode).SingleAsync();
+        var savedCode = await db.Accessories
+            .Where(a => a.AccessoryId == id)
+            .Select(a => a.AccessoryCode)
+                .SingleAsync();
         savedCode.Should().Be(code);
     }
 
     [Fact]
     public async Task ReceivingFlow_MaterialisesOnlyPassingLines_WhenOneLineFails()
     {
-        if (Skip) return;
+        if (Skip)
+            return;
 
         var client = ManagerClient();
         var record = await CreateRecordAsync(client);
@@ -583,7 +673,8 @@ public sealed class ReceivingEndpointsTests : IClassFixture<ReceivingWorkflowApi
         // Exactly one instrument was materialised for the two lines.
         await using var scope = _factory.Services.CreateAsyncScope();
         var db = scope.ServiceProvider.GetRequiredService<PianoBeautyDbContext>();
-        var receipts = await db.InventoryTransactions.AsNoTracking()
+        var receipts = await db.InventoryTransactions
+            .AsNoTracking()
             .CountAsync(t => t.ReferenceType == "ReceivingRecord" && t.ReferenceId == recordId);
         receipts.Should().Be(1);
     }
@@ -591,7 +682,8 @@ public sealed class ReceivingEndpointsTests : IClassFixture<ReceivingWorkflowApi
     [Fact]
     public async Task AddLine_Returns409_WhenRecordIsNoLongerDraft()
     {
-        if (Skip) return;
+        if (Skip)
+            return;
 
         var client = ManagerClient();
         var record = await CreateRecordAsync(client);
@@ -628,7 +720,8 @@ public sealed class ReceivingEndpointsTests : IClassFixture<ReceivingWorkflowApi
     [Fact]
     public async Task ReportDiscrepancy_MarksLineFailed_AndInspectResolvesToDiscrepancy()
     {
-        if (Skip) return;
+        if (Skip)
+            return;
 
         var client = ManagerClient();
         var record = await CreateRecordAsync(client);
@@ -638,7 +731,12 @@ public sealed class ReceivingEndpointsTests : IClassFixture<ReceivingWorkflowApi
 
         var discrepancyResponse = await client.PostAsJsonAsync(
             $"/api/v1/receiving/records/{recordId}/discrepancy",
-            new { receivingInstrumentId = lineId, discrepancyReason = "  Wrong colour  ", notes = (string?)null });
+            new
+            {
+                receivingInstrumentId = lineId,
+                discrepancyReason = "  Wrong colour  ",
+                notes = (string?)null
+            });
 
         discrepancyResponse.StatusCode.Should().Be(HttpStatusCode.OK);
         var flagged = await discrepancyResponse.Content.ReadFromJsonAsync<JsonElement>(JsonOptions);
@@ -666,7 +764,8 @@ public sealed class ReceivingEndpointsTests : IClassFixture<ReceivingWorkflowApi
     [Fact]
     public async Task Inspect_Returns409_WhenSerialAlreadyExistsInInventory()
     {
-        if (Skip) return;
+        if (Skip)
+            return;
 
         var client = ManagerClient();
 
@@ -725,7 +824,8 @@ public sealed class ReceivingEndpointsTests : IClassFixture<ReceivingWorkflowApi
     [Fact]
     public async Task GetRecords_ReturnsPagedResult_FilterableByStatus()
     {
-        if (Skip) return;
+        if (Skip)
+            return;
 
         var client = ManagerClient();
         await CreateRecordAsync(client);

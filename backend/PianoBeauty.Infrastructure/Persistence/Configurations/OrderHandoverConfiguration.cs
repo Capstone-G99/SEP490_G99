@@ -21,8 +21,17 @@ public class OrderHandoverConfiguration : IEntityTypeConfiguration<OrderHandover
         builder.HasIndex(x => x.HandoverCode).IsUnique();
         builder.HasIndex(x => x.Status);
 
-        builder.HasOne(x => x.SaleStaff).WithMany().HasForeignKey(x => x.SaleStaffId).OnDelete(DeleteBehavior.Restrict);
-        builder.HasOne(x => x.OutboundOrder).WithMany().HasForeignKey(x => x.OutboundOrderId).IsRequired(false).OnDelete(DeleteBehavior.SetNull);
+        builder
+            .HasOne(x => x.SaleStaff)
+            .WithMany()
+            .HasForeignKey(x => x.SaleStaffId)
+            .OnDelete(DeleteBehavior.Restrict);
+        builder
+            .HasOne(x => x.OutboundOrder)
+            .WithMany()
+            .HasForeignKey(x => x.OutboundOrderId)
+            .IsRequired(false)
+            .OnDelete(DeleteBehavior.SetNull);
     }
 }
 
@@ -35,11 +44,24 @@ public class OrderHandoverItemConfiguration : IEntityTypeConfiguration<OrderHand
         builder.Property(x => x.SalePrice).HasPrecision(18, 2);
         builder.Property(x => x.Notes).HasMaxLength(500);
 
-        builder.HasOne(x => x.OrderHandover).WithMany(x => x.Items).HasForeignKey(x => x.OrderHandoverId).OnDelete(DeleteBehavior.Cascade);
+        builder
+            .HasOne(x => x.OrderHandover)
+            .WithMany(x => x.Items)
+            .HasForeignKey(x => x.OrderHandoverId)
+            .OnDelete(DeleteBehavior.Cascade);
         builder.Property(x => x.Quantity).HasDefaultValue(1);
-        builder.HasOne(x => x.Instrument).WithMany().HasForeignKey(x => x.InstrumentId).IsRequired(false).OnDelete(DeleteBehavior.Restrict);
-        builder.HasOne(x => x.Accessory).WithMany().HasForeignKey(x => x.AccessoryId).IsRequired(false).OnDelete(DeleteBehavior.Restrict);
+        builder
+            .HasOne(x => x.Instrument)
+            .WithMany()
+            .HasForeignKey(x => x.InstrumentId)
+            .IsRequired(false)
+            .OnDelete(DeleteBehavior.Restrict);
+        builder
+            .HasOne(x => x.Accessory)
+            .WithMany()
+            .HasForeignKey(x => x.AccessoryId)
+            .IsRequired(false)
+            .OnDelete(DeleteBehavior.Restrict);
         builder.HasIndex(x => x.AccessoryId);
     }
 }
-

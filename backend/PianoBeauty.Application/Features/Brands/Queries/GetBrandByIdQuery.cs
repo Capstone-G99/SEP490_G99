@@ -12,7 +12,9 @@ public class GetBrandByIdQueryHandler : IRequestHandler<GetBrandByIdQuery, Resul
     private readonly IBrandRepository _brandRepository;
     private readonly IInstrumentModelRepository _modelRepository;
 
-    public GetBrandByIdQueryHandler(IBrandRepository brandRepository, IInstrumentModelRepository modelRepository)
+    public GetBrandByIdQueryHandler(
+        IBrandRepository brandRepository,
+        IInstrumentModelRepository modelRepository)
     {
         _brandRepository = brandRepository;
         _modelRepository = modelRepository;

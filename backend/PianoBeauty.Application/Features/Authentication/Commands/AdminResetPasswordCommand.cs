@@ -10,7 +10,10 @@ namespace PianoBeauty.Application.Features.Authentication.Commands;
 
 public class AdminResetPasswordCommand : IRequest<Result<string>>
 {
-    public long UserId { get; }
+    public long UserId
+    {
+        get;
+    }
 
     public AdminResetPasswordCommand(long userId)
     {
@@ -39,7 +42,7 @@ public class AdminResetPasswordCommandHandler : IRequestHandler<AdminResetPasswo
 
         // Generate strong password
         var newPassword = GenerateStrongPassword();
-        
+
         user.PasswordHash = _passwordHasher.Hash(newPassword);
         user.UpdatedAt = DateTime.UtcNow;
 
@@ -47,7 +50,7 @@ public class AdminResetPasswordCommandHandler : IRequestHandler<AdminResetPasswo
 
         // TODO: Send Email here using IEmailService if available
         // For now, we return it to the frontend so it can be displayed/logged
-        
+
         return Result<string>.Success(newPassword);
     }
 

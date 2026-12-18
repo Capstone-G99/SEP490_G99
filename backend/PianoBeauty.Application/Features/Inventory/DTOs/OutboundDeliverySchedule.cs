@@ -11,8 +11,14 @@ public static class OutboundDeliverySchedule
     {
         var stored = OutboundOrderWorkflowSection.Read(order.WorkflowData, Section);
         if (stored is not null)
-            return DateTime.TryParseExact(stored, "O", CultureInfo.InvariantCulture,
-                DateTimeStyles.RoundtripKind, out var date) ? date : null;
+        {
+            return DateTime.TryParseExact(
+                stored,
+                "O",
+                CultureInfo.InvariantCulture,
+                        DateTimeStyles.RoundtripKind,
+                            out var date) ? date : null;
+        }
 
         // Older handovers used the exact creation timestamp when no date was selected.
         return order.OutboundDate == default || order.OutboundDate == order.CreatedAt
@@ -22,7 +28,9 @@ public static class OutboundDeliverySchedule
     public static void Write(OutboundOrder order, DateTime? date)
     {
         // Keep an explicit empty value so a cleared date never falls back to the legacy date.
-        order.WorkflowData = OutboundOrderWorkflowSection.Write(order.WorkflowData, Section,
+        order.WorkflowData = OutboundOrderWorkflowSection.Write(
+            order.WorkflowData,
+            Section,
             date?.ToString("O", CultureInfo.InvariantCulture) ?? "null");
     }
 }
@@ -41,7 +49,11 @@ internal static class OutboundOrderWorkflowSection
 
     internal static string? Read(string? workflowData, string section)
     {
-        if (workflowData is null) return null;
+        if (workflowData is null)
+        {
+            return null;
+        }
+
         var (_, end, contentStart) = Find(workflowData, section);
         return end < 0 ? null : workflowData[contentStart..end];
     }
@@ -50,8 +62,16 @@ internal static class OutboundOrderWorkflowSection
     {
         var text = workflowData ?? string.Empty;
         var (start, end, _) = Find(text, section);
-        if (end >= 0) text = text.Remove(start, end + section.Length + 2 - start).Trim();
-        if (string.IsNullOrWhiteSpace(content)) return text;
+        if (end >= 0)
+        {
+            text = text.Remove(start, end + section.Length + 2 - start).Trim();
+        }
+
+        if (string.IsNullOrWhiteSpace(content))
+        {
+            return text;
+        }
+
         var block = $"[{section}:{content}:{section}]";
         return string.IsNullOrWhiteSpace(text) ? block : $"{text}\n{block}";
     }

@@ -1,69 +1,117 @@
 import { containerStockHistory } from '../../services/containerStockHistory';
 import React, { useState, useEffect, useMemo, useCallback, useRef } from 'react';
-import { useNavigate } from "react-router-dom";
-import { getCurrentUser } from "../../api/authStorage";
-import Sidebar from "../../components/sidebar/Sidebar";
-import { Header } from "../../components/header/Header.jsx";
-import instrumentService from "../../api/instrumentService";
-import sparePartService from "../../api/sparePartService";
-import repairService from "../../api/repairService";
-import { warehouseLocationService } from "../../api/masterDataService";
-import modal from "../../services/modalService";
-import accessoryService from "../../api/accessoryService";
-import { parsePickingSlip, getPartStockContainers, extractBoxCode } from "../../utils/repairPickingHelper";
-import { apiErrorMessage } from "../../api/apiError";
-import { archivedCellsInActiveRows, instrumentHoldLabel } from "../../utils/storageLocations";
-import { 
-  Music, Boxes, Package, Plus, Trash2, Edit3,
-  Layers, Search, CheckCircle2,
-  AlertCircle, X, ChevronDown, ChevronRight, RefreshCw,
-  FolderTree, Grid, Calendar, FileText,
-  History, Archive
-} from "lucide-react";
-import "./WarehouseLocation.css";
-import WarehouseFloorPlan from "../../components/admin/WarehouseFloorPlan";
-import WarehouseArrangementControl from "../../components/admin/WarehouseArrangementControl";
-import { canManageArrangement } from "../../services/warehouseTransferService";
-import { floorCategory, isOpenFloorStorage, openFloorZoneName } from "../../utils/warehouseFloorPlan";
-import { planInstrumentCellInsertion } from "../../utils/instrumentCellInsertion";
-import { getInstrumentCellSequence, parseLocationGridPos, getInstrumentGridRows as getDãyGridRows } from "../../utils/instrumentGrid";
+import { useNavigate } from 'react-router-dom';
+import { getCurrentUser } from '../../api/authStorage';
+import Sidebar from '../../components/sidebar/Sidebar';
+import { Header } from '../../components/header/Header.jsx';
+import instrumentService from '../../api/instrumentService';
+import sparePartService from '../../api/sparePartService';
+import repairService from '../../api/repairService';
+import { warehouseLocationService } from '../../api/masterDataService';
+import modal from '../../services/modalService';
+import accessoryService from '../../api/accessoryService';
+import {
+  parsePickingSlip,
+  getPartStockContainers,
+  extractBoxCode,
+} from '../../utils/repairPickingHelper';
+import { apiErrorMessage } from '../../api/apiError';
+import { archivedCellsInActiveRows, instrumentHoldLabel } from '../../utils/storageLocations';
+import {
+  Music,
+  Boxes,
+  Package,
+  Plus,
+  Trash2,
+  Edit3,
+  Layers,
+  Search,
+  CheckCircle2,
+  AlertCircle,
+  X,
+  ChevronDown,
+  ChevronRight,
+  RefreshCw,
+  FolderTree,
+  Grid,
+  Calendar,
+  FileText,
+  History,
+  Archive,
+} from 'lucide-react';
+import './WarehouseLocation.css';
+import WarehouseFloorPlan from '../../components/admin/WarehouseFloorPlan';
+import WarehouseArrangementControl from '../../components/admin/WarehouseArrangementControl';
+import { canManageArrangement } from '../../services/warehouseTransferService';
+import {
+  floorCategory,
+  isOpenFloorStorage,
+  openFloorZoneName,
+} from '../../utils/warehouseFloorPlan';
+import { planInstrumentCellInsertion } from '../../utils/instrumentCellInsertion';
+import {
+  getInstrumentCellSequence,
+  parseLocationGridPos,
+  getInstrumentGridRows as getDãyGridRows,
+} from '../../utils/instrumentGrid';
 export { parseLocationGridPos, getDãyGridRows };
 
 export const getInstrumentZoneName = (loc) => {
   const category = getCategoryKey(loc);
-  if (isOpenFloorStorage(category)) return openFloorZoneName(loc, category);
+  if (isOpenFloorStorage(category)) {
+    return openFloorZoneName(loc, category);
+  }
   const z = String(loc?.zone || '').trim();
   if (z) {
-    if (z.toUpperCase() === 'ACOUSTIC') return 'Khu vực Đàn cơ';
-    if (z.toLowerCase() === 'mới' || z.toUpperCase() === 'NEW') return 'Khu vực Đàn Mới';
-    if (z.toLowerCase() === 'cũ' || z.toUpperCase() === 'USED') return 'Khu vực Đàn Cũ';
-    if (z.toUpperCase() === 'ELECTRIC') return 'Khu vực Đàn điện';
-    if (z.toLowerCase() === 'đã sửa chữa' || z.toUpperCase() === 'REPAIRED') return 'Khu vực Đàn Đã Sửa Chữa';
-    if (z.toLowerCase() === 'phụ kiện' || z.toUpperCase() === 'ACCESSORY') return 'Khu vực Phụ Kiện';
+    if (z.toUpperCase() === 'ACOUSTIC') {
+      return 'Khu vực Đàn cơ';
+    }
+    if (z.toLowerCase() === 'mới' || z.toUpperCase() === 'NEW') {
+      return 'Khu vực Đàn Mới';
+    }
+    if (z.toLowerCase() === 'cũ' || z.toUpperCase() === 'USED') {
+      return 'Khu vực Đàn Cũ';
+    }
+    if (z.toUpperCase() === 'ELECTRIC') {
+      return 'Khu vực Đàn điện';
+    }
+    if (z.toLowerCase() === 'đã sửa chữa' || z.toUpperCase() === 'REPAIRED') {
+      return 'Khu vực Đàn Đã Sửa Chữa';
+    }
+    if (z.toLowerCase() === 'phụ kiện' || z.toUpperCase() === 'ACCESSORY') {
+      return 'Khu vực Phụ Kiện';
+    }
     return z;
   }
   const catConfig = CATEGORY_CONFIG[category] || CATEGORY_CONFIG.ACOUSTIC;
   return `Khu vực ${catConfig.label}`;
 };
 
-export const getInstrumentAisleName = (loc) => loc?.aisle || "Dãy chung";
+export const getInstrumentAisleName = (loc) => loc?.aisle || 'Dãy chung';
 export const getInstrumentRowName = (loc) => getInstrumentAisleName(loc);
 const getSuggestedRackName = ({ rack, aisle, zone }) => {
   const rackName = String(rack || '').trim();
-  if (!rackName) return '';
+  if (!rackName) {
+    return '';
+  }
   const aisleName = String(aisle || '').trim();
   const zoneName = String(zone || '').trim();
   return [
     /^Kệ(?:\s|$)/i.test(rackName) ? rackName : `Kệ ${rackName}`,
     aisleName && (/^Dãy(?:\s|$)/i.test(aisleName) ? aisleName : `Dãy ${aisleName}`),
     zoneName && (/^Khu(?:\s|$)/i.test(zoneName) ? zoneName : `Khu vực ${zoneName}`),
-  ].filter(Boolean).join(' - ');
+  ]
+    .filter(Boolean)
+    .join(' - ');
 };
 
 const updateSuggestedRackName = (previous, updated) => {
   const previousName = String(previous.locationName || '').trim();
-  if (!previousName || previousName === getSuggestedRackName(previous)
-    || previousName === getSuggestedRackName({ rack: previous.rack })) {
+  if (
+    !previousName ||
+    previousName === getSuggestedRackName(previous) ||
+    previousName === getSuggestedRackName({ rack: previous.rack })
+  ) {
     updated.locationName = getSuggestedRackName(updated);
   }
 };
@@ -73,28 +121,84 @@ const isInstrumentRowPlaceholder = (loc) => loc?.description === INSTRUMENT_ROW_
 const isInstrumentOrAccessoryLocation = (loc) =>
   ['INSTRUMENT', 'ACCESSORY'].includes(String(loc.locationType || 'INSTRUMENT').toUpperCase());
 const getAisleKey = (type, zone, aisle) => JSON.stringify([type, zone, aisle]);
-const normalizeSearchText = (value) => String(value || '')
-  .normalize('NFD')
-  .replace(/[\u0300-\u036f]/g, '')
-  .replace(/đ/g, 'd')
-  .replace(/Đ/g, 'D')
-  .toLocaleLowerCase('vi');
+const normalizeSearchText = (value) =>
+  String(value || '')
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .replace(/đ/g, 'd')
+    .replace(/Đ/g, 'D')
+    .toLocaleLowerCase('vi');
 const getInstrumentDisplayName = (instrument) => {
   const displayName = [instrument?.brandName, instrument?.modelName]
-    .map(value => String(value || '').trim())
+    .map((value) => String(value || '').trim())
     .filter(Boolean)
     .join(' ');
   return displayName || 'Đàn chưa xác định';
 };
 
-
 export const CATEGORY_CONFIG = {
-  ACOUSTIC: { key: 'ACOUSTIC', label: 'Đàn cơ', fullLabel: 'Đàn cơ', color: '#7c3aed', bgColor: '#f5f3ff', borderColor: '#ddd6fe', icon: '🎹', hasCells: true },
-  ELECTRIC: { key: 'ELECTRIC', label: 'Đàn điện', fullLabel: 'Đàn điện', color: '#0284c7', bgColor: '#f0f9ff', borderColor: '#bae6fd', icon: '🎹', hasCells: true },
-  LIQUIDATION: { key: 'LIQUIDATION', label: 'Đàn thanh lý', fullLabel: 'Đàn thanh lý', color: '#d97706', bgColor: '#fffbeb', borderColor: '#fde68a', icon: '🏷️', hasCells: false },
-  ACCESSORY: { key: 'ACCESSORY', label: 'Phụ kiện', fullLabel: 'Phụ kiện', color: '#059669', bgColor: '#ecfdf5', borderColor: '#a7f3d0', icon: '📦', hasCells: false },
-  REPAIRED: { key: 'REPAIRED', label: 'Đã sửa chữa', fullLabel: 'Đàn đã sửa chữa', color: '#0891b2', bgColor: '#ecfeff', borderColor: '#a5f3fc', icon: '🛠️', hasCells: true, legacy: true },
-  LEGACY: { key: 'LEGACY', label: 'Chưa phân loại', fullLabel: 'Vị trí cũ chưa phân loại cơ/điện', color: '#64748b', bgColor: '#f8fafc', borderColor: '#cbd5e1', icon: '🎹', hasCells: true, legacy: true },
+  ACOUSTIC: {
+    key: 'ACOUSTIC',
+    label: 'Đàn cơ',
+    fullLabel: 'Đàn cơ',
+    color: '#7c3aed',
+    bgColor: '#f5f3ff',
+    borderColor: '#ddd6fe',
+    icon: '🎹',
+    hasCells: true,
+  },
+  ELECTRIC: {
+    key: 'ELECTRIC',
+    label: 'Đàn điện',
+    fullLabel: 'Đàn điện',
+    color: '#0284c7',
+    bgColor: '#f0f9ff',
+    borderColor: '#bae6fd',
+    icon: '🎹',
+    hasCells: true,
+  },
+  LIQUIDATION: {
+    key: 'LIQUIDATION',
+    label: 'Đàn thanh lý',
+    fullLabel: 'Đàn thanh lý',
+    color: '#d97706',
+    bgColor: '#fffbeb',
+    borderColor: '#fde68a',
+    icon: '🏷️',
+    hasCells: false,
+  },
+  ACCESSORY: {
+    key: 'ACCESSORY',
+    label: 'Phụ kiện',
+    fullLabel: 'Phụ kiện',
+    color: '#059669',
+    bgColor: '#ecfdf5',
+    borderColor: '#a7f3d0',
+    icon: '📦',
+    hasCells: false,
+  },
+  REPAIRED: {
+    key: 'REPAIRED',
+    label: 'Đã sửa chữa',
+    fullLabel: 'Đàn đã sửa chữa',
+    color: '#0891b2',
+    bgColor: '#ecfeff',
+    borderColor: '#a5f3fc',
+    icon: '🛠️',
+    hasCells: true,
+    legacy: true,
+  },
+  LEGACY: {
+    key: 'LEGACY',
+    label: 'Chưa phân loại',
+    fullLabel: 'Vị trí cũ chưa phân loại cơ/điện',
+    color: '#64748b',
+    bgColor: '#f8fafc',
+    borderColor: '#cbd5e1',
+    icon: '🎹',
+    hasCells: true,
+    legacy: true,
+  },
 };
 
 export const getCategoryKey = (loc) => {
@@ -103,10 +207,14 @@ export const getCategoryKey = (loc) => {
 };
 
 export const getZoneCategoryKey = (zoneLocs, fallback = 'ACOUSTIC') => {
-  if (!zoneLocs || zoneLocs.length === 0) return fallback;
+  if (!zoneLocs || zoneLocs.length === 0) {
+    return fallback;
+  }
   for (const loc of zoneLocs) {
     const k = getCategoryKey(loc);
-    if (k && k !== 'ACOUSTIC') return k;
+    if (k && k !== 'ACOUSTIC') {
+      return k;
+    }
   }
   return getCategoryKey(zoneLocs[0]) || fallback;
 };
@@ -132,15 +240,13 @@ export const displayDescription = (desc) => {
     .trim();
 };
 
-
-
 export const setLocationGridPos = (description, row, col) => {
   // Updating coordinates must retain category metadata used by storage pickers.
-  const clean = String(description || '').replace(/\s*\[grid:\d+,[01]\]/g, '').trim();
+  const clean = String(description || '')
+    .replace(/\s*\[grid:\d+,[01]\]/g, '')
+    .trim();
   return clean ? `${clean} [grid:${row},${col}]` : `[grid:${row},${col}]`;
 };
-
-
 
 export default function WarehouseLocation() {
   const navigate = useNavigate();
@@ -176,8 +282,10 @@ export default function WarehouseLocation() {
   const [spareParts, setSpareParts] = useState([]);
   const [repairOrders, setRepairOrders] = useState([]);
   const [accessories, setAccessories] = useState([]);
-  const [selectedCategoryFilter, setSelectedCategoryFilter] = useState("");
-  const [selectedLocationId, setSelectedLocationId] = useState(() => Number(new URLSearchParams(window.location.search).get('locationId')) || null);
+  const [selectedCategoryFilter, setSelectedCategoryFilter] = useState('');
+  const [selectedLocationId, setSelectedLocationId] = useState(
+    () => Number(new URLSearchParams(window.location.search).get('locationId')) || null,
+  );
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [isCreateOpen, setIsCreateOpen] = useState(false);
   const [createIntent, setCreateIntent] = useState('CELL');
@@ -190,19 +298,23 @@ export default function WarehouseLocation() {
   const [highlightedAisleKey, setHighlightedAisleKey] = useState(null);
   const highlightedAisleRef = useRef(null);
   const deepLinkedLocationHandledRef = useRef(null);
-  const toggleZone = key => setExpandedZones(previous => {
-    const next = new Set(previous);
-    if (next.has(key)) next.delete(key);
-    else next.add(key);
-    return next;
-  });
+  const toggleZone = (key) =>
+    setExpandedZones((previous) => {
+      const next = new Set(previous);
+      if (next.has(key)) {
+        next.delete(key);
+      } else {
+        next.add(key);
+      }
+      return next;
+    });
   const [bulkDeleteRow, setBulkDeleteRow] = useState(null);
   const [selectedCellIds, setSelectedCellIds] = useState(() => new Set());
   const [isBulkRowSelecting, setIsBulkRowSelecting] = useState(false);
   const [selectedRowNames, setSelectedRowNames] = useState(() => new Set());
   const [loading, setLoading] = useState(false);
-  const [error, setError] = useState("");
-  const [successMessage, setSuccessMessage] = useState("");
+  const [error, setError] = useState('');
+  const [successMessage, setSuccessMessage] = useState('');
   const [toast, setToast] = useState(null);
   const mapPanStateRef = useRef(null);
   const suppressMapClickRef = useRef(false);
@@ -210,7 +322,9 @@ export default function WarehouseLocation() {
   useEffect(() => {
     const handleGlobalClick = () => setContextMenu(null);
     const handleGlobalKeyDown = (e) => {
-      if (e.key === 'Escape') setContextMenu(null);
+      if (e.key === 'Escape') {
+        setContextMenu(null);
+      }
     };
     window.addEventListener('click', handleGlobalClick);
     window.addEventListener('keydown', handleGlobalKeyDown);
@@ -221,20 +335,26 @@ export default function WarehouseLocation() {
   }, []);
 
   useEffect(() => {
-    if (!toast) return undefined;
+    if (!toast) {
+      return undefined;
+    }
     const timer = window.setTimeout(() => setToast(null), 4500);
     return () => window.clearTimeout(timer);
   }, [toast]);
 
   useEffect(() => {
-    if (!error) return undefined;
-    const timer = window.setTimeout(() => setError(""), 4500);
+    if (!error) {
+      return undefined;
+    }
+    const timer = window.setTimeout(() => setError(''), 4500);
     return () => window.clearTimeout(timer);
   }, [error]);
 
   useEffect(() => {
-    if (!successMessage) return undefined;
-    const timer = window.setTimeout(() => setSuccessMessage(""), 4500);
+    if (!successMessage) {
+      return undefined;
+    }
+    const timer = window.setTimeout(() => setSuccessMessage(''), 4500);
     return () => window.clearTimeout(timer);
   }, [successMessage]);
 
@@ -248,8 +368,12 @@ export default function WarehouseLocation() {
   };
 
   const handleMapPointerDown = (event) => {
-    if (event.pointerType !== 'mouse' || event.button !== 0) return;
-    if (event.target.closest('button, input, select, textarea, a')) return;
+    if (event.pointerType !== 'mouse' || event.button !== 0) {
+      return;
+    }
+    if (event.target.closest('button, input, select, textarea, a')) {
+      return;
+    }
 
     const horizontalScroller = event.currentTarget;
     const verticalScroller = horizontalScroller.closest('.personnel-main');
@@ -267,11 +391,15 @@ export default function WarehouseLocation() {
 
   const handleMapPointerMove = (event) => {
     const pan = mapPanStateRef.current;
-    if (!pan || pan.pointerId !== event.pointerId) return;
+    if (!pan || pan.pointerId !== event.pointerId) {
+      return;
+    }
 
     const deltaX = event.clientX - pan.startX;
     const deltaY = event.clientY - pan.startY;
-    if (!pan.moved && Math.hypot(deltaX, deltaY) < 5) return;
+    if (!pan.moved && Math.hypot(deltaX, deltaY) < 5) {
+      return;
+    }
 
     if (!pan.moved) {
       pan.moved = true;
@@ -279,13 +407,17 @@ export default function WarehouseLocation() {
       setIsMapPanning(true);
     }
     pan.horizontalScroller.scrollLeft = pan.startLeft - deltaX;
-    if (pan.verticalScroller) pan.verticalScroller.scrollTop = pan.startTop - deltaY;
+    if (pan.verticalScroller) {
+      pan.verticalScroller.scrollTop = pan.startTop - deltaY;
+    }
     event.preventDefault();
   };
 
   const finishMapPan = (event) => {
     const pan = mapPanStateRef.current;
-    if (!pan || pan.pointerId !== event.pointerId) return;
+    if (!pan || pan.pointerId !== event.pointerId) {
+      return;
+    }
 
     suppressMapClickRef.current = pan.moved;
     if (pan.horizontalScroller.hasPointerCapture(event.pointerId)) {
@@ -299,7 +431,9 @@ export default function WarehouseLocation() {
   };
 
   const handleMapClickCapture = (event) => {
-    if (!suppressMapClickRef.current) return;
+    if (!suppressMapClickRef.current) {
+      return;
+    }
     event.preventDefault();
     event.stopPropagation();
     suppressMapClickRef.current = false;
@@ -319,17 +453,17 @@ export default function WarehouseLocation() {
   });
 
   // Search & Filter. For instruments this value is a row name; for spare parts it is a zone.
-  const [searchTerm, setSearchTerm] = useState("");
-  const [selectedZoneFilter, setSelectedZoneFilter] = useState("");
+  const [searchTerm, setSearchTerm] = useState('');
+  const [selectedZoneFilter, setSelectedZoneFilter] = useState('');
   const [isGroupFilterOpen, setIsGroupFilterOpen] = useState(false);
-  const [groupFilterSearch, setGroupFilterSearch] = useState("");
+  const [groupFilterSearch, setGroupFilterSearch] = useState('');
   const groupFilterRef = useRef(null);
 
   useEffect(() => {
     const handleOutsidePointerDown = (event) => {
       if (!groupFilterRef.current?.contains(event.target)) {
         setIsGroupFilterOpen(false);
-        setGroupFilterSearch("");
+        setGroupFilterSearch('');
       }
     };
     document.addEventListener('pointerdown', handleOutsidePointerDown);
@@ -338,31 +472,48 @@ export default function WarehouseLocation() {
 
   useEffect(() => {
     setIsGroupFilterOpen(false);
-    setGroupFilterSearch("");
+    setGroupFilterSearch('');
     setIsBulkRowSelecting(false);
     setSelectedRowNames(new Set());
   }, [activeTab]);
 
   useEffect(() => {
-    if (!highlightedAisleKey || activeTab === 'FLOOR_PLAN') return undefined;
+    if (!highlightedAisleKey || activeTab === 'FLOOR_PLAN') {
+      return undefined;
+    }
     const frame = window.requestAnimationFrame(() => {
       const aisle = highlightedAisleRef.current;
-      if (!aisle) return;
+      if (!aisle) {
+        return;
+      }
       aisle.focus({ preventScroll: true });
-      aisle.scrollIntoView({ block: 'start', inline: 'nearest',
-        behavior: window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' });
+      aisle.scrollIntoView({
+        block: 'start',
+        inline: 'nearest',
+        behavior: window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth',
+      });
     });
     return () => window.cancelAnimationFrame(frame);
   }, [highlightedAisleKey, activeTab]);
 
   useEffect(() => {
-    const locationId = Number(new URLSearchParams(window.location.search).get('locationId')) || null;
-    if (!locationId || locations.length === 0 || deepLinkedLocationHandledRef.current === locationId) return;
-    const location = locations.find(item => Number(item.locationId) === locationId);
-    if (!location) return;
+    const locationId =
+      Number(new URLSearchParams(window.location.search).get('locationId')) || null;
+    if (
+      !locationId ||
+      locations.length === 0 ||
+      deepLinkedLocationHandledRef.current === locationId
+    ) {
+      return;
+    }
+    const location = locations.find((item) => Number(item.locationId) === locationId);
+    if (!location) {
+      return;
+    }
 
     const tab = location.locationType === 'SPARE_PART' ? 'SPARE_PART' : 'INSTRUMENT';
-    const zone = tab === 'SPARE_PART' ? (location.zone || 'Khu vực chung') : getInstrumentZoneName(location);
+    const zone =
+      tab === 'SPARE_PART' ? location.zone || 'Khu vực chung' : getInstrumentZoneName(location);
     const aisle = location.aisle || 'Dãy chung';
     deepLinkedLocationHandledRef.current = locationId;
     setActiveTab(tab);
@@ -371,26 +522,33 @@ export default function WarehouseLocation() {
     setSelectedCategoryFilter('');
     setSelectedLocationId(locationId);
     setIsModalOpen(false);
-    setExpandedZones(previous => new Set([...previous, `${tab}:${zone}`]));
-    setHighlightedAisleKey(getAisleKey(tab, zone, isOpenFloorStorage(getCategoryKey(location)) ? zone : aisle));
+    setExpandedZones((previous) => new Set([...previous, `${tab}:${zone}`]));
+    setHighlightedAisleKey(
+      getAisleKey(tab, zone, isOpenFloorStorage(getCategoryKey(location)) ? zone : aisle),
+    );
   }, [locations]);
 
-  const handleSelectFloorRow = row => {
-    const location = locations.find(loc => row.locationIds.some(id => Number(id) === Number(loc.locationId)));
+  const handleSelectFloorRow = (row) => {
+    const location = locations.find((loc) =>
+      row.locationIds.some((id) => Number(id) === Number(loc.locationId)),
+    );
     if (!location) {
       showToast('Dãy này không còn vị trí kho. Vui lòng tải lại sơ đồ.');
       return;
     }
     const tab = location.locationType === 'SPARE_PART' ? 'SPARE_PART' : 'INSTRUMENT';
-    const zone = tab === 'INSTRUMENT' ? getInstrumentZoneName(location) : (location.zone || 'Khu vực chung');
+    const zone =
+      tab === 'INSTRUMENT' ? getInstrumentZoneName(location) : location.zone || 'Khu vực chung';
     const aisle = location.aisle || 'Dãy chung';
     setSearchTerm('');
     setSelectedZoneFilter('');
     setSelectedCategoryFilter('');
     setSelectedLocationId(null);
     setIsModalOpen(false);
-    setExpandedZones(previous => new Set([...previous, `${tab}:${zone}`]));
-    setHighlightedAisleKey(getAisleKey(tab, zone, isOpenFloorStorage(getCategoryKey(location)) ? zone : aisle));
+    setExpandedZones((previous) => new Set([...previous, `${tab}:${zone}`]));
+    setHighlightedAisleKey(
+      getAisleKey(tab, zone, isOpenFloorStorage(getCategoryKey(location)) ? zone : aisle),
+    );
     setActiveTab(tab);
   };
 
@@ -433,26 +591,33 @@ export default function WarehouseLocation() {
   // Load all warehouse data
   const loadData = async () => {
     setLoading(true);
-    setError("");
+    setError('');
     try {
-      const [locResult, archivedLocResult, instResult, spResult, repResult, accResult] = await Promise.all([
-        warehouseLocationService.getAll({ isActive: true }),
-        warehouseLocationService.getAll({ isActive: false }).catch(() => []),
-        instrumentService.getEveryItem().catch(() => []),
-        sparePartService.getAll().catch(() => []),
-        repairService.getOrders().catch(() => []),
-        accessoryService.getAll().catch(() => []),
-      ]);
+      const [locResult, archivedLocResult, instResult, spResult, repResult, accResult] =
+        await Promise.all([
+          warehouseLocationService.getAll({ isActive: true }),
+          warehouseLocationService.getAll({ isActive: false }).catch(() => []),
+          instrumentService.getEveryItem().catch(() => []),
+          sparePartService.getAll().catch(() => []),
+          repairService.getOrders().catch(() => []),
+          accessoryService.getAll().catch(() => []),
+        ]);
       setLocations(Array.isArray(locResult) ? locResult : []);
-      setArchivedInstrumentLocations((Array.isArray(archivedLocResult) ? archivedLocResult : [])
-        .filter(isInstrumentOrAccessoryLocation));
-      setInstruments((Array.isArray(instResult) ? instResult : [])
-        .filter(item => String(item.status || '').toLowerCase() !== 'scrapped'));
+      setArchivedInstrumentLocations(
+        (Array.isArray(archivedLocResult) ? archivedLocResult : []).filter(
+          isInstrumentOrAccessoryLocation,
+        ),
+      );
+      setInstruments(
+        (Array.isArray(instResult) ? instResult : []).filter(
+          (item) => String(item.status || '').toLowerCase() !== 'scrapped',
+        ),
+      );
       setSpareParts(Array.isArray(spResult) ? spResult : []);
       setRepairOrders(Array.isArray(repResult) ? repResult : []);
       setAccessories(Array.isArray(accResult) ? accResult : []);
     } catch (cause) {
-      setError(apiErrorMessage(cause, "Không thể tải dữ liệu vị trí kho."));
+      setError(apiErrorMessage(cause, 'Không thể tải dữ liệu vị trí kho.'));
     } finally {
       setLoading(false);
     }
@@ -460,45 +625,62 @@ export default function WarehouseLocation() {
 
   const handleDeleteAllTestInventory = async () => {
     const confirmed = await modal.confirm({
-      title: "Xóa toàn bộ dữ liệu test",
-      message: 'Xóa toàn bộ dữ liệu hàng hóa để test? Thao tác này sẽ xóa tất cả đàn, phụ kiện và linh kiện đang có trong hệ thống, nhưng giữ nguyên sơ đồ hàng/ô kho.',
+      title: 'Xóa toàn bộ dữ liệu test',
+      message:
+        'Xóa toàn bộ dữ liệu hàng hóa để test? Thao tác này sẽ xóa tất cả đàn, phụ kiện và linh kiện đang có trong hệ thống, nhưng giữ nguyên sơ đồ hàng/ô kho.',
       variant: 'danger',
-      confirmText: 'Xác nhận xóa hết'
+      confirmText: 'Xác nhận xóa hết',
     });
-    if (!confirmed) return;
+    if (!confirmed) {
+      return;
+    }
 
     setLoading(true);
-    setError("");
-    setSuccessMessage("");
+    setError('');
+    setSuccessMessage('');
     try {
       const result = await warehouseLocationService.clearInventoryTestData();
-      const clearedCount = Number(result?.clearedInstruments || 0)
-        + Number(result?.clearedAccessories || 0)
-        + Number(result?.clearedSpareParts || 0);
+      const clearedCount =
+        Number(result?.clearedInstruments || 0) +
+        Number(result?.clearedAccessories || 0) +
+        Number(result?.clearedSpareParts || 0);
 
       localStorage.removeItem('warehouse_depleted_containers');
       setManualDepletedMap({});
       setSelectedLocationId(null);
       setIsModalOpen(false);
       await loadData();
-      setSuccessMessage(`Đã dọn sạch ${clearedCount} mặt hàng test và giải phóng toàn bộ vị trí kho.`);
+      setSuccessMessage(
+        `Đã dọn sạch ${clearedCount} mặt hàng test và giải phóng toàn bộ vị trí kho.`,
+      );
     } catch (cause) {
-      setError(apiErrorMessage(cause, "Không thể xóa toàn bộ dữ liệu hàng hóa test."));
+      setError(apiErrorMessage(cause, 'Không thể xóa toàn bộ dữ liệu hàng hóa test.'));
     } finally {
       setLoading(false);
     }
   };
 
   useEffect(() => {
-    if (role && !isOwner && !isReadOnlyViewer) return;
+    if (role && !isOwner && !isReadOnlyViewer) {
+      return;
+    }
     loadData();
   }, [role, isOwner, isReadOnlyViewer]);
 
   useEffect(() => {
-    if (!isOwner) return;
-    const refresh = () => { loadData(); };
+    if (!isOwner) {
+      return;
+    }
+    const refresh = () => {
+      loadData();
+    };
     const onStorage = (event) => {
-      if (event.key === 'pb_warehouse_transfer_tasks' || event.key === 'pb_inventory_stock_revision') refresh();
+      if (
+        event.key === 'pb_warehouse_transfer_tasks' ||
+        event.key === 'pb_inventory_stock_revision'
+      ) {
+        refresh();
+      }
     };
     window.addEventListener('instruments-updated', refresh);
     window.addEventListener('inventory-stock-updated', refresh);
@@ -514,8 +696,13 @@ export default function WarehouseLocation() {
 
   // Helper to extract base container name without disambiguation suffixes like " (TG1)" or " (Thùng 1)"
   const cleanBaseContainerName = (name) => {
-    if (!name) return '';
-    return name.replace(/\s*\([^)]*\)\s*$/, '').trim().toUpperCase();
+    if (!name) {
+      return '';
+    }
+    return name
+      .replace(/\s*\([^)]*\)\s*$/, '')
+      .trim()
+      .toUpperCase();
   };
 
   // Collect all withdrawals from repair orders and cached picking slips
@@ -524,9 +711,13 @@ export default function WarehouseLocation() {
     const seen = new Set();
 
     const addWithdrawal = (orderId, slipCode, technician, date, status, item) => {
-      if (!item || !item.containerName || item.containerName === 'Kệ lưu trữ chung') return;
+      if (!item || !item.containerName || item.containerName === 'Kệ lưu trữ chung') {
+        return;
+      }
       const key = `${orderId}_${item.partName}_${item.containerName}_${item.boxId || ''}_${item.pickedQty}_${date}`;
-      if (seen.has(key)) return;
+      if (seen.has(key)) {
+        return;
+      }
       seen.add(key);
 
       list.push({
@@ -537,22 +728,29 @@ export default function WarehouseLocation() {
         containerName: (item.containerName || '').trim(),
         baseName: cleanBaseContainerName(item.containerName),
         boxId: item.boxId ? String(item.boxId) : null,
-        receivingQuantityEntryId: item.receivingQuantityEntryId ? Number(item.receivingQuantityEntryId) : null,
+        receivingQuantityEntryId: item.receivingQuantityEntryId
+          ? Number(item.receivingQuantityEntryId)
+          : null,
         locationId: item.locationId != null ? Number(item.locationId) : null,
         locationCode: item.locationCode || null,
         pickedQty: Number(item.pickedQty) || 0,
         isDepleted: !!item.isDepleted,
         date: date || new Date().toISOString(),
-        status: status || 'APPROVED'
+        status: status || 'APPROVED',
       });
     };
 
-    (repairOrders || []).forEach(order => {
+    (repairOrders || []).forEach((order) => {
       const slip = parsePickingSlip(order);
       if (slip && Array.isArray(slip.items)) {
-        const date = order.completionDate || order.startDate || order.createdAt || slip.createdAt || new Date().toISOString();
+        const date =
+          order.completionDate ||
+          order.startDate ||
+          order.createdAt ||
+          slip.createdAt ||
+          new Date().toISOString();
         const tech = order.technicianUsername || slip.technicianName || 'KTV Sửa chữa';
-        slip.items.forEach(item => {
+        slip.items.forEach((item) => {
           addWithdrawal(order.repairOrderId, slip.slipCode, tech, date, order.status, item);
         });
       }
@@ -569,7 +767,7 @@ export default function WarehouseLocation() {
               const rId = parsed.repairOrderId || k.replace('repair_picking_slip_', '');
               const date = parsed.createdAt || parsed.date || new Date().toISOString();
               const tech = parsed.technicianName || 'KTV Sửa chữa';
-              parsed.items.forEach(item => {
+              parsed.items.forEach((item) => {
                 addWithdrawal(rId, parsed.slipCode, tech, date, 'APPROVED', item);
               });
             }
@@ -586,9 +784,10 @@ export default function WarehouseLocation() {
 
   // Toggle manual depleted status (with localStorage persistence)
   const toggleContainerDepleted = (containerName, locationId, receivingQuantityEntryId) => {
-    const key = (receivingQuantityEntryId 
-      ? `${locationId}_${receivingQuantityEntryId}` 
-      : `${locationId}_${containerName}`
+    const key = (
+      receivingQuantityEntryId
+        ? `${locationId}_${receivingQuantityEntryId}`
+        : `${locationId}_${containerName}`
     ).toUpperCase();
     const fallbackKey = `${locationId}_${containerName}`.toUpperCase();
 
@@ -599,7 +798,7 @@ export default function WarehouseLocation() {
     } else {
       updated[key] = {
         isDepleted: true,
-        depletedAt: new Date().toISOString()
+        depletedAt: new Date().toISOString(),
       };
     }
     setManualDepletedMap(updated);
@@ -609,211 +808,274 @@ export default function WarehouseLocation() {
   };
 
   // Helper calculating full container lifecycle per rack, distributing withdrawals sequentially across matching boxes
-  const getRackContainerDetails = useCallback((locId, rawContainers) => {
-    const liveLocation = locations.find(l => Number(l.locationId) === Number(locId));
-    if (Array.isArray(liveLocation?.partStock)) {
-      return getPartStockContainers(liveLocation).map(containerStockHistory);
-    }
-    if (!Array.isArray(rawContainers) || rawContainers.length === 0) return [];
-
-    const numLocId = Number(locId);
-
-    // Initialize container wrappers
-    const boxList = rawContainers.map((c, idx) => {
-      const rawInitial = Number(c.quantity) || 0;
-      const cName = (c.containerName || '').trim();
-      const baseName = cleanBaseContainerName(cName);
-      const boxId = c.receivingQuantityEntryId 
-        ? String(c.receivingQuantityEntryId) 
-        : `${locId}_${c.containerName}_${idx}`;
-
-      const manualKey = `${locId}_${c.receivingQuantityEntryId || c.containerName}`.toUpperCase();
-      const manualFallbackKey = `${locId}_${c.containerName}`.toUpperCase();
-      const isManuallyDepleted = !!(manualDepletedMap[manualKey]?.isDepleted || manualDepletedMap[manualFallbackKey]?.isDepleted);
-      const manualDepletedAt = manualDepletedMap[manualKey]?.depletedAt || manualDepletedMap[manualFallbackKey]?.depletedAt;
-
-      const matchingPart = spareParts.find(sp => 
-        Number(sp.locationId) === Number(locId) && 
-        (c.itemName && (sp.partName?.toLowerCase().includes(c.itemName.toLowerCase()) || c.itemName.toLowerCase().includes(sp.partName?.toLowerCase())))
-      );
-      const isSparePartZeroStock = matchingPart && matchingPart.stockQuantity === 0;
-
-      return {
-        raw: c,
-        boxId,
-        receivingQuantityEntryId: c.receivingQuantityEntryId ? Number(c.receivingQuantityEntryId) : null,
-        containerName: c.containerName,
-        baseName,
-        boxCode: c.boxCode || extractBoxCode(c.notes) || c.containerName,
-        notes: c.notes,
-        receivingRecordId: c.receivingRecordId,
-        receivingCode: c.receivingCode || (c.receivingRecordId ? `#${c.receivingRecordId}` : '—'),
-        itemName: c.itemName || (matchingPart?.partName || 'Linh kiện'),
-        receivedAt: c.receivedAt,
-        initialQty: rawInitial,
-        remainingQty: rawInitial,
-        consumptions: [],
-        isManuallyDepleted,
-        manualDepletedAt,
-        isSparePartZeroStock
-      };
-    });
-
-    // Find withdrawals relevant to this location
-    const rackWithdrawals = allWithdrawals.filter(w => {
-      if (w.locationId != null && Number(w.locationId) === numLocId) return true;
-      if (w.receivingQuantityEntryId && boxList.some(b => b.receivingQuantityEntryId === w.receivingQuantityEntryId)) return true;
-      if (w.boxId && boxList.some(b => b.boxId === w.boxId)) return true;
-      if (w.locationId == null && (
-        boxList.some(b => b.containerName.trim().toUpperCase() === w.containerName.toUpperCase()) ||
-        boxList.some(b => b.baseName === w.baseName)
-      )) return true;
-      return false;
-    });
-
-    const pendingWithdrawals = rackWithdrawals.map(w => ({
-      ...w,
-      remainingNeed: w.pickedQty
-    }));
-
-    // Step 1: Specific box match (by receivingQuantityEntryId, boxId, or exact containerName)
-    pendingWithdrawals.forEach(w => {
-      if (w.remainingNeed <= 0) return;
-
-      let targetBox = null;
-      if (w.receivingQuantityEntryId) {
-        targetBox = boxList.find(b => b.receivingQuantityEntryId === w.receivingQuantityEntryId);
+  const getRackContainerDetails = useCallback(
+    (locId, rawContainers) => {
+      const liveLocation = locations.find((l) => Number(l.locationId) === Number(locId));
+      if (Array.isArray(liveLocation?.partStock)) {
+        return getPartStockContainers(liveLocation).map(containerStockHistory);
       }
-      if (!targetBox && w.boxId) {
-        targetBox = boxList.find(b => b.boxId === w.boxId);
+      if (!Array.isArray(rawContainers) || rawContainers.length === 0) {
+        return [];
       }
-      if (!targetBox && w.containerName) {
-        const exactMatches = boxList.filter(b => b.containerName.trim().toUpperCase() === w.containerName.trim().toUpperCase());
-        if (exactMatches.length === 1) {
-          targetBox = exactMatches[0];
+
+      const numLocId = Number(locId);
+
+      // Initialize container wrappers
+      const boxList = rawContainers.map((c, idx) => {
+        const rawInitial = Number(c.quantity) || 0;
+        const cName = (c.containerName || '').trim();
+        const baseName = cleanBaseContainerName(cName);
+        const boxId = c.receivingQuantityEntryId
+          ? String(c.receivingQuantityEntryId)
+          : `${locId}_${c.containerName}_${idx}`;
+
+        const manualKey = `${locId}_${c.receivingQuantityEntryId || c.containerName}`.toUpperCase();
+        const manualFallbackKey = `${locId}_${c.containerName}`.toUpperCase();
+        const isManuallyDepleted = !!(
+          manualDepletedMap[manualKey]?.isDepleted ||
+          manualDepletedMap[manualFallbackKey]?.isDepleted
+        );
+        const manualDepletedAt =
+          manualDepletedMap[manualKey]?.depletedAt ||
+          manualDepletedMap[manualFallbackKey]?.depletedAt;
+
+        const matchingPart = spareParts.find(
+          (sp) =>
+            Number(sp.locationId) === Number(locId) &&
+            c.itemName &&
+            (sp.partName?.toLowerCase().includes(c.itemName.toLowerCase()) ||
+              c.itemName.toLowerCase().includes(sp.partName?.toLowerCase())),
+        );
+        const isSparePartZeroStock = matchingPart && matchingPart.stockQuantity === 0;
+
+        return {
+          raw: c,
+          boxId,
+          receivingQuantityEntryId: c.receivingQuantityEntryId
+            ? Number(c.receivingQuantityEntryId)
+            : null,
+          containerName: c.containerName,
+          baseName,
+          boxCode: c.boxCode || extractBoxCode(c.notes) || c.containerName,
+          notes: c.notes,
+          receivingRecordId: c.receivingRecordId,
+          receivingCode: c.receivingCode || (c.receivingRecordId ? `#${c.receivingRecordId}` : '—'),
+          itemName: c.itemName || matchingPart?.partName || 'Linh kiện',
+          receivedAt: c.receivedAt,
+          initialQty: rawInitial,
+          remainingQty: rawInitial,
+          consumptions: [],
+          isManuallyDepleted,
+          manualDepletedAt,
+          isSparePartZeroStock,
+        };
+      });
+
+      // Find withdrawals relevant to this location
+      const rackWithdrawals = allWithdrawals.filter((w) => {
+        if (w.locationId != null && Number(w.locationId) === numLocId) {
+          return true;
         }
-      }
-
-      if (targetBox) {
-        const take = Math.min(w.remainingNeed, Math.max(0, targetBox.remainingQty));
-        const recordedQty = take > 0 ? take : w.remainingNeed;
-        targetBox.consumptions.push({
-          repairOrderId: w.repairOrderId,
-          slipCode: w.slipCode,
-          technician: w.technician,
-          partName: w.partName,
-          initialPickedQty: Number(w.pickedQty) || recordedQty,
-          pickedQty: w.usedQuantity != null ? Number(w.usedQuantity) : recordedQty,
-          usedQuantity: w.usedQuantity,
-          returnedQuantity: Number(w.returnedQuantity) || 0,
-          date: w.date,
-          returnedAt: w.returnedAt,
-          isDepleted: w.isDepleted,
-          status: w.status
-        });
-        targetBox.remainingQty = Math.max(0, targetBox.remainingQty - recordedQty);
-        w.remainingNeed -= recordedQty;
-      }
-    });
-
-    // Step 2: Sequential (FIFO) allocation across candidate boxes on this rack for unassigned/generic withdrawals
-    pendingWithdrawals.forEach(w => {
-      if (w.remainingNeed <= 0) return;
-
-      const candidateBoxes = boxList.filter(b => {
-        if (b.baseName && w.baseName && b.baseName === w.baseName) return true;
-        if (b.itemName && w.partName && (
-          b.itemName.toLowerCase().includes(w.partName.toLowerCase()) ||
-          w.partName.toLowerCase().includes(b.itemName.toLowerCase())
-        )) return true;
+        if (
+          w.receivingQuantityEntryId &&
+          boxList.some((b) => b.receivingQuantityEntryId === w.receivingQuantityEntryId)
+        ) {
+          return true;
+        }
+        if (w.boxId && boxList.some((b) => b.boxId === w.boxId)) {
+          return true;
+        }
+        if (
+          w.locationId == null &&
+          (boxList.some(
+            (b) => b.containerName.trim().toUpperCase() === w.containerName.toUpperCase(),
+          ) ||
+            boxList.some((b) => b.baseName === w.baseName))
+        ) {
+          return true;
+        }
         return false;
       });
 
-      for (const b of candidateBoxes) {
-        if (w.remainingNeed <= 0) break;
-        if (b.remainingQty <= 0) continue;
+      const pendingWithdrawals = rackWithdrawals.map((w) => ({
+        ...w,
+        remainingNeed: w.pickedQty,
+      }));
 
-        const take = Math.min(b.remainingQty, w.remainingNeed);
-        b.consumptions.push({
-          repairOrderId: w.repairOrderId,
-          slipCode: w.slipCode,
-          technician: w.technician,
-          partName: w.partName,
-          initialPickedQty: Number(w.pickedQty) || take,
-          pickedQty: w.usedQuantity != null ? Number(w.usedQuantity) : take,
-          usedQuantity: w.usedQuantity,
-          returnedQuantity: Number(w.returnedQuantity) || 0,
-          date: w.date,
-          returnedAt: w.returnedAt,
-          isDepleted: take === b.remainingQty || w.isDepleted,
-          status: w.status
+      // Step 1: Specific box match (by receivingQuantityEntryId, boxId, or exact containerName)
+      pendingWithdrawals.forEach((w) => {
+        if (w.remainingNeed <= 0) {
+          return;
+        }
+
+        let targetBox = null;
+        if (w.receivingQuantityEntryId) {
+          targetBox = boxList.find(
+            (b) => b.receivingQuantityEntryId === w.receivingQuantityEntryId,
+          );
+        }
+        if (!targetBox && w.boxId) {
+          targetBox = boxList.find((b) => b.boxId === w.boxId);
+        }
+        if (!targetBox && w.containerName) {
+          const exactMatches = boxList.filter(
+            (b) => b.containerName.trim().toUpperCase() === w.containerName.trim().toUpperCase(),
+          );
+          if (exactMatches.length === 1) {
+            targetBox = exactMatches[0];
+          }
+        }
+
+        if (targetBox) {
+          const take = Math.min(w.remainingNeed, Math.max(0, targetBox.remainingQty));
+          const recordedQty = take > 0 ? take : w.remainingNeed;
+          targetBox.consumptions.push({
+            repairOrderId: w.repairOrderId,
+            slipCode: w.slipCode,
+            technician: w.technician,
+            partName: w.partName,
+            initialPickedQty: Number(w.pickedQty) || recordedQty,
+            pickedQty: w.usedQuantity != null ? Number(w.usedQuantity) : recordedQty,
+            usedQuantity: w.usedQuantity,
+            returnedQuantity: Number(w.returnedQuantity) || 0,
+            date: w.date,
+            returnedAt: w.returnedAt,
+            isDepleted: w.isDepleted,
+            status: w.status,
+          });
+          targetBox.remainingQty = Math.max(0, targetBox.remainingQty - recordedQty);
+          w.remainingNeed -= recordedQty;
+        }
+      });
+
+      // Step 2: Sequential (FIFO) allocation across candidate boxes on this rack for unassigned/generic withdrawals
+      pendingWithdrawals.forEach((w) => {
+        if (w.remainingNeed <= 0) {
+          return;
+        }
+
+        const candidateBoxes = boxList.filter((b) => {
+          if (b.baseName && w.baseName && b.baseName === w.baseName) {
+            return true;
+          }
+          if (
+            b.itemName &&
+            w.partName &&
+            (b.itemName.toLowerCase().includes(w.partName.toLowerCase()) ||
+              w.partName.toLowerCase().includes(b.itemName.toLowerCase()))
+          ) {
+            return true;
+          }
+          return false;
         });
-        b.remainingQty -= take;
-        w.remainingNeed -= take;
-      }
 
-      if (w.remainingNeed > 0 && candidateBoxes.length > 0) {
-        const firstBox = candidateBoxes[0];
-        firstBox.consumptions.push({
-          repairOrderId: w.repairOrderId,
-          slipCode: w.slipCode,
-          technician: w.technician,
-          partName: w.partName,
-          initialPickedQty: Number(w.pickedQty) || w.remainingNeed,
-          pickedQty: w.usedQuantity != null ? Number(w.usedQuantity) : w.remainingNeed,
-          usedQuantity: w.usedQuantity,
-          returnedQuantity: Number(w.returnedQuantity) || 0,
-          date: w.date,
-          returnedAt: w.returnedAt,
-          isDepleted: true,
-          status: w.status
+        for (const b of candidateBoxes) {
+          if (w.remainingNeed <= 0) {
+            break;
+          }
+          if (b.remainingQty <= 0) {
+            continue;
+          }
+
+          const take = Math.min(b.remainingQty, w.remainingNeed);
+          b.consumptions.push({
+            repairOrderId: w.repairOrderId,
+            slipCode: w.slipCode,
+            technician: w.technician,
+            partName: w.partName,
+            initialPickedQty: Number(w.pickedQty) || take,
+            pickedQty: w.usedQuantity != null ? Number(w.usedQuantity) : take,
+            usedQuantity: w.usedQuantity,
+            returnedQuantity: Number(w.returnedQuantity) || 0,
+            date: w.date,
+            returnedAt: w.returnedAt,
+            isDepleted: take === b.remainingQty || w.isDepleted,
+            status: w.status,
+          });
+          b.remainingQty -= take;
+          w.remainingNeed -= take;
+        }
+
+        if (w.remainingNeed > 0 && candidateBoxes.length > 0) {
+          const firstBox = candidateBoxes[0];
+          firstBox.consumptions.push({
+            repairOrderId: w.repairOrderId,
+            slipCode: w.slipCode,
+            technician: w.technician,
+            partName: w.partName,
+            initialPickedQty: Number(w.pickedQty) || w.remainingNeed,
+            pickedQty: w.usedQuantity != null ? Number(w.usedQuantity) : w.remainingNeed,
+            usedQuantity: w.usedQuantity,
+            returnedQuantity: Number(w.returnedQuantity) || 0,
+            date: w.date,
+            returnedAt: w.returnedAt,
+            isDepleted: true,
+            status: w.status,
+          });
+          firstBox.remainingQty = Math.max(0, firstBox.remainingQty - w.remainingNeed);
+          w.remainingNeed = 0;
+        }
+      });
+
+      // Finalize each container detail object
+      return boxList.map((b) => {
+        let finalRemaining = b.remainingQty;
+        if (b.isSparePartZeroStock || b.isManuallyDepleted) {
+          finalRemaining = 0;
+        }
+        finalRemaining = Math.max(0, finalRemaining);
+
+        const totalPicked = b.consumptions.reduce(
+          (sum, u) => sum + (Number(u.initialPickedQty ?? u.pickedQty) || 0),
+          0,
+        );
+        const totalReturned = b.consumptions.reduce(
+          (sum, u) => sum + (Number(u.returnedQuantity) || 0),
+          0,
+        );
+        const hasDepletedFlag = b.consumptions.some((u) => u.isDepleted);
+        const isDepleted =
+          finalRemaining <= 0 || b.isManuallyDepleted || (hasDepletedFlag && finalRemaining <= 0);
+
+        const depletedAt = b.manualDepletedAt || null;
+        const legacyHistory = containerStockHistory({
+          receivedQuantity: b.initialQty,
+          quantity: finalRemaining,
+          withdrawals: b.consumptions.map((u) => ({
+            ...u,
+            quantity: u.initialPickedQty ?? u.pickedQty,
+            technicianName: u.technician,
+            issuedAt: u.date,
+          })),
         });
-        firstBox.remainingQty = Math.max(0, firstBox.remainingQty - w.remainingNeed);
-        w.remainingNeed = 0;
-      }
-    });
 
-    // Finalize each container detail object
-    return boxList.map(b => {
-      let finalRemaining = b.remainingQty;
-      if (b.isSparePartZeroStock || b.isManuallyDepleted) {
-        finalRemaining = 0;
-      }
-      finalRemaining = Math.max(0, finalRemaining);
-
-      const totalPicked = b.consumptions.reduce((sum, u) => sum + (Number(u.initialPickedQty ?? u.pickedQty) || 0), 0);
-      const totalReturned = b.consumptions.reduce((sum, u) => sum + (Number(u.returnedQuantity) || 0), 0);
-      const hasDepletedFlag = b.consumptions.some(u => u.isDepleted);
-      const isDepleted = finalRemaining <= 0 || b.isManuallyDepleted || (hasDepletedFlag && finalRemaining <= 0);
-
-      const depletedAt = b.manualDepletedAt || null;
-      const legacyHistory = containerStockHistory({ receivedQuantity: b.initialQty, quantity: finalRemaining,
-        withdrawals: b.consumptions.map(u => ({ ...u, quantity: u.initialPickedQty ?? u.pickedQty,
-          technicianName: u.technician, issuedAt: u.date })) });
-
-      return {
-        ...legacyHistory,
-        boxId: b.boxId,
-        receivingQuantityEntryId: b.receivingQuantityEntryId,
-        containerName: b.containerName,
-        boxCode: b.boxCode,
-        receivingRecordId: b.receivingRecordId,
-        receivingCode: b.receivingCode,
-        itemName: b.itemName,
-        receivedAt: b.receivedAt,
-        initialQty: b.initialQty,
-        consumedQty: b.consumptions.reduce((sum, u) => sum + (Number(u.usedQuantity) || 0), 0),
-        depletionReason: b.isManuallyDepleted ? "Đánh dấu hết thủ công; chưa xác định nguyên nhân." : "Dữ liệu cũ chưa đủ chứng từ để xác định nguyên nhân hết hàng.",
-        totalPicked,
-        totalReturned,
-        remainingQty: finalRemaining,
-        isDepleted,
-        depletedAt,
-        consumptions: b.consumptions,
-        isManuallyDepleted: b.isManuallyDepleted
-      };
-    });
-  }, [allWithdrawals, manualDepletedMap, spareParts, locations]);
+        return {
+          ...legacyHistory,
+          boxId: b.boxId,
+          receivingQuantityEntryId: b.receivingQuantityEntryId,
+          containerName: b.containerName,
+          boxCode: b.boxCode,
+          receivingRecordId: b.receivingRecordId,
+          receivingCode: b.receivingCode,
+          itemName: b.itemName,
+          receivedAt: b.receivedAt,
+          initialQty: b.initialQty,
+          consumedQty: b.consumptions.reduce((sum, u) => sum + (Number(u.usedQuantity) || 0), 0),
+          depletionReason: b.isManuallyDepleted
+            ? 'Đánh dấu hết thủ công; chưa xác định nguyên nhân.'
+            : 'Dữ liệu cũ chưa đủ chứng từ để xác định nguyên nhân hết hàng.',
+          totalPicked,
+          totalReturned,
+          remainingQty: finalRemaining,
+          isDepleted,
+          depletedAt,
+          consumptions: b.consumptions,
+          isManuallyDepleted: b.isManuallyDepleted,
+        };
+      });
+    },
+    [allWithdrawals, manualDepletedMap, spareParts, locations],
+  );
 
   // Backward-compatible wrapper for single container lookup
   const getContainerDetail = (locId, c) => {
@@ -822,33 +1084,35 @@ export default function WarehouseLocation() {
 
   // Split locations by type (only active locations)
   const instrumentLocations = useMemo(() => {
-    return locations
-      .filter(l => l.isActive !== false)
-      .filter(isInstrumentOrAccessoryLocation);
+    return locations.filter((l) => l.isActive !== false).filter(isInstrumentOrAccessoryLocation);
   }, [locations]);
 
   const sparePartLocations = useMemo(() => {
     return locations
-      .filter(l => l.isActive !== false)
-      .filter(l => (l.locationType || '').toUpperCase() === 'SPARE_PART');
+      .filter((l) => l.isActive !== false)
+      .filter((l) => (l.locationType || '').toUpperCase() === 'SPARE_PART');
   }, [locations]);
 
   const instrumentLayoutLocations = useMemo(() => {
-    const activeIds = new Set(instrumentLocations.map(loc => loc.locationId));
+    const activeIds = new Set(instrumentLocations.map((loc) => loc.locationId));
     return [
       ...instrumentLocations,
-      ...archivedCellsInActiveRows(instrumentLocations, archivedInstrumentLocations, getInstrumentZoneName)
-        .filter(loc => !activeIds.has(loc.locationId)),
+      ...archivedCellsInActiveRows(
+        instrumentLocations,
+        archivedInstrumentLocations,
+        getInstrumentZoneName,
+      ).filter((loc) => !activeIds.has(loc.locationId)),
     ];
   }, [instrumentLocations, archivedInstrumentLocations]);
 
   // Current list based on active tab
-  const currentLocations = activeTab === 'INSTRUMENT' ? instrumentLayoutLocations : sparePartLocations;
+  const currentLocations =
+    activeTab === 'INSTRUMENT' ? instrumentLayoutLocations : sparePartLocations;
 
   // Filtered by search and row/zone
   const filteredLocations = useMemo(() => {
-    return currentLocations.filter(loc => {
-      const matchSearch = 
+    return currentLocations.filter((loc) => {
+      const matchSearch =
         !searchTerm.trim() ||
         (loc.locationCode && loc.locationCode.toLowerCase().includes(searchTerm.toLowerCase())) ||
         (loc.locationName && loc.locationName.toLowerCase().includes(searchTerm.toLowerCase())) ||
@@ -858,9 +1122,9 @@ export default function WarehouseLocation() {
 
       const groupValue = activeTab === 'INSTRUMENT' ? getInstrumentZoneName(loc) : loc.zone;
       const matchGroup = !selectedZoneFilter || groupValue === selectedZoneFilter;
-      const matchCategory = !selectedCategoryFilter || (
-        activeTab === 'INSTRUMENT' && getCategoryKey(loc) === selectedCategoryFilter
-      );
+      const matchCategory =
+        !selectedCategoryFilter ||
+        (activeTab === 'INSTRUMENT' && getCategoryKey(loc) === selectedCategoryFilter);
       return matchSearch && matchGroup && matchCategory;
     });
   }, [currentLocations, searchTerm, selectedZoneFilter, selectedCategoryFilter, activeTab]);
@@ -868,65 +1132,83 @@ export default function WarehouseLocation() {
   // Distinct zones for instruments and spare parts.
   const availableGroups = useMemo(() => {
     const set = new Set();
-    currentLocations.forEach(l => {
+    currentLocations.forEach((l) => {
       const value = activeTab === 'INSTRUMENT' ? getInstrumentZoneName(l) : l.zone;
-      if (value) set.add(value);
+      if (value) {
+        set.add(value);
+      }
     });
     return Array.from(set).sort((a, b) => a.localeCompare(b, 'vi', { numeric: true }));
   }, [currentLocations, activeTab]);
 
   const availableInstrumentZones = useMemo(() => {
     const set = new Set();
-    instrumentLayoutLocations.forEach(l => {
+    instrumentLayoutLocations.forEach((l) => {
       const z = getInstrumentZoneName(l);
-      if (z) set.add(z);
+      if (z) {
+        set.add(z);
+      }
     });
     return Array.from(set).sort((a, b) => a.localeCompare(b, 'vi', { numeric: true }));
   }, [instrumentLayoutLocations]);
 
   const availableInstrumentAisles = useMemo(() => {
     const set = new Set();
-    instrumentLayoutLocations.forEach(l => {
+    instrumentLayoutLocations.forEach((l) => {
       const a = (l.aisle || '').trim();
-      if (a) set.add(a);
+      if (a) {
+        set.add(a);
+      }
     });
     return Array.from(set).sort((a, b) => a.localeCompare(b, 'vi', { numeric: true }));
   }, [instrumentLayoutLocations]);
 
   const searchableGroups = useMemo(() => {
     const query = normalizeSearchText(groupFilterSearch.trim());
-    if (!query) return availableGroups;
-    return availableGroups.filter(group => normalizeSearchText(group).includes(query));
+    if (!query) {
+      return availableGroups;
+    }
+    return availableGroups.filter((group) => normalizeSearchText(group).includes(query));
   }, [availableGroups, groupFilterSearch]);
 
   // Helpers to get items associated with a location
   const getInstrumentsAtLocation = (locId) => {
-    return instruments.filter(i => Number(i.locationId) === Number(locId));
+    return instruments.filter((i) => Number(i.locationId) === Number(locId));
   };
   const isInstrumentCellUnavailable = (location) =>
     Boolean(location.instrumentHold) || getInstrumentsAtLocation(location.locationId).length > 0;
 
   const getAccessoriesAtLocation = (locId) => {
-    return accessories.filter(a => Number(a.locationId) === Number(locId));
+    return accessories.filter((a) => Number(a.locationId) === Number(locId));
   };
 
   const getSparePartsAtLocation = (locId) => {
-    const location = locations.find(l => Number(l.locationId) === Number(locId));
-    const directParts = spareParts.filter(sp => {
+    const location = locations.find((l) => Number(l.locationId) === Number(locId));
+    const directParts = spareParts.filter((sp) => {
       const partLocId = sp.locationId != null ? sp.locationId : sp.LocationId;
-      return Number(partLocId) === Number(locId) ||
-        (location && (sp.locationCode || sp.LocationCode) && (sp.locationCode || sp.LocationCode) === location.locationCode);
+      return (
+        Number(partLocId) === Number(locId) ||
+        (location &&
+          (sp.locationCode || sp.LocationCode) &&
+          (sp.locationCode || sp.LocationCode) === location.locationCode)
+      );
     });
 
     if (Array.isArray(location?.partStock) && location.partStock.length > 0) {
       const quantities = new Map();
-      location.partStock.forEach(s => quantities.set(s.sparePartId, (quantities.get(s.sparePartId) || 0) + s.remainingQuantity));
-      const fromPartStock = [...quantities].filter(([, quantity]) => quantity > 0).map(([id, quantity]) => ({
-        ...spareParts.find(p => (p.sparePartId || p.SparePartId) === id), sparePartId: id, stockQuantity: quantity,
-      }));
+      location.partStock.forEach((s) =>
+        quantities.set(s.sparePartId, (quantities.get(s.sparePartId) || 0) + s.remainingQuantity),
+      );
+      const fromPartStock = [...quantities]
+        .filter(([, quantity]) => quantity > 0)
+        .map(([id, quantity]) => ({
+          ...spareParts.find((p) => (p.sparePartId || p.SparePartId) === id),
+          sparePartId: id,
+          stockQuantity: quantity,
+        }));
       const mergedMap = new Map();
-      directParts.forEach(p => mergedMap.set(p.sparePartId || p.SparePartId, p));
-      fromPartStock.forEach(p => mergedMap.set(p.sparePartId || p.SparePartId, p));
+      directParts.forEach((p) => mergedMap.set(p.sparePartId || p.SparePartId, p));
+      fromPartStock.forEach((p) => mergedMap.set(p.sparePartId || p.SparePartId, p));
       return Array.from(mergedMap.values());
     }
 
@@ -935,38 +1217,48 @@ export default function WarehouseLocation() {
 
   // Selected Location & its stored items
   const selectedLocation = useMemo(() => {
-    if (!selectedLocationId) return null;
-    return locations.find(l => Number(l.locationId) === Number(selectedLocationId)) || null;
+    if (!selectedLocationId) {
+      return null;
+    }
+    return locations.find((l) => Number(l.locationId) === Number(selectedLocationId)) || null;
   }, [selectedLocationId, locations]);
 
   const selectedLocationInstruments = useMemo(() => {
-    if (!selectedLocation) return [];
+    if (!selectedLocation) {
+      return [];
+    }
     return getInstrumentsAtLocation(selectedLocation.locationId);
   }, [selectedLocation, instruments]);
 
   const selectedLocationAccessories = useMemo(() => {
-    if (!selectedLocation) return [];
+    if (!selectedLocation) {
+      return [];
+    }
     return getAccessoriesAtLocation(selectedLocation.locationId);
   }, [selectedLocation, accessories]);
 
   const selectedLocationSpareParts = useMemo(() => {
-    if (!selectedLocation) return [];
+    if (!selectedLocation) {
+      return [];
+    }
     return getSparePartsAtLocation(selectedLocation.locationId);
   }, [selectedLocation, spareParts]);
 
   // Containers (thùng hàng) placed on the selected location: all, active (chưa hết) and depleted (đã hết)
   const selectedLocationAllContainers = useMemo(() => {
-    if (!selectedLocation) return [];
+    if (!selectedLocation) {
+      return [];
+    }
     const containers = getPartStockContainers(selectedLocation);
     return getRackContainerDetails(selectedLocation.locationId, containers);
   }, [selectedLocation, getRackContainerDetails]);
 
   const selectedLocationActiveContainers = useMemo(() => {
-    return selectedLocationAllContainers.filter(c => !c.isDepleted);
+    return selectedLocationAllContainers.filter((c) => !c.isDepleted);
   }, [selectedLocationAllContainers]);
 
   const selectedLocationDepletedContainers = useMemo(() => {
-    return selectedLocationAllContainers.filter(c => c.isDepleted);
+    return selectedLocationAllContainers.filter((c) => c.isDepleted);
   }, [selectedLocationAllContainers]);
 
   // Backward compatibility alias for selectedLocationContainers
@@ -984,7 +1276,9 @@ export default function WarehouseLocation() {
   };
 
   useEffect(() => {
-    if (!isModalOpen || !selectedLocationId) return undefined;
+    if (!isModalOpen || !selectedLocationId) {
+      return undefined;
+    }
 
     const previousOverflow = document.body.style.overflow;
     const handleEscape = (event) => {
@@ -1005,43 +1299,61 @@ export default function WarehouseLocation() {
   // KPI Calculations
   const instrumentKpis = useMemo(() => {
     const total = instrumentLocations.length;
-    const occupied = instrumentLocations.filter(l => isInstrumentCellUnavailable(l)).length;
+    const occupied = instrumentLocations.filter((l) => isInstrumentCellUnavailable(l)).length;
     const empty = total - occupied;
-    const totalStored = instrumentLocations.reduce((sum, l) => sum + getInstrumentsAtLocation(l.locationId).length, 0);
+    const totalStored = instrumentLocations.reduce(
+      (sum, l) => sum + getInstrumentsAtLocation(l.locationId).length,
+      0,
+    );
     const zonesCount = new Set(instrumentLocations.map(getInstrumentZoneName)).size;
-    const aislesCount = new Set(instrumentLocations.map(l => `${getInstrumentZoneName(l)}_${l.aisle || ''}`)).size;
+    const aislesCount = new Set(
+      instrumentLocations.map((l) => `${getInstrumentZoneName(l)}_${l.aisle || ''}`),
+    ).size;
     return { total, occupied, empty, totalStored, zonesCount, aislesCount };
   }, [instrumentLocations, instruments]);
 
   const sparePartKpis = useMemo(() => {
     const totalRacks = sparePartLocations.length;
-    const occupiedRacks = sparePartLocations.filter(l => {
+    const occupiedRacks = sparePartLocations.filter((l) => {
       const parts = getSparePartsAtLocation(l.locationId);
       const allContainers = Array.isArray(l.containers) ? l.containers : [];
       const details = getRackContainerDetails(l.locationId, allContainers);
-      const activeContainers = details.filter(c => !c.isDepleted);
+      const activeContainers = details.filter((c) => !c.isDepleted);
       return parts.length > 0 || activeContainers.length > 0;
     }).length;
     const emptyRacks = totalRacks - occupiedRacks;
     const totalActiveContainers = sparePartLocations.reduce((sum, l) => {
       const allContainers = Array.isArray(l.containers) ? l.containers : [];
       const details = getRackContainerDetails(l.locationId, allContainers);
-      return sum + details.filter(c => !c.isDepleted).length;
+      return sum + details.filter((c) => !c.isDepleted).length;
     }, 0);
-    const liveStock = sparePartLocations.flatMap(l => l.partStock || []).filter(s => s.remainingQuantity > 0);
-    const storedPartsCount = new Set(liveStock.map(s => s.sparePartId)).size;
+    const liveStock = sparePartLocations
+      .flatMap((l) => l.partStock || [])
+      .filter((s) => s.remainingQuantity > 0);
+    const storedPartsCount = new Set(liveStock.map((s) => s.sparePartId)).size;
     const totalUnits = liveStock.reduce((sum, s) => sum + s.remainingQuantity, 0);
-    const zonesCount = new Set(sparePartLocations.map(l => l.zone || "Chưa phân khu")).size;
-    const aislesCount = new Set(sparePartLocations.map(l => `${l.zone}_${l.aisle}`)).size;
-    return { totalRacks, occupiedRacks, emptyRacks, totalContainers: totalActiveContainers, storedPartsCount, totalUnits, zonesCount, aislesCount };
+    const zonesCount = new Set(sparePartLocations.map((l) => l.zone || 'Chưa phân khu')).size;
+    const aislesCount = new Set(sparePartLocations.map((l) => `${l.zone}_${l.aisle}`)).size;
+    return {
+      totalRacks,
+      occupiedRacks,
+      emptyRacks,
+      totalContainers: totalActiveContainers,
+      storedPartsCount,
+      totalUnits,
+      zonesCount,
+      aislesCount,
+    };
   }, [sparePartLocations, spareParts, getRackContainerDetails]);
 
   // Instrument layout: Zone (Khu vực) -> Aisle (Dãy) -> Cells (Ô)
   const instrumentHierarchy = useMemo(() => {
     const zoneMap = new Map();
-    filteredLocations.forEach(loc => {
+    filteredLocations.forEach((loc) => {
       const zoneName = getInstrumentZoneName(loc);
-      if (!zoneMap.has(zoneName)) zoneMap.set(zoneName, []);
+      if (!zoneMap.has(zoneName)) {
+        zoneMap.set(zoneName, []);
+      }
       zoneMap.get(zoneName).push(loc);
     });
 
@@ -1052,32 +1364,44 @@ export default function WarehouseLocation() {
       const isNoCell = !catConfig.hasCells;
 
       const aisleMap = new Map();
-      zoneLocs.forEach(loc => {
-        const aisleName = isNoCell ? zoneName : loc.aisle || "Dãy chung";
-        if (!aisleMap.has(aisleName)) aisleMap.set(aisleName, []);
+      zoneLocs.forEach((loc) => {
+        const aisleName = isNoCell ? zoneName : loc.aisle || 'Dãy chung';
+        if (!aisleMap.has(aisleName)) {
+          aisleMap.set(aisleName, []);
+        }
         aisleMap.get(aisleName).push(loc);
       });
 
       const aisles = [];
       aisleMap.forEach((aisleLocs, aisleName) => {
         const sortedAisleLocs = [...aisleLocs].sort((a, b) => {
-          if (isInstrumentRowPlaceholder(a)) return 1;
-          if (isInstrumentRowPlaceholder(b)) return -1;
+          if (isInstrumentRowPlaceholder(a)) {
+            return 1;
+          }
+          if (isInstrumentRowPlaceholder(b)) {
+            return -1;
+          }
 
           const aSequence = getInstrumentCellSequence(a);
           const bSequence = getInstrumentCellSequence(b);
           if (aSequence !== null && bSequence !== null && aSequence !== bSequence) {
             return aSequence - bSequence;
           }
-          if (aSequence !== null && bSequence === null) return -1;
-          if (aSequence === null && bSequence !== null) return 1;
+          if (aSequence !== null && bSequence === null) {
+            return -1;
+          }
+          if (aSequence === null && bSequence !== null) {
+            return 1;
+          }
 
           const labelDifference = (a.rack || a.locationCode || '').localeCompare(
             b.rack || b.locationCode || '',
             'vi',
-            { numeric: true }
+            { numeric: true },
           );
-          if (labelDifference !== 0) return labelDifference;
+          if (labelDifference !== 0) {
+            return labelDifference;
+          }
 
           return Number(a.locationId || 0) - Number(b.locationId || 0);
         });
@@ -1107,12 +1431,16 @@ export default function WarehouseLocation() {
   // Grouping for Spare Part view: Zone -> Aisle -> Racks (Locations)
   const sparePartHierarchy = useMemo(() => {
     const tree = {};
-    filteredLocations.forEach(loc => {
-      const zoneKey = loc.zone || "Khu vực chung";
-      const aisleKey = loc.aisle || "Dãy chung";
+    filteredLocations.forEach((loc) => {
+      const zoneKey = loc.zone || 'Khu vực chung';
+      const aisleKey = loc.aisle || 'Dãy chung';
 
-      if (!tree[zoneKey]) tree[zoneKey] = {};
-      if (!tree[zoneKey][aisleKey]) tree[zoneKey][aisleKey] = [];
+      if (!tree[zoneKey]) {
+        tree[zoneKey] = {};
+      }
+      if (!tree[zoneKey][aisleKey]) {
+        tree[zoneKey][aisleKey] = [];
+      }
 
       tree[zoneKey][aisleKey].push(loc);
     });
@@ -1121,16 +1449,18 @@ export default function WarehouseLocation() {
 
   // Container history list & metrics for historyModalRack
   const modalContainerList = useMemo(() => {
-    if (!historyModalRack) return [];
+    if (!historyModalRack) {
+      return [];
+    }
     return getRackContainerDetails(historyModalRack.locationId, historyModalRack.containers);
   }, [historyModalRack, getRackContainerDetails]);
 
   const modalActiveList = useMemo(() => {
-    return modalContainerList.filter(c => !c.isDepleted);
+    return modalContainerList.filter((c) => !c.isDepleted);
   }, [modalContainerList]);
 
   const modalDepletedList = useMemo(() => {
-    return modalContainerList.filter(c => c.isDepleted);
+    return modalContainerList.filter((c) => c.isDepleted);
   }, [modalContainerList]);
 
   const modalTotalInitial = useMemo(() => {
@@ -1158,11 +1488,12 @@ export default function WarehouseLocation() {
     }
     if (historySearchTerm.trim()) {
       const q = historySearchTerm.trim().toLowerCase();
-      list = list.filter(c => 
-        (c.boxCode && c.boxCode.toLowerCase().includes(q)) ||
-        (c.containerName && c.containerName.toLowerCase().includes(q)) ||
-        (c.itemName && c.itemName.toLowerCase().includes(q)) ||
-        (c.receivingCode && c.receivingCode.toLowerCase().includes(q))
+      list = list.filter(
+        (c) =>
+          (c.boxCode && c.boxCode.toLowerCase().includes(q)) ||
+          (c.containerName && c.containerName.toLowerCase().includes(q)) ||
+          (c.itemName && c.itemName.toLowerCase().includes(q)) ||
+          (c.receivingCode && c.receivingCode.toLowerCase().includes(q)),
       );
     }
     return list;
@@ -1170,39 +1501,64 @@ export default function WarehouseLocation() {
 
   // Open modal with a specific type and optionally preselect an instrument zone or aisle.
   const openCreateModal = (type = activeTab, options = {}) => {
-    const { rowName = '', intent = 'CELL', zoneName = '', aisleName = '', rackName = '', category = null } = options;
-    const rackCells = type === 'SPARE_PART' && rackName
-      ? sparePartLocations.filter(loc => (loc.zone || '') === zoneName && (loc.aisle || '') === aisleName && (loc.rack || '') === rackName)
-      : [];
+    const {
+      rowName = '',
+      intent = 'CELL',
+      zoneName = '',
+      aisleName = '',
+      rackName = '',
+      category = null,
+    } = options;
+    const rackCells =
+      type === 'SPARE_PART' && rackName
+        ? sparePartLocations.filter(
+            (loc) =>
+              (loc.zone || '') === zoneName &&
+              (loc.aisle || '') === aisleName &&
+              (loc.rack || '') === rackName,
+          )
+        : [];
     const nextCellNumber = rackCells.length + 1;
     const cleanAisle = (aisleName || rowName || '').replace(/[^a-zA-Z0-9]/g, '').toUpperCase();
     const cleanRack = rackName.replace(/[^a-zA-Z0-9]/g, '').toUpperCase();
-    const spareCellCode = intent === 'SP_CELL' ? `LK-A${cleanAisle}-R${cleanRack}-O${String(nextCellNumber).padStart(2, '0')}` : '';
+    const spareCellCode =
+      intent === 'SP_CELL'
+        ? `LK-A${cleanAisle}-R${cleanRack}-O${String(nextCellNumber).padStart(2, '0')}`
+        : '';
 
     let targetZone = zoneName;
     let resolvedCategory = category;
 
     if (!resolvedCategory && type === 'INSTRUMENT' && targetZone) {
-      const existingInZone = instrumentLayoutLocations.find(l =>
-        getInstrumentZoneName(l).localeCompare(targetZone, 'vi', { sensitivity: 'base' }) === 0
+      const existingInZone = instrumentLayoutLocations.find(
+        (l) =>
+          getInstrumentZoneName(l).localeCompare(targetZone, 'vi', { sensitivity: 'base' }) === 0,
       );
-      if (existingInZone) resolvedCategory = getCategoryKey(existingInZone);
-    }
-    if (!resolvedCategory && type === 'INSTRUMENT' && rowName) {
-      const existingLoc = instrumentLayoutLocations.find(l => (l.aisle || '').localeCompare(rowName, 'vi', { sensitivity: 'base' }) === 0);
-      if (existingLoc) {
-        resolvedCategory = getCategoryKey(existingLoc);
-        if (!targetZone) targetZone = getInstrumentZoneName(existingLoc);
+      if (existingInZone) {
+        resolvedCategory = getCategoryKey(existingInZone);
       }
     }
-    if (!resolvedCategory) resolvedCategory = 'ACOUSTIC';
+    if (!resolvedCategory && type === 'INSTRUMENT' && rowName) {
+      const existingLoc = instrumentLayoutLocations.find(
+        (l) => (l.aisle || '').localeCompare(rowName, 'vi', { sensitivity: 'base' }) === 0,
+      );
+      if (existingLoc) {
+        resolvedCategory = getCategoryKey(existingLoc);
+        if (!targetZone) {
+          targetZone = getInstrumentZoneName(existingLoc);
+        }
+      }
+    }
+    if (!resolvedCategory) {
+      resolvedCategory = 'ACOUSTIC';
+    }
     if (type === 'INSTRUMENT' && !targetZone) {
       targetZone = `Khu vực ${CATEGORY_CONFIG[resolvedCategory]?.label || 'Đàn cơ'}`;
     }
 
     const targetAisle = aisleName || rowName || '';
 
-    setError("");
+    setError('');
     setForm({
       ...initialForm,
       locationType: type,
@@ -1210,42 +1566,49 @@ export default function WarehouseLocation() {
       zone: type === 'INSTRUMENT' ? targetZone : zoneName,
       aisle: targetAisle,
       rack: type === 'SPARE_PART' ? rackName : '',
-      cellCount: type === 'INSTRUMENT' ? (CATEGORY_CONFIG[resolvedCategory]?.hasCells ? 10 : '') : '',
+      cellCount:
+        type === 'INSTRUMENT' ? (CATEGORY_CONFIG[resolvedCategory]?.hasCells ? 10 : '') : '',
       locationCode: intent === 'SP_RACK' ? `AUTO-LK-${crypto.randomUUID()}` : spareCellCode,
       locationName: spareCellCode
         ? `Ô ${String(nextCellNumber).padStart(2, '0')} - Kệ ${rackName}`
-        : (type === 'SPARE_PART' ? getSuggestedRackName({ rack: rackName, aisle: targetAisle, zone: zoneName }) : ''),
+        : type === 'SPARE_PART'
+          ? getSuggestedRackName({ rack: rackName, aisle: targetAisle, zone: zoneName })
+          : '',
       description: '',
       restoreLocationId: null,
     });
     setCreateIntent(intent);
-    if (intent === 'BULK') setBulkQuantity(5);
+    if (intent === 'BULK') {
+      setBulkQuantity(5);
+    }
     setIsCreateOpen(true);
   };
 
   const buildInstrumentCellPayloads = (zoneName, aisleName, quantity, categoryKey = 'ACOUSTIC') => {
-    const rawZone = String(zoneName || '').trim() || `Khu vực ${CATEGORY_CONFIG[categoryKey]?.label || 'Đàn cơ'}`;
+    const rawZone =
+      String(zoneName || '').trim() || `Khu vực ${CATEGORY_CONFIG[categoryKey]?.label || 'Đàn cơ'}`;
     const rawAisle = String(aisleName || '').trim();
     const cleanPrefix = rawAisle.replace(/^(dãy|hang|hàng|khu)\s+/i, '').trim() || rawAisle || 'O';
     const catConfig = CATEGORY_CONFIG[categoryKey] || CATEGORY_CONFIG.ACOUSTIC;
     const catLabel = catConfig.label;
 
     const existingInAisle = instrumentLayoutLocations
-      .filter(loc => !isInstrumentRowPlaceholder(loc))
-      .filter(loc =>
-        getInstrumentZoneName(loc).localeCompare(rawZone, 'vi', { sensitivity: 'base' }) === 0 &&
-        (loc.aisle || '').localeCompare(rawAisle, 'vi', { sensitivity: 'base' }) === 0
+      .filter((loc) => !isInstrumentRowPlaceholder(loc))
+      .filter(
+        (loc) =>
+          getInstrumentZoneName(loc).localeCompare(rawZone, 'vi', { sensitivity: 'base' }) === 0 &&
+          (loc.aisle || '').localeCompare(rawAisle, 'vi', { sensitivity: 'base' }) === 0,
       );
 
     const usedNumbers = existingInAisle
-      .map(loc => {
+      .map((loc) => {
         const val = String(loc.rack || loc.locationCode || '');
         const m = val.match(/(\d+)(?!.*\d)/);
         return m ? Number(m[1]) : 0;
       })
       .filter(Number.isFinite);
 
-    const startSeq = usedNumbers.length > 0 ? (Math.max(0, ...usedNumbers) + 1) : 1;
+    const startSeq = usedNumbers.length > 0 ? Math.max(0, ...usedNumbers) + 1 : 1;
 
     const payloads = [];
     const safeQty = Math.max(1, Math.min(Number(quantity) || 1, 200));
@@ -1273,28 +1636,32 @@ export default function WarehouseLocation() {
     const normalizedRow = rowName.trim();
     const cleanRow = normalizedRow.replace(/[^a-zA-Z0-9]/g, '').toUpperCase();
     const rowLocations = instrumentLayoutLocations
-      .filter(loc => !isInstrumentRowPlaceholder(loc))
-      .filter(loc => getInstrumentRowName(loc).localeCompare(normalizedRow, 'vi', { sensitivity: 'base' }) === 0);
+      .filter((loc) => !isInstrumentRowPlaceholder(loc))
+      .filter(
+        (loc) =>
+          getInstrumentRowName(loc).localeCompare(normalizedRow, 'vi', { sensitivity: 'base' }) ===
+          0,
+      );
     const usedCodes = new Set(
       [...locations, ...archivedInstrumentLocations]
-        .map(loc => (loc.locationCode || '').trim().toUpperCase())
-        .filter(Boolean)
+        .map((loc) => (loc.locationCode || '').trim().toUpperCase())
+        .filter(Boolean),
     );
     const archivedByCode = new Map(
       archivedInstrumentLocations
-        .filter(loc => !isInstrumentRowPlaceholder(loc))
-        .map(loc => [(loc.locationCode || '').trim().toUpperCase(), loc])
-        .filter(([code]) => Boolean(code))
+        .filter((loc) => !isInstrumentRowPlaceholder(loc))
+        .map((loc) => [(loc.locationCode || '').trim().toUpperCase(), loc])
+        .filter(([code]) => Boolean(code)),
     );
     const deletedCells = rowLocations
-      .filter(loc => loc.isActive === false)
-      .sort((a, b) => (a.rack || a.locationCode || '').localeCompare(
-        b.rack || b.locationCode || '',
-        'vi',
-        { numeric: true }
-      ));
+      .filter((loc) => loc.isActive === false)
+      .sort((a, b) =>
+        (a.rack || a.locationCode || '').localeCompare(b.rack || b.locationCode || '', 'vi', {
+          numeric: true,
+        }),
+      );
     const usedRackNumbers = rowLocations
-      .map(loc => {
+      .map((loc) => {
         const value = String(loc.rack || loc.locationCode || '');
         const match = value.match(/(\d+)(?!.*\d)/);
         return match ? Number(match[1]) : 0;
@@ -1302,7 +1669,7 @@ export default function WarehouseLocation() {
       .filter(Number.isFinite);
 
     let sequence = Math.max(0, ...usedRackNumbers) + 1;
-    const payloads = deletedCells.slice(0, quantity).map(loc => ({
+    const payloads = deletedCells.slice(0, quantity).map((loc) => ({
       restoreLocationId: loc.locationId,
       locationCode: loc.locationCode,
       locationName: loc.locationName || `Ô ${loc.rack || loc.locationCode} - ${normalizedRow}`,
@@ -1367,8 +1734,10 @@ export default function WarehouseLocation() {
 
     if (field === 'zone' && updated.locationType === 'INSTRUMENT') {
       const normalizedZone = value.trim();
-      const existingLoc = instrumentLayoutLocations.find(l =>
-        getInstrumentZoneName(l).localeCompare(normalizedZone, 'vi', { sensitivity: 'base' }) === 0
+      const existingLoc = instrumentLayoutLocations.find(
+        (l) =>
+          getInstrumentZoneName(l).localeCompare(normalizedZone, 'vi', { sensitivity: 'base' }) ===
+          0,
       );
       if (existingLoc) {
         const cat = getCategoryKey(existingLoc);
@@ -1402,13 +1771,21 @@ export default function WarehouseLocation() {
       updated.restoreLocationId = null;
     }
 
-    if (!isAddingRack && ['aisle', 'rack'].includes(field) && updated.locationType === 'SPARE_PART') {
+    if (
+      !isAddingRack &&
+      ['aisle', 'rack'].includes(field) &&
+      updated.locationType === 'SPARE_PART'
+    ) {
       const cleanAisle = (updated.aisle || '').replace(/[^a-zA-Z0-9]/g, '').toUpperCase();
       const cleanRack = (updated.rack || '').replace(/[^a-zA-Z0-9]/g, '').toUpperCase();
       if (cleanAisle || cleanRack) {
         const parts = ['LK'];
-        if (cleanAisle) parts.push(`A${cleanAisle}`);
-        if (cleanRack) parts.push(`R${cleanRack}`);
+        if (cleanAisle) {
+          parts.push(`A${cleanAisle}`);
+        }
+        if (cleanRack) {
+          parts.push(`R${cleanRack}`);
+        }
         updated.locationCode = parts.join('-');
       }
     }
@@ -1438,7 +1815,9 @@ export default function WarehouseLocation() {
   };
 
   const handleInsertCellAction = async (direction) => {
-    if (!contextMenu || !contextMenu.targetLoc) return;
+    if (!contextMenu || !contextMenu.targetLoc) {
+      return;
+    }
     const { targetLoc, zoneName, aisleName } = contextMenu;
     setContextMenu(null);
 
@@ -1449,11 +1828,12 @@ export default function WarehouseLocation() {
     const catLabel = CATEGORY_CONFIG[rowCategory]?.label || 'Đàn cơ';
 
     // Get all current active cells for this Dãy in this Khu vực
-    const fullRowLocs = instrumentLayoutLocations.filter(loc => 
-      !isInstrumentRowPlaceholder(loc) &&
-      loc.isActive !== false &&
-      getInstrumentZoneName(loc).localeCompare(rawZone, 'vi', { sensitivity: 'base' }) === 0 &&
-      (loc.aisle || '').localeCompare(rawAisle, 'vi', { sensitivity: 'base' }) === 0
+    const fullRowLocs = instrumentLayoutLocations.filter(
+      (loc) =>
+        !isInstrumentRowPlaceholder(loc) &&
+        loc.isActive !== false &&
+        getInstrumentZoneName(loc).localeCompare(rawZone, 'vi', { sensitivity: 'base' }) === 0 &&
+        (loc.aisle || '').localeCompare(rawAisle, 'vi', { sensitivity: 'base' }) === 0,
     );
 
     const gridRows = getDãyGridRows(fullRowLocs);
@@ -1468,20 +1848,24 @@ export default function WarehouseLocation() {
 
     // Find next available sequence number in this Dãy
     const usedNumbers = fullRowLocs
-      .map(loc => {
+      .map((loc) => {
         const val = String(loc.rack || loc.locationCode || '');
         const m = val.match(/(\d+)(?!.*\d)/);
         return m ? Number(m[1]) : 0;
       })
       .filter(Number.isFinite);
 
-    const nextSeq = usedNumbers.length > 0 ? (Math.max(0, ...usedNumbers) + 1) : 1;
+    const nextSeq = usedNumbers.length > 0 ? Math.max(0, ...usedNumbers) + 1 : 1;
     const locationCode = `${cleanPrefix}${nextSeq}`;
 
     const newPayload = {
       locationCode,
       locationName: `Ô ${nextSeq} - ${rawAisle}`,
-      description: setLocationGridPos(`Đàn ${catLabel} [cat:${rowCategory}]`, insertRowIdx, insertCol),
+      description: setLocationGridPos(
+        `Đàn ${catLabel} [cat:${rowCategory}]`,
+        insertRowIdx,
+        insertCol,
+      ),
       locationType: 'INSTRUMENT',
       zone: rawZone,
       aisle: rawAisle,
@@ -1493,7 +1877,7 @@ export default function WarehouseLocation() {
     // Reusing a neighboring empty slot keeps all existing cells in place.
     // Only inserting an actual new row shifts the rows below it.
     const locationsToUpdate = [];
-    insertion.rows.forEach(r => {
+    insertion.rows.forEach((r) => {
       const finalRowIdx = r.rowIndex;
       if (r.left) {
         const expectedDesc = setLocationGridPos(r.left.description, finalRowIdx, 0);
@@ -1510,8 +1894,8 @@ export default function WarehouseLocation() {
     });
 
     setLoading(true);
-    setError("");
-    setSuccessMessage("");
+    setError('');
+    setSuccessMessage('');
     try {
       await warehouseLocationService.create(newPayload);
 
@@ -1528,44 +1912,57 @@ export default function WarehouseLocation() {
         });
       }
 
-      setSuccessMessage(`Đã chèn ô "${locationCode}" vào Dãy "${rawAisle}" (${direction === 'ABOVE' ? 'bên trên' : 'bên dưới'}).`);
+      setSuccessMessage(
+        `Đã chèn ô "${locationCode}" vào Dãy "${rawAisle}" (${direction === 'ABOVE' ? 'bên trên' : 'bên dưới'}).`,
+      );
       await loadData();
     } catch (cause) {
       await loadData();
-      setError(apiErrorMessage(cause, "Không thể chèn ô vị trí mới."));
+      setError(apiErrorMessage(cause, 'Không thể chèn ô vị trí mới.'));
     } finally {
       setLoading(false);
     }
   };
 
-  const handleInsertAtEmptySlot = async (zoneName, aisleName, targetRowIdx, targetColIdx, referenceLoc) => {
+  const handleInsertAtEmptySlot = async (
+    zoneName,
+    aisleName,
+    targetRowIdx,
+    targetColIdx,
+    referenceLoc,
+  ) => {
     const rawZone = String(zoneName || '').trim() || getInstrumentZoneName(referenceLoc);
     const rawAisle = String(aisleName || '').trim() || referenceLoc?.aisle || 'Dãy';
     const cleanPrefix = rawAisle.replace(/^(dãy|hang|hàng|khu)\s+/i, '').trim() || rawAisle || 'O';
     const rowCategory = getCategoryKey(referenceLoc);
     const catLabel = CATEGORY_CONFIG[rowCategory]?.label || 'Đàn cơ';
 
-    const fullRowLocs = instrumentLayoutLocations.filter(loc => 
-      !isInstrumentRowPlaceholder(loc) &&
-      getInstrumentZoneName(loc).localeCompare(rawZone, 'vi', { sensitivity: 'base' }) === 0 &&
-      (loc.aisle || '').localeCompare(rawAisle, 'vi', { sensitivity: 'base' }) === 0
+    const fullRowLocs = instrumentLayoutLocations.filter(
+      (loc) =>
+        !isInstrumentRowPlaceholder(loc) &&
+        getInstrumentZoneName(loc).localeCompare(rawZone, 'vi', { sensitivity: 'base' }) === 0 &&
+        (loc.aisle || '').localeCompare(rawAisle, 'vi', { sensitivity: 'base' }) === 0,
     );
 
     const usedNumbers = fullRowLocs
-      .map(loc => {
+      .map((loc) => {
         const val = String(loc.rack || loc.locationCode || '');
         const m = val.match(/(\d+)(?!.*\d)/);
         return m ? Number(m[1]) : 0;
       })
       .filter(Number.isFinite);
 
-    const nextSeq = usedNumbers.length > 0 ? (Math.max(0, ...usedNumbers) + 1) : 1;
+    const nextSeq = usedNumbers.length > 0 ? Math.max(0, ...usedNumbers) + 1 : 1;
     const locationCode = `${cleanPrefix}${nextSeq}`;
 
     const newPayload = {
       locationCode,
       locationName: `Ô ${nextSeq} - ${rawAisle}`,
-      description: setLocationGridPos(`Đàn ${catLabel} [cat:${rowCategory}]`, targetRowIdx, targetColIdx),
+      description: setLocationGridPos(
+        `Đàn ${catLabel} [cat:${rowCategory}]`,
+        targetRowIdx,
+        targetColIdx,
+      ),
       locationType: 'INSTRUMENT',
       zone: rawZone,
       aisle: rawAisle,
@@ -1575,15 +1972,15 @@ export default function WarehouseLocation() {
     };
 
     setLoading(true);
-    setError("");
-    setSuccessMessage("");
+    setError('');
+    setSuccessMessage('');
     try {
       await warehouseLocationService.create(newPayload);
       setSuccessMessage(`Đã thêm ô "${locationCode}" vào vị trí trống của Dãy "${rawAisle}".`);
       await loadData();
     } catch (cause) {
       await loadData();
-      setError(apiErrorMessage(cause, "Không thể tạo ô tại vị trí trống."));
+      setError(apiErrorMessage(cause, 'Không thể tạo ô tại vị trí trống.'));
     } finally {
       setLoading(false);
     }
@@ -1592,8 +1989,8 @@ export default function WarehouseLocation() {
   // Submit Create Location
   const handleCreateSubmit = async (e) => {
     e.preventDefault();
-    setError("");
-    setSuccessMessage("");
+    setError('');
+    setSuccessMessage('');
 
     if (form.locationType === 'INSTRUMENT') {
       const zoneName = form.zone.trim();
@@ -1602,18 +1999,28 @@ export default function WarehouseLocation() {
       const categoryConfig = CATEGORY_CONFIG[categoryKey] || CATEGORY_CONFIG.ACOUSTIC;
 
       if (!zoneName) {
-        setError("Vui lòng nhập tên Khu vực (Zone).");
+        setError('Vui lòng nhập tên Khu vực (Zone).');
         return;
       }
       if (!aisleName && categoryConfig.hasCells) {
-        setError("Vui lòng nhập tên Dãy.");
+        setError('Vui lòng nhập tên Dãy.');
         return;
       }
 
       if (!categoryConfig.hasCells) {
         const locationCode = `AUTO-${categoryKey === 'LIQUIDATION' ? 'TL' : 'PK'}-${crypto.randomUUID()}`;
-        if (locations.some(loc => loc.isActive !== false && loc.locationType === 'INSTRUMENT'
-          && getInstrumentZoneName(loc).localeCompare(openFloorZoneName({ zone: zoneName }, categoryKey), 'vi', { sensitivity: 'base' }) === 0)) {
+        if (
+          locations.some(
+            (loc) =>
+              loc.isActive !== false &&
+              loc.locationType === 'INSTRUMENT' &&
+              getInstrumentZoneName(loc).localeCompare(
+                openFloorZoneName({ zone: zoneName }, categoryKey),
+                'vi',
+                { sensitivity: 'base' },
+              ) === 0,
+          )
+        ) {
           setError(`Khu vực "${zoneName}" đã có trong kho.`);
           return;
         }
@@ -1648,7 +2055,7 @@ export default function WarehouseLocation() {
       // Có chia ô (Mới / Cũ)
       const count = Number(form.cellCount);
       if (!Number.isInteger(count) || count < 1) {
-        setError("Vui lòng nhập số lượng ô hợp lệ (tối thiểu 1 ô).");
+        setError('Vui lòng nhập số lượng ô hợp lệ (tối thiểu 1 ô).');
         return;
       }
 
@@ -1660,14 +2067,18 @@ export default function WarehouseLocation() {
           await warehouseLocationService.create(payload);
           createdCount += 1;
         }
-        setSuccessMessage(`Đã tạo thành công ${createdCount} ô cho Dãy "${aisleName}" thuộc Khu vực "${zoneName}" (${categoryConfig.label}).`);
+        setSuccessMessage(
+          `Đã tạo thành công ${createdCount} ô cho Dãy "${aisleName}" thuộc Khu vực "${zoneName}" (${categoryConfig.label}).`,
+        );
         setIsCreateOpen(false);
         setForm(initialForm);
         await loadData();
       } catch (cause) {
         await loadData();
-        const detail = apiErrorMessage(cause, "Không thể hoàn tất tạo ô vị trí.");
-        setError(createdCount > 0 ? `Đã tạo ${createdCount}/${payloads.length} ô. ${detail}` : detail);
+        const detail = apiErrorMessage(cause, 'Không thể hoàn tất tạo ô vị trí.');
+        setError(
+          createdCount > 0 ? `Đã tạo ${createdCount}/${payloads.length} ô. ${detail}` : detail,
+        );
       } finally {
         setLoading(false);
       }
@@ -1676,11 +2087,11 @@ export default function WarehouseLocation() {
 
     try {
       if (!form.locationCode.trim()) {
-        setError("Vui lòng nhập mã vị trí.");
+        setError('Vui lòng nhập mã vị trí.');
         return;
       }
       if (form.locationType === 'INSTRUMENT' && (!form.aisle.trim() || !form.rack.trim())) {
-        setError("Vui lòng nhập đầy đủ tên hàng và tên/số ô.");
+        setError('Vui lòng nhập đầy đủ tên hàng và tên/số ô.');
         return;
       }
       if (isAddingRack) {
@@ -1689,8 +2100,11 @@ export default function WarehouseLocation() {
           setError(rackError);
           return;
         }
-      } else if (form.locationType === 'SPARE_PART' && (!form.zone.trim() || !form.aisle.trim() || !form.rack.trim())) {
-        setError("Vui lòng nhập đầy đủ Zone, Dãy và Kệ cho vị trí linh kiện.");
+      } else if (
+        form.locationType === 'SPARE_PART' &&
+        (!form.zone.trim() || !form.aisle.trim() || !form.rack.trim())
+      ) {
+        setError('Vui lòng nhập đầy đủ Zone, Dãy và Kệ cho vị trí linh kiện.');
         return;
       }
 
@@ -1699,10 +2113,13 @@ export default function WarehouseLocation() {
         locationName: form.locationName.trim() || null,
         description: form.description.trim() || null,
         locationType: form.locationType,
-        zone: form.locationType === 'SPARE_PART' ? (form.zone.trim() || null) : null,
+        zone: form.locationType === 'SPARE_PART' ? form.zone.trim() || null : null,
         aisle: form.aisle.trim() || null,
         rack: form.rack.trim() || null,
-        quantityBox: form.locationType === 'SPARE_PART' && form.quantityBox ? parseInt(form.quantityBox, 10) : null,
+        quantityBox:
+          form.locationType === 'SPARE_PART' && form.quantityBox
+            ? parseInt(form.quantityBox, 10)
+            : null,
       };
 
       if (form.restoreLocationId) {
@@ -1720,13 +2137,15 @@ export default function WarehouseLocation() {
       setForm(initialForm);
       await loadData();
     } catch (cause) {
-      setError(apiErrorMessage(cause, "Không thể tạo vị trí mới."));
+      setError(apiErrorMessage(cause, 'Không thể tạo vị trí mới.'));
     }
   };
 
   // Open Edit Modal with selected location
   const openEditModal = (loc) => {
-    if (!loc) return;
+    if (!loc) {
+      return;
+    }
     setEditError('');
     setEditRackError('');
     const cat = getCategoryKey(loc);
@@ -1737,9 +2156,10 @@ export default function WarehouseLocation() {
       description: displayDescription(loc.description),
       locationType: (loc.locationType || 'INSTRUMENT').toUpperCase(),
       category: cat,
-      zone: (loc.locationType || 'INSTRUMENT').toUpperCase() === 'INSTRUMENT'
-        ? getInstrumentZoneName(loc)
-        : (loc.zone || ''),
+      zone:
+        (loc.locationType || 'INSTRUMENT').toUpperCase() === 'INSTRUMENT'
+          ? getInstrumentZoneName(loc)
+          : loc.zone || '',
       aisle: loc.aisle || '',
       rack: loc.rack || '',
       quantityBox: loc.quantityBox != null ? String(loc.quantityBox) : '',
@@ -1750,24 +2170,34 @@ export default function WarehouseLocation() {
 
   const handleEditChange = (field, value) => {
     setEditError('');
-    if (field === 'rack') setEditRackError('');
-    setEditForm(prev => ({ ...prev, [field]: value }));
+    if (field === 'rack') {
+      setEditRackError('');
+    }
+    setEditForm((prev) => ({ ...prev, [field]: value }));
   };
 
-  const getSparePartRackError = (value, { zone: rackZone, aisle: rackAisle, locationId } = editForm) => {
+  const getSparePartRackError = (
+    value,
+    { zone: rackZone, aisle: rackAisle, locationId } = editForm,
+  ) => {
     const rack = value.trim();
-    if (!rack) return 'Vui lòng nhập ký hiệu kệ.';
-    if (rack.length > 50) return 'Ký hiệu kệ không được vượt quá 50 ký tự.';
+    if (!rack) {
+      return 'Vui lòng nhập ký hiệu kệ.';
+    }
+    if (rack.length > 50) {
+      return 'Ký hiệu kệ không được vượt quá 50 ký tự.';
+    }
 
     const normalize = (label) => (label ?? '').trim().normalize().toUpperCase();
     const zone = normalize(rackZone);
     const aisle = normalize(rackAisle) || 'DÃY CHUNG';
     const rackLabel = normalize(rack);
-    const isDuplicate = sparePartLocations.some(loc =>
-      loc.locationId !== locationId &&
-      normalize(loc.zone) === zone &&
-      (normalize(loc.aisle) || 'DÃY CHUNG') === aisle &&
-      normalize(loc.rack) === rackLabel
+    const isDuplicate = sparePartLocations.some(
+      (loc) =>
+        loc.locationId !== locationId &&
+        normalize(loc.zone) === zone &&
+        (normalize(loc.aisle) || 'DÃY CHUNG') === aisle &&
+        normalize(loc.rack) === rackLabel,
     );
     return isDuplicate ? `Ký hiệu kệ “${rack}” đã tồn tại trong dãy này.` : '';
   };
@@ -1775,20 +2205,29 @@ export default function WarehouseLocation() {
   // Submit Edit Location
   const handleEditSubmit = async (e) => {
     e.preventDefault();
-    if (isSavingEdit) return;
+    if (isSavingEdit) {
+      return;
+    }
     setEditError('');
-    setSuccessMessage("");
+    setSuccessMessage('');
     const rack = canEditRack ? editForm.rack.trim() : null;
     const locationName = editForm.locationName.trim() || null;
     if (isEditingRack) {
       const rackError = getSparePartRackError(editForm.rack);
       setEditRackError(rackError);
-      if (rackError) return;
+      if (rackError) {
+        return;
+      }
     } else if (rack === '') {
       setEditError('Vui lòng nhập số ô / ký hiệu ô.');
       return;
     }
-    if (isEditingRack && rack && locationName && rack.normalize().toUpperCase() === locationName.normalize().toUpperCase()) {
+    if (
+      isEditingRack &&
+      rack &&
+      locationName &&
+      rack.normalize().toUpperCase() === locationName.normalize().toUpperCase()
+    ) {
       setEditError('Tên vị trí hiển thị phải khác ký hiệu kệ.');
       return;
     }
@@ -1807,9 +2246,12 @@ export default function WarehouseLocation() {
       if (!response) {
         setEditError('Không kết nối được với máy chủ. Vui lòng kiểm tra kết nối và thử lưu lại.');
       } else if (response.status === 404) {
-        setEditError(response.data?.error?.code === 'LOCATION_NOT_FOUND' || response.data?.message === 'Không tìm thấy vị trí.'
-          ? 'Vị trí kho không còn tồn tại. Hãy đóng hộp thoại và tải lại danh sách vị trí.'
-          : 'Máy chủ không tìm thấy chức năng lưu vị trí kho. Hãy liên hệ quản trị viên để kiểm tra phiên bản máy chủ.');
+        setEditError(
+          response.data?.error?.code === 'LOCATION_NOT_FOUND' ||
+            response.data?.message === 'Không tìm thấy vị trí.'
+            ? 'Vị trí kho không còn tồn tại. Hãy đóng hộp thoại và tải lại danh sách vị trí.'
+            : 'Máy chủ không tìm thấy chức năng lưu vị trí kho. Hãy liên hệ quản trị viên để kiểm tra phiên bản máy chủ.',
+        );
       } else if (response.status === 403) {
         setEditError('Bạn không có quyền chỉnh sửa vị trí kho.');
       } else if (response.status >= 500) {
@@ -1824,25 +2266,31 @@ export default function WarehouseLocation() {
 
   // Handle Delete Location
   const handleDeleteLocation = async (loc) => {
-    if (!loc) return;
+    if (!loc) {
+      return;
+    }
     const isAccessory = loc.locationType === 'ACCESSORY' || getCategoryKey(loc) === 'ACCESSORY';
     const isInst = !isAccessory && (loc.locationType || 'INSTRUMENT') === 'INSTRUMENT';
     const isSparePart = loc.locationType === 'SPARE_PART';
 
-    const hasItems = isInst 
+    const hasItems = isInst
       ? isInstrumentCellUnavailable(loc)
       : isAccessory
         ? getAccessoriesAtLocation(loc.locationId).length > 0
-        : (getSparePartsAtLocation(loc.locationId).length > 0 || 
-           getRackContainerDetails(loc.locationId, getPartStockContainers(loc)).some(c => !c.isDepleted));
+        : getSparePartsAtLocation(loc.locationId).length > 0 ||
+          getRackContainerDetails(loc.locationId, getPartStockContainers(loc)).some(
+            (c) => !c.isDepleted,
+          );
 
     if (hasItems) {
-      setError("");
-      showToast(isInst
-        ? `Không thể xóa ô "${loc.locationCode}" vì đang có đàn. Hãy chuyển đàn sang ô khác trước.`
-        : isAccessory
-          ? `Không thể xóa vị trí "${loc.locationCode}" vì đang có phụ kiện lưu trữ.`
-          : `Không thể xóa vị trí "${loc.locationCode}" vì đang có thùng hoặc linh kiện lưu trữ trên kệ.`);
+      setError('');
+      showToast(
+        isInst
+          ? `Không thể xóa ô "${loc.locationCode}" vì đang có đàn. Hãy chuyển đàn sang ô khác trước.`
+          : isAccessory
+            ? `Không thể xóa vị trí "${loc.locationCode}" vì đang có phụ kiện lưu trữ.`
+            : `Không thể xóa vị trí "${loc.locationCode}" vì đang có thùng hoặc linh kiện lưu trữ trên kệ.`,
+      );
       return;
     }
 
@@ -1850,16 +2298,23 @@ export default function WarehouseLocation() {
       ? `Xóa ô "${loc.locationCode}"? Vị trí của ô vẫn được giữ trên sơ đồ để không làm các ô phía sau dồn lên.`
       : `Bạn có chắc chắn muốn xóa vị trí "${loc.locationCode}"?`;
 
-    const confirmed = await modal.confirm({ title: "Xóa vị trí ô kho", message: confirmPrompt, variant: "danger", confirmText: "Xóa vị trí" });
-    if (!confirmed) return;
+    const confirmed = await modal.confirm({
+      title: 'Xóa vị trí ô kho',
+      message: confirmPrompt,
+      variant: 'danger',
+      confirmText: 'Xóa vị trí',
+    });
+    if (!confirmed) {
+      return;
+    }
 
-    setError("");
+    setError('');
     try {
       await warehouseLocationService.deactivateMany([loc.locationId]);
-      setLocations(prev => prev.filter(l => l.locationId !== loc.locationId));
+      setLocations((prev) => prev.filter((l) => l.locationId !== loc.locationId));
       if (isInst) {
-        setArchivedInstrumentLocations(prev => [
-          ...prev.filter(item => item.locationId !== loc.locationId),
+        setArchivedInstrumentLocations((prev) => [
+          ...prev.filter((item) => item.locationId !== loc.locationId),
           { ...loc, isActive: false },
         ]);
       }
@@ -1870,30 +2325,47 @@ export default function WarehouseLocation() {
       setSuccessMessage(`Đã xóa vị trí "${loc.locationCode}".`);
       await loadData();
     } catch (cause) {
-      setError(apiErrorMessage(cause, "Không thể xóa vị trí này."));
+      setError(apiErrorMessage(cause, 'Không thể xóa vị trí này.'));
     }
   };
 
   const handleDeleteSparePartGroup = async (label, groupLocations, areaName = null) => {
-    const uniqueLocations = [...new Map(groupLocations.map(loc => [loc.locationId, loc])).values()];
-    const occupied = uniqueLocations.filter(loc => {
+    const uniqueLocations = [
+      ...new Map(groupLocations.map((loc) => [loc.locationId, loc])).values(),
+    ];
+    const occupied = uniqueLocations.filter((loc) => {
       const parts = getSparePartsAtLocation(loc.locationId);
-      const activeContainers = getRackContainerDetails(loc.locationId, getPartStockContainers(loc)).filter(container => !container.isDepleted);
+      const activeContainers = getRackContainerDetails(
+        loc.locationId,
+        getPartStockContainers(loc),
+      ).filter((container) => !container.isDepleted);
       return parts.length > 0 || activeContainers.length > 0;
     });
     if (occupied.length > 0) {
-      showToast(`Không thể xóa ${label} vì còn ${occupied.length} ô đang chứa linh kiện hoặc thùng hàng.`);
+      showToast(
+        `Không thể xóa ${label} vì còn ${occupied.length} ô đang chứa linh kiện hoặc thùng hàng.`,
+      );
       return;
     }
-    const confirmed = await modal.confirm({ title: "Xóa nhóm vị trí", message: `Xóa ${label} và ${uniqueLocations.length} ô vị trí bên trong? Dữ liệu sẽ được xóa mềm.`, variant: "danger", confirmText: "Xóa" });
-    if (!confirmed) return;
+    const confirmed = await modal.confirm({
+      title: 'Xóa nhóm vị trí',
+      message: `Xóa ${label} và ${uniqueLocations.length} ô vị trí bên trong? Dữ liệu sẽ được xóa mềm.`,
+      variant: 'danger',
+      confirmText: 'Xóa',
+    });
+    if (!confirmed) {
+      return;
+    }
 
     setLoading(true);
-    setError("");
+    setError('');
     try {
-      await warehouseLocationService.deactivateMany(uniqueLocations.map(loc => loc.locationId), areaName);
-      const deletedIds = new Set(uniqueLocations.map(loc => loc.locationId));
-      setLocations(previous => previous.filter(loc => !deletedIds.has(loc.locationId)));
+      await warehouseLocationService.deactivateMany(
+        uniqueLocations.map((loc) => loc.locationId),
+        areaName,
+      );
+      const deletedIds = new Set(uniqueLocations.map((loc) => loc.locationId));
+      setLocations((previous) => previous.filter((loc) => !deletedIds.has(loc.locationId)));
       if (deletedIds.has(selectedLocationId)) {
         setSelectedLocationId(null);
         setIsModalOpen(false);
@@ -1908,41 +2380,54 @@ export default function WarehouseLocation() {
     }
   };
 
-  const getAllLocationsInInstrumentAisle = (zoneName, aisleName) => instrumentLayoutLocations.filter(
-    loc => getInstrumentZoneName(loc).localeCompare(zoneName, 'vi', { sensitivity: 'base' }) === 0 &&
-           (loc.aisle || '').localeCompare(aisleName, 'vi', { sensitivity: 'base' }) === 0
-  );
+  const getAllLocationsInInstrumentAisle = (zoneName, aisleName) =>
+    instrumentLayoutLocations.filter(
+      (loc) =>
+        getInstrumentZoneName(loc).localeCompare(zoneName, 'vi', { sensitivity: 'base' }) === 0 &&
+        (loc.aisle || '').localeCompare(aisleName, 'vi', { sensitivity: 'base' }) === 0,
+    );
 
   const handleDeleteInstrumentAisle = async (zoneName, aisleName, aisleLocs) => {
     const fullLocs = getAllLocationsInInstrumentAisle(zoneName, aisleName);
     const occupiedCount = fullLocs.filter(
-      loc => !isInstrumentRowPlaceholder(loc) && (
-        isInstrumentCellUnavailable(loc) ||
-        getAccessoriesAtLocation(loc.locationId).length > 0
-      )
+      (loc) =>
+        !isInstrumentRowPlaceholder(loc) &&
+        (isInstrumentCellUnavailable(loc) || getAccessoriesAtLocation(loc.locationId).length > 0),
     ).length;
 
     if (occupiedCount > 0) {
-      showToast(`Không thể xóa Dãy "${aisleName}" vì còn ${occupiedCount} ô/khu vực đang chứa hàng.`);
+      showToast(
+        `Không thể xóa Dãy "${aisleName}" vì còn ${occupiedCount} ô/khu vực đang chứa hàng.`,
+      );
       return;
     }
 
-    const cells = fullLocs.filter(loc => !isInstrumentRowPlaceholder(loc));
-    const warning = cells.length > 0
-      ? `Xóa Dãy "${aisleName}" thuộc Khu vực "${zoneName}" cùng toàn bộ ${cells.length} ô?`
-      : `Xóa Dãy rỗng "${aisleName}" thuộc Khu vực "${zoneName}"?`;
+    const cells = fullLocs.filter((loc) => !isInstrumentRowPlaceholder(loc));
+    const warning =
+      cells.length > 0
+        ? `Xóa Dãy "${aisleName}" thuộc Khu vực "${zoneName}" cùng toàn bộ ${cells.length} ô?`
+        : `Xóa Dãy rỗng "${aisleName}" thuộc Khu vực "${zoneName}"?`;
 
-    const confirmed = await modal.confirm({ title: "Xóa dãy kho", message: warning, variant: "danger", confirmText: "Xóa dãy" });
-    if (!confirmed) return;
+    const confirmed = await modal.confirm({
+      title: 'Xóa dãy kho',
+      message: warning,
+      variant: 'danger',
+      confirmText: 'Xóa dãy',
+    });
+    if (!confirmed) {
+      return;
+    }
 
     setLoading(true);
-    setError("");
+    setError('');
     try {
-      await warehouseLocationService.deactivateMany(fullLocs.map(loc => loc.locationId));
+      await warehouseLocationService.deactivateMany(fullLocs.map((loc) => loc.locationId));
 
-      const deletedIds = new Set(fullLocs.map(loc => loc.locationId));
-      setLocations(prev => prev.filter(loc => !deletedIds.has(loc.locationId)));
-      setArchivedInstrumentLocations(prev => prev.filter(loc => !deletedIds.has(loc.locationId)));
+      const deletedIds = new Set(fullLocs.map((loc) => loc.locationId));
+      setLocations((prev) => prev.filter((loc) => !deletedIds.has(loc.locationId)));
+      setArchivedInstrumentLocations((prev) =>
+        prev.filter((loc) => !deletedIds.has(loc.locationId)),
+      );
       if (deletedIds.has(selectedLocationId)) {
         setSelectedLocationId(null);
         setIsModalOpen(false);
@@ -1958,34 +2443,48 @@ export default function WarehouseLocation() {
 
   const handleDeleteInstrumentZone = async (zoneName, zoneLocs) => {
     const allZoneLocs = instrumentLayoutLocations.filter(
-      loc => getInstrumentZoneName(loc).localeCompare(zoneName, 'vi', { sensitivity: 'base' }) === 0
+      (loc) =>
+        getInstrumentZoneName(loc).localeCompare(zoneName, 'vi', { sensitivity: 'base' }) === 0,
     );
 
     const occupiedCount = allZoneLocs.filter(
-      loc => !isInstrumentRowPlaceholder(loc) && (
-        isInstrumentCellUnavailable(loc) ||
-        getAccessoriesAtLocation(loc.locationId).length > 0
-      )
+      (loc) =>
+        !isInstrumentRowPlaceholder(loc) &&
+        (isInstrumentCellUnavailable(loc) || getAccessoriesAtLocation(loc.locationId).length > 0),
     ).length;
 
     if (occupiedCount > 0) {
-      showToast(`Không thể xóa Khu vực "${zoneName}" vì còn ${occupiedCount} vị trí đang chứa nhạc cụ/phụ kiện. Vui lòng chuyển hàng trước khi xóa.`);
+      showToast(
+        `Không thể xóa Khu vực "${zoneName}" vì còn ${occupiedCount} vị trí đang chứa nhạc cụ/phụ kiện. Vui lòng chuyển hàng trước khi xóa.`,
+      );
       return;
     }
 
-    const activeCells = allZoneLocs.filter(loc => !isInstrumentRowPlaceholder(loc));
+    const activeCells = allZoneLocs.filter((loc) => !isInstrumentRowPlaceholder(loc));
     const warning = `Xóa toàn bộ Khu vực "${zoneName}" (gồm ${activeCells.length} vị trí)?`;
-    const confirmed = await modal.confirm({ title: "Xóa khu vực", message: warning, variant: "danger", confirmText: "Xóa khu vực" });
-    if (!confirmed) return;
+    const confirmed = await modal.confirm({
+      title: 'Xóa khu vực',
+      message: warning,
+      variant: 'danger',
+      confirmText: 'Xóa khu vực',
+    });
+    if (!confirmed) {
+      return;
+    }
 
     setLoading(true);
-    setError("");
+    setError('');
     try {
-      await warehouseLocationService.deactivateMany(allZoneLocs.map(loc => loc.locationId), zoneName);
+      await warehouseLocationService.deactivateMany(
+        allZoneLocs.map((loc) => loc.locationId),
+        zoneName,
+      );
 
-      const deletedIds = new Set(allZoneLocs.map(loc => loc.locationId));
-      setLocations(prev => prev.filter(loc => !deletedIds.has(loc.locationId)));
-      setArchivedInstrumentLocations(prev => prev.filter(loc => !deletedIds.has(loc.locationId)));
+      const deletedIds = new Set(allZoneLocs.map((loc) => loc.locationId));
+      setLocations((prev) => prev.filter((loc) => !deletedIds.has(loc.locationId)));
+      setArchivedInstrumentLocations((prev) =>
+        prev.filter((loc) => !deletedIds.has(loc.locationId)),
+      );
       if (deletedIds.has(selectedLocationId)) {
         setSelectedLocationId(null);
         setIsModalOpen(false);
@@ -2008,7 +2507,7 @@ export default function WarehouseLocation() {
   const startBulkCellSelection = (aisleKey) => {
     setBulkDeleteRow(aisleKey);
     setSelectedCellIds(new Set());
-    setError("");
+    setError('');
   };
 
   const cancelBulkCellSelection = () => {
@@ -2022,70 +2521,97 @@ export default function WarehouseLocation() {
       return;
     }
 
-    setSelectedCellIds(previous => {
+    setSelectedCellIds((previous) => {
       const next = new Set(previous);
-      if (next.has(loc.locationId)) next.delete(loc.locationId);
-      else next.add(loc.locationId);
+      if (next.has(loc.locationId)) {
+        next.delete(loc.locationId);
+      } else {
+        next.add(loc.locationId);
+      }
       return next;
     });
   };
 
   const handleBulkDeleteCells = async (zoneName, aisleName, cellLocs) => {
     const selectedLocations = cellLocs.filter(
-      loc => loc.isActive !== false && selectedCellIds.has(loc.locationId)
+      (loc) => loc.isActive !== false && selectedCellIds.has(loc.locationId),
     );
     if (selectedLocations.length === 0) {
-      showToast("Hãy chọn ít nhất một ô trống cần xóa.");
+      showToast('Hãy chọn ít nhất một ô trống cần xóa.');
       return;
     }
 
-    const occupiedLocation = selectedLocations.find(
-      loc => isInstrumentCellUnavailable(loc)
-    );
+    const occupiedLocation = selectedLocations.find((loc) => isInstrumentCellUnavailable(loc));
     if (occupiedLocation) {
       showToast(`Không thể xóa ô "${occupiedLocation.locationCode}" vì đang có đàn.`);
       return;
     }
 
-    const confirmed = await modal.confirm({ title: "Xóa các ô đã chọn", message: `Xóa ${selectedLocations.length} ô đã chọn trong Dãy "${aisleName}"?`, variant: "danger", confirmText: "Xóa ô đã chọn" });
-    if (!confirmed) return;
+    const confirmed = await modal.confirm({
+      title: 'Xóa các ô đã chọn',
+      message: `Xóa ${selectedLocations.length} ô đã chọn trong Dãy "${aisleName}"?`,
+      variant: 'danger',
+      confirmText: 'Xóa ô đã chọn',
+    });
+    if (!confirmed) {
+      return;
+    }
 
     setLoading(true);
-    setError("");
+    setError('');
     try {
-      await warehouseLocationService.deactivateMany(selectedLocations.map(loc => loc.locationId));
+      await warehouseLocationService.deactivateMany(selectedLocations.map((loc) => loc.locationId));
       cancelBulkCellSelection();
       await loadData();
       setSuccessMessage(`Đã xóa ${selectedLocations.length} ô trong Dãy "${aisleName}".`);
     } catch (cause) {
       await loadData();
       cancelBulkCellSelection();
-      const detail = apiErrorMessage(cause, "Không thể hoàn tất thao tác xóa hàng loạt.");
+      const detail = apiErrorMessage(cause, 'Không thể hoàn tất thao tác xóa hàng loạt.');
       showToast(detail);
     } finally {
       setLoading(false);
     }
   };
 
-  const feedbackToast = toast || (error
-    ? { id: `error-${error}`, type: 'error', title: 'Không thể thực hiện', message: error }
-    : successMessage
-      ? { id: `success-${successMessage}`, type: 'success', title: 'Thành công', message: successMessage }
-      : null);
+  const feedbackToast =
+    toast ||
+    (error
+      ? { id: `error-${error}`, type: 'error', title: 'Không thể thực hiện', message: error }
+      : successMessage
+        ? {
+            id: `success-${successMessage}`,
+            type: 'success',
+            title: 'Thành công',
+            message: successMessage,
+          }
+        : null);
 
   const closeFeedbackToast = () => {
-    if (toast) setToast(null);
-    else if (error) setError("");
-    else setSuccessMessage("");
+    if (toast) {
+      setToast(null);
+    } else if (error) {
+      setError('');
+    } else {
+      setSuccessMessage('');
+    }
   };
 
   const handleArrangementAssigned = (task) => {
-    showToast(task.assignedStaffName + ' · ' + task.moves.length + ' đàn', 'success', 'Đã giao nhiệm vụ sắp xếp kho');
+    showToast(
+      task.assignedStaffName + ' · ' + task.moves.length + ' đàn',
+      'success',
+      'Đã giao nhiệm vụ sắp xếp kho',
+    );
   };
 
   if (role && !isOwner) {
-    if (!canArrange && !isReadOnlyViewer) return null;
-    if (canArrange) return <div className="personnel-layout warehouse-location-page">
+    if (!canArrange && !isReadOnlyViewer) {
+      return null;
+    }
+    if (canArrange) {
+      return (
+        <div className="personnel-layout warehouse-location-page">
       <Sidebar />
       <main className="personnel-main">
         <Header />
@@ -2097,7 +2623,9 @@ export default function WarehouseLocation() {
           {toast && <p role="status"><strong>{toast.title}</strong> · {toast.message}</p>}
         </div>
       </main>
-    </div>;
+    </div>
+      );
+    }
   }
 
   return (
@@ -2725,8 +3253,8 @@ export default function WarehouseLocation() {
                                                         key={loc.locationId}
                                                         className={`wl-piano-slot ${hold ? 'held' : isOccupied ? 'occupied' : 'empty'} ${isSelected ? 'selected' : ''} ${isBulkSelecting ? 'bulk-select-mode' : ''} ${isMarkedForDelete ? 'marked-for-delete' : ''} ${isBulkSelecting && isOccupied ? 'not-deletable' : ''}`}
                                                         onClick={() => {
-                                                          if (isBulkSelecting) toggleCellForBulkDelete(loc);
-                                                          else handleSelectLocation(loc.locationId);
+                                                          if (isBulkSelecting) { toggleCellForBulkDelete(loc); }
+                                                          else { handleSelectLocation(loc.locationId); }
                                                         }}
                                                         onContextMenu={(event) => {
                                                           handleCellContextMenu(event, loc, zoneName, aisleName, r.rowIndex, 0);
@@ -2790,8 +3318,8 @@ export default function WarehouseLocation() {
                                                         key={loc.locationId}
                                                         className={`wl-piano-slot ${hold ? 'held' : isOccupied ? 'occupied' : 'empty'} ${isSelected ? 'selected' : ''} ${isBulkSelecting ? 'bulk-select-mode' : ''} ${isMarkedForDelete ? 'marked-for-delete' : ''} ${isBulkSelecting && isOccupied ? 'not-deletable' : ''}`}
                                                         onClick={() => {
-                                                          if (isBulkSelecting) toggleCellForBulkDelete(loc);
-                                                          else handleSelectLocation(loc.locationId);
+                                                          if (isBulkSelecting) { toggleCellForBulkDelete(loc); }
+                                                          else { handleSelectLocation(loc.locationId); }
                                                         }}
                                                         onContextMenu={(event) => {
                                                           handleCellContextMenu(event, loc, zoneName, aisleName, r.rowIndex, 1);
@@ -2913,7 +3441,7 @@ export default function WarehouseLocation() {
                                         disabled={isAisleOccupied}
                                         title={isAisleOccupied ? "Không thể xóa dãy vì đang chứa thùng linh kiện" : "Xóa toàn bộ dãy này"}
                                         onClick={() => {
-                                          if (isAisleOccupied) return;
+                                          if (isAisleOccupied) { return; }
                                           handleDeleteSparePartGroup(`Dãy "${aisleName}"`, rackLocs);
                                         }}
                                       >
@@ -2964,7 +3492,7 @@ export default function WarehouseLocation() {
                                                 disabled={hasBoxesOrParts}
                                                 onClick={(e) => {
                                                   e.stopPropagation();
-                                                  if (hasBoxesOrParts) return;
+                                                  if (hasBoxesOrParts) { return; }
                                                   handleDeleteSparePartGroup(`Kệ "${rackLoc.rack || rackLoc.locationCode}"`, sameRackLocations);
                                                 }}
                                               >
@@ -3475,7 +4003,7 @@ export default function WarehouseLocation() {
                                 disabled={hasItems}
                                 title={hasItems ? reason : "Xóa vị trí này"}
                                 onClick={() => {
-                                  if (hasItems) return;
+                                  if (hasItems) { return; }
                                   handleDeleteLocation(selectedLocation);
                                 }}
                               >

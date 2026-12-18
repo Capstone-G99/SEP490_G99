@@ -29,19 +29,27 @@ public sealed class DeleteReceivingQuantityEntryCommandHandler
         CancellationToken cancellationToken)
     {
         if (!_currentUser.IsAuthenticated || _currentUser.UserId is null)
+        {
             return Result<ReceivingRecordDto>.Failure("Chưa đăng nhập", 401);
+        }
 
         var record = await _uow.ReceivingRecords.GetByIdWithDetailsAsync(
             request.ReceivingRecordId, cancellationToken);
         if (record is null)
+        {
             return Result<ReceivingRecordDto>.Failure("Không tìm thấy phiếu nhập", 404);
+        }
 
         if (record.Status is not ("Draft" or "Inspecting"))
+        {
             return Result<ReceivingRecordDto>.Failure("Phiếu nhập không còn ở trạng thái kiểm hàng", 409);
+        }
 
         var entry = record.QuantityEntries.FirstOrDefault(e => e.ReceivingQuantityEntryId == request.EntryId);
         if (entry is null)
+        {
             return Result<ReceivingRecordDto>.Failure("Không tìm thấy đợt thực nhận", 404);
+        }
 
         await _uow.ExecuteInTransactionAsync(async ct =>
         {
@@ -70,4 +78,3 @@ public sealed class DeleteReceivingQuantityEntryCommandHandler
             PianoBeauty.Application.Features.Receiving.Queries.GetReceivingRecordByIdQueryHandler.MapToDto(hydrated!, null), 200);
     }
 }
-

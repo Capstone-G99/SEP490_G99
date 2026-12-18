@@ -83,10 +83,20 @@ public sealed class GetOutboundOrderByIdQueryHandlerTests
     public async Task Handle_WhenCancelledAfterPicking_PreservesPickingResult(string returnStatus)
     {
         var order = OrderWithItems(
-            new OutboundOrderItem { OutboundOrderItemId = 10, InstrumentId = 101,
-                Instrument = Instrument(101, "INV-101", "New"), Status = returnStatus },
-            new OutboundOrderItem { OutboundOrderItemId = 11, InstrumentId = 102,
-                Instrument = Instrument(102, "INV-102", "New"), Status = null });
+            new OutboundOrderItem
+            {
+                OutboundOrderItemId = 10,
+                InstrumentId = 101,
+                Instrument = Instrument(101, "INV-101", "New"),
+                Status = returnStatus
+            },
+            new OutboundOrderItem
+            {
+                OutboundOrderItemId = 11,
+                InstrumentId = 102,
+                Instrument = Instrument(102, "INV-102", "New"),
+                Status = null
+            });
         order.Status = "Cancelled";
         ArrangeCommon(order);
 

@@ -17,12 +17,14 @@ namespace PianoBeauty.Infrastructure.Persistence.Configurations
             builder.HasIndex(e => e.InspectorId);
             builder.HasIndex(e => e.InspectionDate);
 
-            builder.HasOne(e => e.ReceivingRecord)
+            builder
+                .HasOne(e => e.ReceivingRecord)
                 .WithMany(r => r.Inspections)
                 .HasForeignKey(e => e.ReceivingRecordId)
                 .OnDelete(DeleteBehavior.Cascade);
 
-            builder.HasOne(e => e.Inspector)
+            builder
+                .HasOne(e => e.Inspector)
                 .WithMany()
                 .HasForeignKey(e => e.InspectorId)
                 .OnDelete(DeleteBehavior.Restrict);

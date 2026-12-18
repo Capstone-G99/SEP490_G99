@@ -213,6 +213,13 @@ public sealed class InventoryController : ControllerBase
 
     private ActionResult Failure(int statusCode, string? message)
     {
-        return StatusCode(statusCode, new { error = new { code = ErrorCode, message } });
+        return StatusCode(statusCode, new
+        {
+            error = new
+            {
+                code = ErrorCode,
+                message
+            }
+        });
     }
 }

@@ -41,8 +41,10 @@ public sealed class GetAllRepairOrdersQueryHandler
             cancellationToken);
 
         var reportTypes = await _repairDetailRepository.GetLatestTypesAsync(
-            orders.Where(order => order.Status is "APPROVED" or "PENDING_REVIEW")
-                .Select(order => order.RepairOrderId).ToArray(), cancellationToken);
+            orders
+                .Where(order => order.Status is "APPROVED" or "PENDING_REVIEW")
+                .Select(order => order.RepairOrderId)
+                    .ToArray(), cancellationToken);
         var outboundOrders = await _outboundOrderRepository.GetByRepairOrderIdsAsync(
             orders.Select(order => order.RepairOrderId).ToArray(), cancellationToken);
         // The legacy handover tables were removed. Keep the historical matching
@@ -56,13 +58,17 @@ public sealed class GetAllRepairOrdersQueryHandler
             .GroupBy(item => item.RepairOrderId)
             .ToDictionary(group => group.Key, group => group.First().Outbound);
 
-        return Result<IReadOnlyList<RepairOrderDto>>.Success(orders.Select(order =>
+        return Result<IReadOnlyList<RepairOrderDto>>.Success(orders
+            .Select(order =>
         {
             var reportType = reportTypes.GetValueOrDefault(order.RepairOrderId);
             // Returned instruments use workshop repair and a separate storage task.
             // They must not be grouped with preparation for their original sale.
             if (order.Notes?.Contains("[AFTER_SALES_RETURN:", StringComparison.Ordinal) == true)
+            {
                 return RepairMappings.ToOrderDto(order, latestRepairType: reportType);
+            }
+
             sources.TryGetValue(order.RepairOrderId, out var source);
             PianoBeauty.Domain.Entities.OrderHandover? handover = null;
             var isHandoverOrder = source != null
@@ -81,12 +87,14 @@ public sealed class GetAllRepairOrdersQueryHandler
                     && order.CreatedAt <= candidate.UpdatedAt.AddMinutes(5));
                 isHandoverOrder = handover != null;
             }
-            return RepairMappings.ToOrderDto(order,
+            return RepairMappings.ToOrderDto(
+                order,
                 sourceOutboundOrderId: source?.OutboundOrderId ?? handover?.OutboundOrderId,
                 sourceOutboundOrderCode: source?.OrderCode ?? handover?.OutboundOrder?.OrderCode,
                 sourceHandoverCode: isHandoverOrder ? handover!.HandoverCode : null,
                 latestRepairType: reportType);
-        }).ToList());
+        })
+            .ToList());
     }
 }
 

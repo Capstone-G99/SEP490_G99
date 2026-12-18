@@ -11,8 +11,11 @@ export function addVectorBasemap(map, onUnavailable) {
   const removeLayer = layer.onRemove;
   // Leaflet registers the layer before MapLibre creates its WebGL context.
   layer.onRemove = function (leafletMap) {
-    if (this.getMaplibreMap()) removeLayer.call(this, leafletMap);
-    else this.getContainer()?.remove();
+    if (this.getMaplibreMap()) {
+      removeLayer.call(this, leafletMap);
+    } else {
+      this.getContainer()?.remove();
+    }
   };
 
   try {
@@ -26,10 +29,14 @@ export function addVectorBasemap(map, onUnavailable) {
   let failed = false;
   const timer = setTimeout(onUnavailable, 10000);
 
-  vectorMap.on('error', () => { failed = true; });
+  vectorMap.on('error', () => {
+    failed = true;
+  });
   vectorMap.on('idle', () => {
     clearTimeout(timer);
-    if (failed && !vectorMap.queryRenderedFeatures().length) onUnavailable();
+    if (failed && !vectorMap.queryRenderedFeatures().length) {
+      onUnavailable();
+    }
     failed = false;
   });
   vectorMap.on('webglcontextlost', onUnavailable);

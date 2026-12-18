@@ -42,7 +42,10 @@ public class MySqlApiFactory : WebApplicationFactory<Program>, IAsyncLifetime
 
     private MySqlContainer? _container;
 
-    public bool IsDockerAvailable { get; private set; }
+    public bool IsDockerAvailable
+    {
+        get; private set;
+    }
     protected virtual bool UseCurrentSchema => false;
 
     public string ConnectionString { get; private set; } = string.Empty;
@@ -242,8 +245,11 @@ public class MySqlApiFactory : WebApplicationFactory<Program>, IAsyncLifetime
         var ownerRole = await EnsureRoleAsync("BUSINESS_OWNER", "Business Owner");
         var placementStaffRole = await EnsureRoleAsync("STAFF", "Warehouse Staff (legacy)");
 
-        await EnsureRolePermissionsAsync(managerRole,
-            inventoryReadPermission, inventoryWritePermission, inventoryAdjustApprovePermission);
+        await EnsureRolePermissionsAsync(
+            managerRole,
+            inventoryReadPermission,
+                inventoryWritePermission,
+                inventoryAdjustApprovePermission);
         await EnsureRolePermissionsAsync(readOnlyRole, inventoryReadPermission);
         // Clerk files adjustments but cannot approve them.
         await EnsureRolePermissionsAsync(adjusterRole, inventoryReadPermission, inventoryWritePermission);
@@ -252,7 +258,11 @@ public class MySqlApiFactory : WebApplicationFactory<Program>, IAsyncLifetime
         // The assigned staff member starts, confirms and completes the task.
         await EnsureRolePermissionsAsync(placementStaffRole, inventoryReadPermission, inventoryWritePermission);
 
-        async Task<User> EnsureUserAsync(string username, string email, string fullName, Role role)
+        async Task<User> EnsureUserAsync(
+            string username,
+            string email,
+            string fullName,
+            Role role)
         {
             var user = await context.Users.SingleOrDefaultAsync(u => u.Username == username);
             if (user is null)
@@ -281,7 +291,10 @@ public class MySqlApiFactory : WebApplicationFactory<Program>, IAsyncLifetime
         var ownerUser = await EnsureUserAsync(
             "business.owner", "business.owner@pianobeauty.local", "Business Owner", ownerRole);
         var placementStaffUser = await EnsureUserAsync(
-            "placement.staff", "placement.staff@pianobeauty.local", "Placement Staff", placementStaffRole);
+            "placement.staff",
+                "placement.staff@pianobeauty.local",
+                "Placement Staff",
+                placementStaffRole);
 
         var supplier = await context.Suppliers.SingleOrDefaultAsync(s => s.SupplierCode == "SUP-TEST");
         if (supplier is null)
@@ -480,22 +493,55 @@ public class MySqlApiFactory : WebApplicationFactory<Program>, IAsyncLifetime
 /// <summary>Primary keys produced by <see cref="MySqlApiFactory.SeedAsync"/>.</summary>
 public sealed class SeededIds
 {
-    public long ManagerUserId { get; init; }
-    public long ReadOnlyUserId { get; init; }
-    public long AdjusterUserId { get; init; }
+    public long ManagerUserId
+    {
+        get; init;
+    }
+    public long ReadOnlyUserId
+    {
+        get; init;
+    }
+    public long AdjusterUserId
+    {
+        get; init;
+    }
 
     /// <summary>Business Owner account for owner-only operations.</summary>
-    public long OwnerUserId { get; init; }
+    public long OwnerUserId
+    {
+        get; init;
+    }
 
     /// <summary>Warehouse Staff account with the legacy <c>STAFF</c> role.</summary>
-    public long PlacementStaffUserId { get; init; }
+    public long PlacementStaffUserId
+    {
+        get; init;
+    }
 
-    public long SupplierId { get; init; }
-    public long InstrumentTypeId { get; init; }
-    public long ModelId { get; init; }
-    public long OriginLocationId { get; init; }
-    public long TargetLocationId { get; init; }
-    public long InstrumentId { get; init; }
+    public long SupplierId
+    {
+        get; init;
+    }
+    public long InstrumentTypeId
+    {
+        get; init;
+    }
+    public long ModelId
+    {
+        get; init;
+    }
+    public long OriginLocationId
+    {
+        get; init;
+    }
+    public long TargetLocationId
+    {
+        get; init;
+    }
+    public long InstrumentId
+    {
+        get; init;
+    }
 }
 
 /// <summary>

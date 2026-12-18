@@ -66,7 +66,10 @@ public static class ReceivingSparePartStock
                 .Select(entry => entry.LocationId)
                 .FirstOrDefault();
             if (locationId.HasValue)
+            {
                 part.LocationId = locationId.Value;
+            }
+
             part.UpdatedAt = now;
             await uow.SpareParts.UpdateAsync(part, cancellationToken);
             updated++;

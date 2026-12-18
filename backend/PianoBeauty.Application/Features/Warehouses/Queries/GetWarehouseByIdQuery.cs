@@ -41,13 +41,15 @@ public class GetWarehouseByIdQueryHandler : IRequestHandler<GetWarehouseByIdQuer
             UpdatedAt = warehouse.UpdatedAt,
             LocationCount = locations.Count,
             InstrumentCount = 0,
-            Locations = locations.Select(l => new WarehouseLocationSummaryDto
+            Locations = locations
+                .Select(l => new WarehouseLocationSummaryDto
             {
                 LocationId = l.LocationId,
                 LocationCode = l.LocationCode,
                 LocationName = l.LocationName,
                 IsActive = l.IsActive
-            }).ToList()
+            })
+                .ToList()
         };
 
         return Result<WarehouseDetailDto>.Success(dto);

@@ -8,7 +8,9 @@ internal static class OperationOutcomeExtensions
     public static IActionResult ToStatusResult(this OperationOutcome outcome)
     {
         if (outcome.StatusCode >= 400 && outcome.HasBody)
+        {
             return new ObjectResult(outcome.Data) { StatusCode = outcome.StatusCode };
+        }
 
         return outcome.ToActionResult();
     }

@@ -40,19 +40,19 @@ public sealed class ReportReceivingDiscrepancyCommandHandlerTests
         string inspectionResult = "Pending",
         string? discrepancyReason = null,
         string? notes = null) => new()
-    {
-        ReceivingInstrumentId = id,
-        ReceivingRecordId = recordId,
-        InstrumentTypeId = 2,
-        ModelId = 3,
-        SerialNumber = "SN-001",
-        Condition = "New",
-        PurchasePrice = 1000m,
-        CurrentCostPrice = 1000m,
-        InspectionResult = inspectionResult,
-        DiscrepancyReason = discrepancyReason,
-        Notes = notes
-    };
+        {
+            ReceivingInstrumentId = id,
+            ReceivingRecordId = recordId,
+            InstrumentTypeId = 2,
+            ModelId = 3,
+            SerialNumber = "SN-001",
+            Condition = "New",
+            PurchasePrice = 1000m,
+            CurrentCostPrice = 1000m,
+            InspectionResult = inspectionResult,
+            DiscrepancyReason = discrepancyReason,
+            Notes = notes
+        };
 
     private static ReportReceivingDiscrepancyCommand Command(
         string reason = "  Hàng vỡ  ",

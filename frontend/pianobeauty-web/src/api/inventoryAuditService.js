@@ -9,10 +9,20 @@ const URL = '/api/v1/inventory-audit-tasks';
 let syncing = null;
 let cacheRevision = 0;
 const accountKey = () => String(getCurrentUser()?.userId ?? getCurrentUser()?.id ?? '');
-const cacheKey = key => key + ':' + accountKey();
-const normalizeInstrumentResults = (results = {}) => Object.fromEntries(Object.entries(results || {}).map(([key, result]) => [key,
-  result?.conditionStatus === 'lost' ? { ...result, conditionStatus: 'wrong_location' } : result]));
-const isOwner = () => ['BUSINESS_OWNER', 'OWNER', 'ADMIN'].includes(String(getCurrentUser()?.roleCode || getCurrentUser()?.role || '').toUpperCase());
+const cacheKey = (key) => key + ':' + accountKey();
+const normalizeInstrumentResults = (results = {}) =>
+  Object.fromEntries(
+    Object.entries(results || {}).map(([key, result]) => [
+      key,
+      result?.conditionStatus === 'lost'
+        ? { ...result, conditionStatus: 'wrong_location' }
+        : result,
+    ]),
+  );
+const isOwner = () =>
+  ['BUSINESS_OWNER', 'OWNER', 'ADMIN'].includes(
+    String(getCurrentUser()?.roleCode || getCurrentUser()?.role || '').toUpperCase(),
+  );
 export const isAuditTaskAssignedToUser = (task, user) => {
   const id = user?.userId ?? user?.id;
   return id != null && task.staffId != null && String(task.staffId) === String(id);
@@ -21,21 +31,30 @@ export const isAuditTaskAssignedToUser = (task, user) => {
 function saveServerData(tasks, reports) {
   const taskJson = JSON.stringify(tasks);
   const reportJson = JSON.stringify(reports);
-  if (localStorage.getItem(cacheKey(AUDIT_TASKS_KEY)) === taskJson && localStorage.getItem(cacheKey(AUDIT_REPORTS_KEY)) === reportJson) return;
+  if (
+    localStorage.getItem(cacheKey(AUDIT_TASKS_KEY)) === taskJson &&
+    localStorage.getItem(cacheKey(AUDIT_REPORTS_KEY)) === reportJson
+  ) {
+    return;
+  }
   localStorage.setItem(cacheKey(AUDIT_TASKS_KEY), taskJson);
   localStorage.setItem(cacheKey(AUDIT_REPORTS_KEY), reportJson);
   localStorage.setItem(AUDIT_TASKS_KEY, taskJson);
   localStorage.setItem(AUDIT_REPORTS_KEY, reportJson);
   window.dispatchEvent(new Event('stocktake-updated'));
   window.dispatchEvent(new CustomEvent('inventory-audit-changed'));
-  window.dispatchEvent(new CustomEvent('pb_notification_updated', { detail: notificationService.getAll() }));
+  window.dispatchEvent(
+    new CustomEvent('pb_notification_updated', { detail: notificationService.getAll() }),
+  );
 }
 
 // Helper: read storage safely
 function readStorage(key, fallback = []) {
   try {
     const raw = localStorage.getItem(key);
-    if (!raw) return fallback;
+    if (!raw) {
+      return fallback;
+    }
     const parsed = JSON.parse(raw);
     return Array.isArray(parsed) ? parsed : fallback;
   } catch {
@@ -46,25 +65,39 @@ function readStorage(key, fallback = []) {
 export const inventoryAuditService = {
   // Get all stocktake tasks
   getTasks() {
-    return readStorage(cacheKey(AUDIT_TASKS_KEY), readStorage(AUDIT_TASKS_KEY))
-      .filter(t => isOwner() || isAuditTaskAssignedToUser(t, getCurrentUser()));
+    return readStorage(cacheKey(AUDIT_TASKS_KEY), readStorage(AUDIT_TASKS_KEY)).filter(
+      (t) => isOwner() || isAuditTaskAssignedToUser(t, getCurrentUser()),
+    );
   },
 
   async syncWithBackend() {
     const account = accountKey();
-    if (!account) return { tasks: [], reports: [] };
-    if (syncing?.account === account) return syncing.promise;
+    if (!account) {
+      return { tasks: [], reports: [] };
+    }
+    if (syncing?.account === account) {
+      return syncing.promise;
+    }
     const promise = (async () => {
       const revision = cacheRevision;
       const { data } = await axiosClient.get(URL);
-      if (accountKey() !== account) return { tasks: [], reports: [] };
-      if (cacheRevision !== revision) return { tasks: this.getTasks(), reports: this.getReports() };
+      if (accountKey() !== account) {
+        return { tasks: [], reports: [] };
+      }
+      if (cacheRevision !== revision) {
+        return { tasks: this.getTasks(), reports: this.getReports() };
+      }
       saveServerData(data.tasks, data.reports);
       return data;
     })();
     syncing = { account, promise };
-    try { return await promise; }
-    finally { if (syncing?.promise === promise) syncing = null; }
+    try {
+      return await promise;
+    } finally {
+      if (syncing?.promise === promise) {
+        syncing = null;
+      }
+    }
   },
 
   // Get task by ID
@@ -75,8 +108,10 @@ export const inventoryAuditService = {
 
   // Get all submitted reports
   getReports() {
-    const ids = new Set(this.getTasks().map(t => t.id));
-    return readStorage(cacheKey(AUDIT_REPORTS_KEY), readStorage(AUDIT_REPORTS_KEY)).filter(r => ids.has(r.taskId));
+    const ids = new Set(this.getTasks().map((t) => t.id));
+    return readStorage(cacheKey(AUDIT_REPORTS_KEY), readStorage(AUDIT_REPORTS_KEY)).filter((r) =>
+      ids.has(r.taskId),
+    );
   },
 
   // Get report by Task ID
@@ -86,7 +121,9 @@ export const inventoryAuditService = {
   },
 
   async getItemHistory(taskId, itemKey) {
-    const { data } = await axiosClient.get(`${URL}/${encodeURIComponent(taskId)}/items/${encodeURIComponent(itemKey)}/history`);
+    const { data } = await axiosClient.get(
+      `${URL}/${encodeURIComponent(taskId)}/items/${encodeURIComponent(itemKey)}/history`,
+    );
     return data;
   },
 
@@ -96,7 +133,7 @@ export const inventoryAuditService = {
     const { data } = await axiosClient.post(URL, input);
     if (accountKey() === account) {
       cacheRevision++;
-      saveServerData([data, ...this.getTasks().filter(t => t.id !== data.id)], this.getReports());
+      saveServerData([data, ...this.getTasks().filter((t) => t.id !== data.id)], this.getReports());
     }
     return data;
   },
@@ -107,30 +144,44 @@ export const inventoryAuditService = {
     const { data } = await axiosClient.patch(URL + '/' + encodeURIComponent(taskId), updates);
     if (accountKey() === account) {
       cacheRevision++;
-      saveServerData(this.getTasks().map(t => t.id === taskId ? data : t), this.getReports());
+      saveServerData(
+        this.getTasks().map((t) => (t.id === taskId ? data : t)),
+        this.getReports(),
+      );
     }
     return data;
   },
 
   async requestDeadlineExtension(taskId, reason, draft = {}) {
     const account = accountKey();
-    const { data } = await axiosClient.post(`${URL}/${encodeURIComponent(taskId)}/extension-request`, {
-      reason: reason.trim(), draft: { ...draft, instrumentResults: normalizeInstrumentResults(draft.instrumentResults) },
-    });
+    const { data } = await axiosClient.post(
+      `${URL}/${encodeURIComponent(taskId)}/extension-request`,
+      {
+        reason: reason.trim(),
+        draft: { ...draft, instrumentResults: normalizeInstrumentResults(draft.instrumentResults) },
+      },
+    );
     if (accountKey() === account) {
       cacheRevision++;
-      saveServerData(this.getTasks().map(task => task.id === taskId ? data : task), this.getReports());
+      saveServerData(
+        this.getTasks().map((task) => (task.id === taskId ? data : task)),
+        this.getReports(),
+      );
     }
     return data;
   },
 
   async rejectDeadlineExtension(taskId) {
     const account = accountKey();
-    const { data } = await axiosClient.post(`${URL}/${encodeURIComponent(taskId)}/extension-request/reject`);
+    const { data } = await axiosClient.post(
+      `${URL}/${encodeURIComponent(taskId)}/extension-request/reject`,
+    );
     if (accountKey() === account) {
       cacheRevision++;
-      saveServerData(this.getTasks().map(task => task.id === taskId ? data.task : task),
-        [data.report, ...this.getReports().filter(report => report.taskId !== taskId)]);
+      saveServerData(
+        this.getTasks().map((task) => (task.id === taskId ? data.task : task)),
+        [data.report, ...this.getReports().filter((report) => report.taskId !== taskId)],
+      );
     }
     return data.task;
   },
@@ -138,7 +189,9 @@ export const inventoryAuditService = {
   // Start task by staff
   async startTask(taskId) {
     const task = this.getTaskById(taskId);
-    if (!task) return;
+    if (!task) {
+      return;
+    }
     if (task.status === 'pending') {
       await this.updateTask(taskId, { status: 'in_progress' });
     }
@@ -150,17 +203,34 @@ export const inventoryAuditService = {
     await axiosClient.delete(URL + '/' + encodeURIComponent(taskId));
     if (accountKey() === account) {
       cacheRevision++;
-      saveServerData(this.getTasks().filter(t => t.id !== taskId), this.getReports().filter(r => r.taskId !== taskId));
+      saveServerData(
+        this.getTasks().filter((t) => t.id !== taskId),
+        this.getReports().filter((r) => r.taskId !== taskId),
+      );
     }
   },
 
   // Staff submits audit report to Manager
-  async submitReport({ taskId, staffName, generalNote, instrumentResults, containerResults, locationSummaries }) {
+  async submitReport({
+    taskId,
+    staffName,
+    generalNote,
+    instrumentResults,
+    containerResults,
+    locationSummaries,
+  }) {
     const task = this.getTaskById(taskId);
-    if (!task) throw new Error('Không tìm thấy nhiệm vụ kiểm kê');
+    if (!task) {
+      throw new Error('Không tìm thấy nhiệm vụ kiểm kê');
+    }
 
     const currentUser = getCurrentUser();
-    const submitter = staffName || currentUser?.fullName || currentUser?.username || task.staffName || 'Nhân viên kiểm kho';
+    const submitter =
+      staffName ||
+      currentUser?.fullName ||
+      currentUser?.username ||
+      task.staffName ||
+      'Nhân viên kiểm kho';
 
     // Analyze findings
     const damagedInstruments = [];
@@ -171,13 +241,18 @@ export const inventoryAuditService = {
     const normalizedInstrumentResults = normalizeInstrumentResults(instrumentResults);
 
     Object.entries(normalizedInstrumentResults).forEach(([instId, res]) => {
-      const originalItem = (task.items || []).find((it) => String(it.instrumentId || it.id) === String(instId));
-      const isNew = String(originalItem?.condition || '').toLowerCase() === 'new' || 
-                    String(originalItem?.condition || '').toLowerCase().includes('mới');
+      const originalItem = (task.items || []).find(
+        (it) => String(it.instrumentId || it.id) === String(instId),
+      );
+      const isNew =
+        String(originalItem?.condition || '').toLowerCase() === 'new' ||
+        String(originalItem?.condition || '')
+          .toLowerCase()
+          .includes('mới');
       const isMisplaced = res.conditionStatus === 'wrong_location';
       // Đàn cũ không có trường hợp bị hỏng
       const isDamaged = isNew && res.conditionStatus === 'damaged';
-      const safeConditionStatus = isMisplaced ? 'wrong_location' : (isDamaged ? 'damaged' : 'normal');
+      const safeConditionStatus = isMisplaced ? 'wrong_location' : isDamaged ? 'damaged' : 'normal';
 
       const itemDetail = {
         instrumentId: instId,
@@ -196,7 +271,10 @@ export const inventoryAuditService = {
 
       if (isMisplaced && res.locationTrace?.enabled && res.locationTrace.outcome === 'found') {
         foundElsewhereInstruments.push(itemDetail);
-      } else if (isMisplaced && !(res.locationTrace?.enabled && res.locationTrace.outcome === 'pending')) {
+      } else if (
+        isMisplaced &&
+        !(res.locationTrace?.enabled && res.locationTrace.outcome === 'pending')
+      ) {
         misplacedInstruments.push(itemDetail);
       } else if (isDamaged) {
         damagedInstruments.push(itemDetail);
@@ -229,9 +307,14 @@ export const inventoryAuditService = {
       },
     };
 
-    const { data } = await axiosClient.post(URL + '/' + encodeURIComponent(taskId) + '/report', report);
+    const { data } = await axiosClient.post(
+      URL + '/' + encodeURIComponent(taskId) + '/report',
+      report,
+    );
     cacheRevision++;
-    if (syncing) await syncing.promise;
+    if (syncing) {
+      await syncing.promise;
+    }
     await this.syncWithBackend();
     return data;
   },
@@ -239,10 +322,14 @@ export const inventoryAuditService = {
   // Manager approves report -> Automatically updates DB for damaged new pianos & lost pianos
   async approveReport(taskId, managerNotes = '') {
     const task = this.getTaskById(taskId);
-    if (!task) throw new Error('Không tìm thấy nhiệm vụ kiểm kê');
+    if (!task) {
+      throw new Error('Không tìm thấy nhiệm vụ kiểm kê');
+    }
 
     const report = this.getReportByTaskId(taskId);
-    if (!report) throw new Error('Không tìm thấy báo cáo kiểm kê');
+    if (!report) {
+      throw new Error('Không tìm thấy báo cáo kiểm kê');
+    }
 
     const currentUser = getCurrentUser();
     const managerName = currentUser?.fullName || currentUser?.username || 'Quản lý kho';
@@ -253,11 +340,17 @@ export const inventoryAuditService = {
 
     const updatedPianos = [];
     const updateErrors = [];
-    const affectedIds = new Set([...damagedList, ...lostList].map((item) => Number(item.instrumentId)));
-    const instrumentResult = await instrumentService.getAll({ page: 1, pageSize: 500 }).catch(() => ({ items: [] }));
-    const instrumentsById = new Map((instrumentResult?.items || instrumentResult || [])
-      .filter((instrument) => affectedIds.has(Number(instrument.instrumentId)))
-      .map((instrument) => [Number(instrument.instrumentId), instrument]));
+    const affectedIds = new Set(
+      [...damagedList, ...lostList].map((item) => Number(item.instrumentId)),
+    );
+    const instrumentResult = await instrumentService
+      .getAll({ page: 1, pageSize: 500 })
+      .catch(() => ({ items: [] }));
+    const instrumentsById = new Map(
+      (instrumentResult?.items || instrumentResult || [])
+        .filter((instrument) => affectedIds.has(Number(instrument.instrumentId)))
+        .map((instrument) => [Number(instrument.instrumentId), instrument]),
+    );
 
     // 1. Process damaged instruments:
     // If original condition was "New" (đàn mới), switch to "Used" (đàn cũ) and status "Chưa sửa chữa"
@@ -267,15 +360,20 @@ export const inventoryAuditService = {
         const currentInst = instrumentsById.get(Number(instId)) || item.rawItem;
 
         if (currentInst) {
-          const isOrigNew = String(currentInst.condition || '').toLowerCase() === 'new' ||
-                            String(currentInst.condition || '').toLowerCase().includes('mới') ||
-                            item.isNewDamaged;
+          const isOrigNew =
+            String(currentInst.condition || '').toLowerCase() === 'new' ||
+            String(currentInst.condition || '')
+              .toLowerCase()
+              .includes('mới') ||
+            item.isNewDamaged;
 
-          const updatedCondition = isOrigNew ? 'Used' : (currentInst.condition || 'Used');
+          const updatedCondition = isOrigNew ? 'Used' : currentInst.condition || 'Used';
           const updatedStatus = 'Chưa sửa chữa'; // hoặc 'Out-for-repair'
 
           const auditNote = `[Kiểm kho ${new Date().toLocaleDateString('vi-VN')}] Đàn mới bị hỏng khi kiểm kê: ${item.note || 'Hư hỏng vật lý'}`;
-          const combinedNotes = currentInst.notes ? `${currentInst.notes}\n${auditNote}` : auditNote;
+          const combinedNotes = currentInst.notes
+            ? `${currentInst.notes}\n${auditNote}`
+            : auditNote;
 
           const payload = {
             instrumentTypeId: currentInst.instrumentTypeId,
@@ -316,7 +414,9 @@ export const inventoryAuditService = {
         if (currentInst) {
           const updatedStatus = 'Bị mất';
           const auditNote = `[Kiểm kho ${new Date().toLocaleDateString('vi-VN')}] Báo mất khi kiểm kê: ${item.note || 'Không tìm thấy đàn tại vị trí'}`;
-          const combinedNotes = currentInst.notes ? `${currentInst.notes}\n${auditNote}` : auditNote;
+          const combinedNotes = currentInst.notes
+            ? `${currentInst.notes}\n${auditNote}`
+            : auditNote;
 
           const payload = {
             instrumentTypeId: currentInst.instrumentTypeId,
@@ -384,4 +484,3 @@ export const inventoryAuditService = {
 };
 
 export default inventoryAuditService;
-

@@ -56,7 +56,10 @@ public sealed class GetSparePartNoteByIdQueryHandler
     {
         var note = await _repository.GetByIdAsync(request.Id, cancellationToken);
         if (note is null)
+        {
             return Result<SparePartNoteDto>.Failure("Không tìm thấy Note", 404);
+        }
+
         return Result<SparePartNoteDto>.Success(SparePartNoteMapper.ToDto(note));
     }
 }

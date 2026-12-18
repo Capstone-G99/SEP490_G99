@@ -6,7 +6,12 @@ using PianoBeauty.Application.Features.Inventory.DTOs;
 
 namespace PianoBeauty.Infrastructure.Persistence.Repositories;
 
-internal sealed record DispatchInvoiceLine(string? Code, string Name, string Unit, int Quantity, decimal UnitPrice);
+internal sealed record DispatchInvoiceLine(
+    string? Code,
+    string Name,
+    string Unit,
+    int Quantity,
+    decimal UnitPrice);
 
 internal static class DispatchInvoiceWorkbook
 {
@@ -18,9 +23,15 @@ internal static class DispatchInvoiceWorkbook
     private static readonly XNamespace Sheet = "http://schemas.openxmlformats.org/spreadsheetml/2006/main";
     private static readonly Regex InvalidXmlCharacters = new("[\\x00-\\x08\\x0B\\x0C\\x0E-\\x1F\\uFFFE\\uFFFF]", RegexOptions.CultureInvariant);
 
-    public static byte[] Create(string orderCode, DateTime dispatchedAt, OrderHandoverDeliveryInfoDto buyer,
-        string? buyerTaxCode, string? buyerIdentityNumber, OutboundOrderPaymentDetailsDto payment,
-        IReadOnlyList<DispatchInvoiceLine> lines, bool includeSellerDetails)
+    public static byte[] Create(
+        string orderCode,
+        DateTime dispatchedAt,
+        OrderHandoverDeliveryInfoDto buyer,
+        string? buyerTaxCode,
+            string? buyerIdentityNumber,
+            OutboundOrderPaymentDetailsDto payment,
+        IReadOnlyList<DispatchInvoiceLine> lines,
+            bool includeSellerDetails)
     {
         using var output = new MemoryStream();
         using (var template = typeof(DispatchInvoiceWorkbook).Assembly.GetManifestResourceStream(TemplateName)
@@ -33,19 +44,30 @@ internal static class DispatchInvoiceWorkbook
         {
             var entry = archive.GetEntry(InvoiceSheetPath) ?? throw new InvalidDataException("Missing invoice worksheet.");
             XDocument document;
-            using (var input = entry.Open()) document = XDocument.Load(input);
+            using (var input = entry.Open())
+                document = XDocument.Load(input);
             var data = document.Root!.Element(Sheet + "sheetData")!;
             var header = data.Elements(Sheet + "row").First();
             var originalRows = header.ElementsAfterSelf(Sheet + "row").ToArray();
-            var cellStyles = originalRows.First().Elements(Sheet + "c")
+            var cellStyles = originalRows
+                .First()
+                .Elements(Sheet + "c")
                 .Where(cell => cell.Attribute("s") is not null)
                 .ToDictionary(cell => ((string)cell.Attribute("r")!)[..^1], cell => (string)cell.Attribute("s")!);
-            foreach (var row in originalRows) row.Remove();
+            foreach (var row in originalRows)
+            {
+                row.Remove();
+            }
+
             if (!includeSellerDetails)
             {
-                header.Elements(Sheet + "c").Where(cell => (string?)cell.Attribute("r") is "BL1" or "BM1").Remove();
+                header
+                    .Elements(Sheet + "c")
+                    .Where(cell => (string?)cell.Attribute("r") is "BL1" or "BM1")
+                    .Remove();
                 document.Root.Element(Sheet + "cols")?.Elements(Sheet + "col")
-                    .Where(column => (int?)column.Attribute("min") is 64 or 65).Remove();
+                    .Where(column => (int?)column.Attribute("min") is 64 or 65)
+                        .Remove();
             }
 
             // The upload template stores dates as dd/MM/yyyy text. The database stores UTC.
@@ -65,18 +87,34 @@ internal static class DispatchInvoiceWorkbook
                 var tax = RoundMoney(net * taxRate / 100);
                 var values = new Dictionary<string, object?>
                 {
-                    ["A"] = orderCode, ["B"] = issueDate,
-                    ["D"] = buyer.RecipientName, ["E"] = buyer.CompanyName, ["F"] = buyerTaxCode,
-                    ["G"] = buyer.RecipientAddress, ["H"] = buyer.RecipientPhone,
-                    ["K"] = payment.CustomerBankAccountNumber, ["L"] = payment.CustomerBankName,
-                    ["M"] = paymentLabel, ["N"] = templateTaxCode,
+                    ["A"] = orderCode,
+                    ["B"] = issueDate,
+                    ["D"] = buyer.RecipientName,
+                    ["E"] = buyer.CompanyName,
+                    ["F"] = buyerTaxCode,
+                    ["G"] = buyer.RecipientAddress,
+                    ["H"] = buyer.RecipientPhone,
+                    ["K"] = payment.CustomerBankAccountNumber,
+                    ["L"] = payment.CustomerBankName,
+                    ["M"] = paymentLabel,
+                    ["N"] = templateTaxCode,
                     ["O"] = templateTaxCode == -3 ? taxRate : null,
-                    ["P"] = line.Code, ["Q"] = line.Name, ["R"] = line.Unit,
-                    ["S"] = line.Quantity, ["T"] = line.UnitPrice, ["U"] = net, ["V"] = "VND",
-                    ["W"] = index + 1, ["X"] = 1, ["Y"] = buyer.RecipientEmail,
-                    ["Z"] = buyer.DeliveryNotes, ["AA"] = 1,
-                    ["AE"] = discountRate > 0 ? discountRate : null, ["AF"] = discount > 0 ? discount : null,
-                    ["AG"] = tax, ["AI"] = buyerIdentityNumber,
+                    ["P"] = line.Code,
+                    ["Q"] = line.Name,
+                    ["R"] = line.Unit,
+                    ["S"] = line.Quantity,
+                    ["T"] = line.UnitPrice,
+                    ["U"] = net,
+                    ["V"] = "VND",
+                    ["W"] = index + 1,
+                    ["X"] = 1,
+                    ["Y"] = buyer.RecipientEmail,
+                    ["Z"] = buyer.DeliveryNotes,
+                    ["AA"] = 1,
+                    ["AE"] = discountRate > 0 ? discountRate : null,
+                    ["AF"] = discount > 0 ? discount : null,
+                    ["AG"] = tax,
+                    ["AI"] = buyerIdentityNumber,
                 };
                 // Ordinary goods (TinhChat = 1) leave the special-goods columns empty in both formats.
                 if (includeSellerDetails)
@@ -96,21 +134,39 @@ internal static class DispatchInvoiceWorkbook
         return output.ToArray();
     }
 
-    private static decimal RoundMoney(decimal value) => Math.Round(value, 2, MidpointRounding.AwayFromZero);
+    private static decimal RoundMoney(decimal value)
+    {
+        return Math.Round(value, 2, MidpointRounding.AwayFromZero);
+    }
 
-    private static XElement CreateRow(int number, Dictionary<string, object?> values, Dictionary<string, string> styles)
+    private static XElement CreateRow(
+        int number,
+        Dictionary<string, object?> values,
+        Dictionary<string, string> styles)
     {
         var row = new XElement(Sheet + "row", new XAttribute("r", number));
-        foreach (var (column, value) in values.OrderBy(entry => entry.Key.Length).ThenBy(entry => entry.Key, StringComparer.Ordinal))
+        foreach (var (column, value) in values
+            .OrderBy(entry => entry.Key.Length)
+            .ThenBy(entry => entry.Key, StringComparer.Ordinal))
         {
-            if (value is null or string { Length: 0 }) continue;
+            if (value is null or string { Length: 0 })
+            {
+                continue;
+            }
+
             var cell = new XElement(Sheet + "c", new XAttribute("r", $"{column}{number}"));
-            if (styles.TryGetValue(column, out var style)) cell.SetAttributeValue("s", style);
+            if (styles.TryGetValue(column, out var style))
+            {
+                cell.SetAttributeValue("s", style);
+            }
+
             if (value is string text)
             {
                 cell.SetAttributeValue("t", "inlineStr");
-                cell.Add(new XElement(Sheet + "is", new XElement(Sheet + "t",
-                    new XAttribute(XNamespace.Xml + "space", "preserve"), InvalidXmlCharacters.Replace(text, string.Empty))));
+                cell.Add(new XElement(Sheet + "is", new XElement(
+                    Sheet + "t",
+                    new XAttribute(XNamespace.Xml + "space", "preserve"),
+                        InvalidXmlCharacters.Replace(text, string.Empty))));
             }
             else
             {

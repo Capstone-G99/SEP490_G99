@@ -62,7 +62,10 @@ public sealed class RepairPartsController : ControllerBase
     {
         var blocked = await RepairAssignmentAccess.CheckWriteAsync(User, _mediator,
             RepairTarget.Detail, dto.RepairDetailId, cancellationToken);
-        if (blocked != null) return blocked;
+        if (blocked != null)
+        {
+            return blocked;
+        }
 
         var result = await _mediator.Send(
             new CreateRepairPartCommand(dto),
@@ -83,7 +86,10 @@ public sealed class RepairPartsController : ControllerBase
     {
         var blocked = await RepairAssignmentAccess.CheckWriteAsync(User, _mediator,
             RepairTarget.Part, id, cancellationToken);
-        if (blocked != null) return blocked;
+        if (blocked != null)
+        {
+            return blocked;
+        }
 
         var result = await _mediator.Send(
             new UpdateRepairPartCommand(id, dto),
@@ -103,7 +109,10 @@ public sealed class RepairPartsController : ControllerBase
     {
         var blocked = await RepairAssignmentAccess.CheckWriteAsync(User, _mediator,
             RepairTarget.Part, id, cancellationToken);
-        if (blocked != null) return blocked;
+        if (blocked != null)
+        {
+            return blocked;
+        }
 
         var result = await _mediator.Send(
             new DeleteRepairPartCommand(id),
@@ -116,6 +125,13 @@ public sealed class RepairPartsController : ControllerBase
 
     private static object Error(string? message)
     {
-        return new { error = new { code = "REPAIR_PART_ERROR", message } };
+        return new
+        {
+            error = new
+            {
+                code = "REPAIR_PART_ERROR",
+                message
+            }
+        };
     }
 }

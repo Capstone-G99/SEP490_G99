@@ -31,7 +31,9 @@ export const batchService = {
     return data;
   },
   async exportExcel(id, fileName = `purchase-order-${id}.xls`) {
-    const response = await axiosClient.get(`${API_ENDPOINTS.batches}/${id}/export`, { responseType: 'blob' });
+    const response = await axiosClient.get(`${API_ENDPOINTS.batches}/${id}/export`, {
+      responseType: 'blob',
+    });
     const url = URL.createObjectURL(response.data);
     const anchor = document.createElement('a');
     anchor.href = url;
@@ -47,18 +49,24 @@ export const receivingService = {
     return data;
   },
   async getById(id) {
-    if (!id) return null;
+    if (!id) {
+      return null;
+    }
     // Client timestamp IDs (e.g. 1793244694232) are invoice receiving records, not legacy backend table records
     if (Number(id) > 1000000000000) {
       try {
-        const raw = localStorage.getItem("pb_commercial_invoices");
+        const raw = localStorage.getItem('pb_commercial_invoices');
         if (raw) {
           const invoices = JSON.parse(raw);
-          const inv = Array.isArray(invoices) && invoices.find((i) =>
-            String(i.receivingRecordId) === String(id) || String(i.receivingCode) === String(id)
-          );
+          const inv =
+            Array.isArray(invoices) &&
+            invoices.find(
+              (i) =>
+                String(i.receivingRecordId) === String(id) ||
+                String(i.receivingCode) === String(id),
+            );
           if (inv?.receivingRecordJson) {
-            return typeof inv.receivingRecordJson === "string"
+            return typeof inv.receivingRecordJson === 'string'
               ? JSON.parse(inv.receivingRecordJson)
               : inv.receivingRecordJson;
           }
@@ -73,14 +81,18 @@ export const receivingService = {
     } catch (err) {
       if (err?.response?.status === 404) {
         try {
-          const raw = localStorage.getItem("pb_commercial_invoices");
+          const raw = localStorage.getItem('pb_commercial_invoices');
           if (raw) {
             const invoices = JSON.parse(raw);
-            const inv = Array.isArray(invoices) && invoices.find((i) =>
-              String(i.receivingRecordId) === String(id) || String(i.receivingCode) === String(id)
-            );
+            const inv =
+              Array.isArray(invoices) &&
+              invoices.find(
+                (i) =>
+                  String(i.receivingRecordId) === String(id) ||
+                  String(i.receivingCode) === String(id),
+              );
             if (inv?.receivingRecordJson) {
-              return typeof inv.receivingRecordJson === "string"
+              return typeof inv.receivingRecordJson === 'string'
                 ? JSON.parse(inv.receivingRecordJson)
                 : inv.receivingRecordJson;
             }
@@ -92,7 +104,9 @@ export const receivingService = {
     }
   },
   async getManyByIds(ids) {
-    if (!ids.length) return [];
+    if (!ids.length) {
+      return [];
+    }
     const { data } = await axiosClient.get(`${API_ENDPOINTS.receivingRecords}/details`, {
       params: { ids },
       paramsSerializer: { indexes: null },
@@ -104,11 +118,16 @@ export const receivingService = {
     return data;
   },
   async finalizeInvoice(payload) {
-    const { data } = await axiosClient.post(`${API_ENDPOINTS.receivingRecords}/finalize-invoice`, payload);
+    const { data } = await axiosClient.post(
+      `${API_ENDPOINTS.receivingRecords}/finalize-invoice`,
+      payload,
+    );
     return data;
   },
   async recoverInvoiceDeduction(id) {
-    const { data } = await axiosClient.post(`${API_ENDPOINTS.receivingRecords}/finalize-invoice/${id}/recover-deduction`);
+    const { data } = await axiosClient.post(
+      `${API_ENDPOINTS.receivingRecords}/finalize-invoice/${id}/recover-deduction`,
+    );
     return data;
   },
   // Rollback một phiếu nhập đang ở trạng thái Draft (khi ghi nhận dòng nhập lỗi giữa chừng).
@@ -117,19 +136,30 @@ export const receivingService = {
     return data;
   },
   async addInstrument(id, payload) {
-    const { data } = await axiosClient.post(`${API_ENDPOINTS.receivingRecords}/${id}/instruments`, payload);
+    const { data } = await axiosClient.post(
+      `${API_ENDPOINTS.receivingRecords}/${id}/instruments`,
+      payload,
+    );
     return data;
   },
   async addQuantityEntry(id, payload) {
-    const { data } = await axiosClient.post(`${API_ENDPOINTS.receivingRecords}/${id}/quantity-entries`, payload);
+    const { data } = await axiosClient.post(
+      `${API_ENDPOINTS.receivingRecords}/${id}/quantity-entries`,
+      payload,
+    );
     return data;
   },
   async updateQuantityEntry(id, entryId, payload) {
-    const { data } = await axiosClient.put(`${API_ENDPOINTS.receivingRecords}/${id}/quantity-entries/${entryId}`, payload);
+    const { data } = await axiosClient.put(
+      `${API_ENDPOINTS.receivingRecords}/${id}/quantity-entries/${entryId}`,
+      payload,
+    );
     return data;
   },
   async deleteQuantityEntry(id, entryId) {
-    const { data } = await axiosClient.delete(`${API_ENDPOINTS.receivingRecords}/${id}/quantity-entries/${entryId}`);
+    const { data } = await axiosClient.delete(
+      `${API_ENDPOINTS.receivingRecords}/${id}/quantity-entries/${entryId}`,
+    );
     return data;
   },
   async complete(id) {
@@ -137,23 +167,36 @@ export const receivingService = {
     return data;
   },
   async confirmSpareParts(id) {
-    const { data } = await axiosClient.post(`${API_ENDPOINTS.receivingRecords}/${id}/confirm-spare-parts`);
+    const { data } = await axiosClient.post(
+      `${API_ENDPOINTS.receivingRecords}/${id}/confirm-spare-parts`,
+    );
     return data;
   },
   async inspect(id, payload) {
-    const { data } = await axiosClient.post(`${API_ENDPOINTS.receivingRecords}/${id}/inspect`, payload);
+    const { data } = await axiosClient.post(
+      `${API_ENDPOINTS.receivingRecords}/${id}/inspect`,
+      payload,
+    );
     return data;
   },
   async reportQuantityDiscrepancy(id, notes) {
-    const { data } = await axiosClient.post(`${API_ENDPOINTS.receivingRecords}/${id}/quantity-discrepancy`, { notes });
+    const { data } = await axiosClient.post(
+      `${API_ENDPOINTS.receivingRecords}/${id}/quantity-discrepancy`,
+      { notes },
+    );
     return data;
   },
   async validateSerials(id, payload) {
-    const { data } = await axiosClient.post(`${API_ENDPOINTS.receivingRecords}/${id}/validate-serials`, payload);
+    const { data } = await axiosClient.post(
+      `${API_ENDPOINTS.receivingRecords}/${id}/validate-serials`,
+      payload,
+    );
     return data;
   },
   async assignTechnician(id, technicianId) {
-    const { data } = await axiosClient.patch(`${API_ENDPOINTS.receivingRecords}/${id}/technician`, { technicianId });
+    const { data } = await axiosClient.patch(`${API_ENDPOINTS.receivingRecords}/${id}/technician`, {
+      technicianId,
+    });
     return data;
   },
 };
@@ -164,7 +207,10 @@ export const discrepancyService = {
     return data;
   },
   async decide(id, decision, notes = null) {
-    const { data } = await axiosClient.post(`${API_ENDPOINTS.receivingDiscrepancies}/${id}/decision`, { decision, notes });
+    const { data } = await axiosClient.post(
+      `${API_ENDPOINTS.receivingDiscrepancies}/${id}/decision`,
+      { decision, notes },
+    );
     return data;
   },
 };

@@ -7,7 +7,7 @@ namespace PianoBeauty.Infrastructure.Persistence.Configurations
     public class RoleConfiguration : IEntityTypeConfiguration<Role>
     {
         public void Configure(EntityTypeBuilder<Role> builder)
-    {
+        {
             builder.HasKey(e => e.RoleId);
             builder.Property(e => e.RoleCode).HasMaxLength(50).IsRequired();
             builder.Property(e => e.RoleName).HasMaxLength(100).IsRequired();
@@ -18,4 +18,3 @@ namespace PianoBeauty.Infrastructure.Persistence.Configurations
         }
     }
 }
-

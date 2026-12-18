@@ -1,111 +1,180 @@
-import { extractSalesContractPdfRows, parseSalesContractPdfRow } from "./salesContractPdfText.js";
-import { getImportItemTotals } from "./importItemDraft.js";
+import { extractSalesContractPdfRows, parseSalesContractPdfRow } from './salesContractPdfText.js';
+import { getImportItemTotals } from './importItemDraft.js';
 
 // Keep PDF page/row identities in a session-only sidecar. Business items retain
 // the shape used by reconciliation, API payloads and historical documents.
 export async function readImportPdf(pdfjs, file, parseLines, onProgress, session) {
-  const task = session ? null : pdfjs.getDocument({ data: new Uint8Array(await file.arrayBuffer()), isEvalSupported: false, useSystemFonts: true });
+  const task = session
+    ? null
+    : pdfjs.getDocument({
+        data: new Uint8Array(await file.arrayBuffer()),
+        isEvalSupported: false,
+        useSystemFonts: true,
+      });
   try {
     const doc = await (session ? session.open(pdfjs) : task.promise);
-    const lines = [], origins = [], pages = [], rows = [];
+    const lines = [],
+      origins = [],
+      pages = [],
+      rows = [];
     let hasTable = false;
     for (let number = 1; number <= doc.numPages; number++) {
-      if (onProgress?.(number, doc.numPages) === false) throw new Error("Đã hủy phiên nhập PDF.");
-      const result = { number, reason: "", status: "read", classification:"NATIVE_TEXT_USABLE" };
+      if (onProgress?.(number, doc.numPages) === false) {
+        throw new Error('Đã hủy phiên nhập PDF.');
+      }
+      const result = { number, reason: '', status: 'read', classification: 'NATIVE_TEXT_USABLE' };
       let page;
       try {
         page = await doc.getPage(number);
         const viewport = page.getViewport?.({ scale: 1 });
-        if (viewport?.width && viewport.height) result.aspect = viewport.width / viewport.height;
+        if (viewport?.width && viewport.height) {
+          result.aspect = viewport.width / viewport.height;
+        }
         const pageRows = extractSalesContractPdfRows((await page.getTextContent()).items);
         let previousNo = null;
         for (const { line, x, y, height } of pageRows) {
           if (/^\d+[\t ]/.test(line)) {
             try {
               const item = parseSalesContractPdfRow(line);
-              if (!item) result.reason = "Có dòng chưa xác định được đầy đủ các cột.";
-              else {
+              if (!item) {
+                result.reason = 'Có dòng chưa xác định được đầy đủ các cột.';
+              } else {
                 hasTable = true;
-                if (previousNo != null && item.no !== previousNo + 1) result.reason = "Số thứ tự của các dòng không liên tục.";
+                if (previousNo != null && item.no !== previousNo + 1) {
+                  result.reason = 'Số thứ tự của các dòng không liên tục.';
+                }
                 previousNo = item.no;
               }
             } catch {
-              result.reason = "Có dòng chưa đọc được số lượng hoặc đơn giá. Kiểm tra và bổ sung dòng này.";
+              result.reason =
+                'Có dòng chưa đọc được số lượng hoặc đơn giá. Kiểm tra và bổ sung dòng này.';
               continue;
             }
           }
           lines.push(line);
           // PDF text coordinates refer to the baseline, not the center of the printed line.
           const point = viewport?.convertToViewportPoint(x, y + height * 0.35);
-          origins.push({ page: number, sourcePosition: point ? Math.max(0, Math.min(1, point[1] / viewport.height)) : undefined });
+          origins.push({
+            page: number,
+            sourcePosition: point
+              ? Math.max(0, Math.min(1, point[1] / viewport.height))
+              : undefined,
+          });
         }
         if (!pageRows.length) {
-          result.reason = "Trang không có lớp chữ đọc được.";
-          result.classification = "NO_TEXT";
+          result.reason = 'Trang không có lớp chữ đọc được.';
+          result.classification = 'NO_TEXT';
         }
         if ((!pageRows.length || !result.reason) && page.getOperatorList) {
           const { fnArray, argsArray } = await page.getOperatorList();
-          const imageOps = [pdfjs.OPS.paintImageXObject, pdfjs.OPS.paintInlineImageXObject,
-            pdfjs.OPS.paintImageXObjectRepeat, pdfjs.OPS.paintImageMaskXObject].filter(Number.isInteger);
-          const hasImage = fnArray.some(op => imageOps.includes(op));
-          if (!pageRows.length && hasImage) result.classification = "SCAN_NO_TEXT";
+          const imageOps = [
+            pdfjs.OPS.paintImageXObject,
+            pdfjs.OPS.paintInlineImageXObject,
+            pdfjs.OPS.paintImageXObjectRepeat,
+            pdfjs.OPS.paintImageMaskXObject,
+          ].filter(Number.isInteger);
+          const hasImage = fnArray.some((op) => imageOps.includes(op));
+          if (!pageRows.length && hasImage) {
+            result.classification = 'SCAN_NO_TEXT';
+          }
           let largeImage = false;
           if (session && previousNo !== null && argsArray && hasImage) {
-            const view = page.getViewport({scale:1});
+            const view = page.getViewport({ scale: 1 });
             const stack = [];
             let area = 1;
-            for (const [i,op] of fnArray.entries()) {
-              if (op === pdfjs.OPS.save) stack.push(area);
-              if (op === pdfjs.OPS.restore) area = stack.pop() ?? 1;
-              if (op === pdfjs.OPS.transform) {
-                const [a,b,c,d] = argsArray[i];
-                area *= Math.abs(a*d-b*c);
+            for (const [i, op] of fnArray.entries()) {
+              if (op === pdfjs.OPS.save) {
+                stack.push(area);
               }
-              if (imageOps.includes(op) && area > view.width*view.height*0.15) largeImage = true;
+              if (op === pdfjs.OPS.restore) {
+                area = stack.pop() ?? 1;
+              }
+              if (op === pdfjs.OPS.transform) {
+                const [a, b, c, d] = argsArray[i];
+                area *= Math.abs(a * d - b * c);
+              }
+              if (imageOps.includes(op) && area > view.width * view.height * 0.15) {
+                largeImage = true;
+              }
             }
           }
-          if (pageRows.length && hasImage && (!session || previousNo === null || largeImage)) result.reason = "Trang có hình ảnh. Kiểm tra phần bảng có thể chưa được đọc.";
-          if (session && previousNo === null && !result.reason && /terms and conditions|điều khoản|bank details/i.test(pageRows.map(row => row.line).join(" "))) result.nonGoods = true;
+          if (pageRows.length && hasImage && (!session || previousNo === null || largeImage)) {
+            result.reason = 'Trang có hình ảnh. Kiểm tra phần bảng có thể chưa được đọc.';
+          }
+          if (
+            session &&
+            previousNo === null &&
+            !result.reason &&
+            /terms and conditions|điều khoản|bank details/i.test(
+              pageRows.map((row) => row.line).join(' '),
+            )
+          ) {
+            result.nonGoods = true;
+          }
         }
       } catch {
-        result.classification = "ANALYSIS_FAILED";
-        result.reason = "Không thể đọc hết nội dung trang.";
+        result.classification = 'ANALYSIS_FAILED';
+        result.reason = 'Không thể đọc hết nội dung trang.';
       } finally {
         page?.cleanup?.();
       }
       pages.push(result);
     }
-    const manualHeader = !hasTable || !origins.some(origin => origin.page === 1);
+    const manualHeader = !hasTable || !origins.some((origin) => origin.page === 1);
     const draft = parseLines(lines, {
       manualHeader,
       onItem: (index, item) => {
-        if (!lines[index].includes("\t")) {
+        if (!lines[index].includes('\t')) {
           // The legacy text parser guesses quantity and price for unaligned columns.
           item.quantity = null;
           const price = lines[index].match(/[¥￥$]\s*([\d,]+(?:\.\d+)?)\s*$/);
-          item.price = price ? Number(price[1].replace(/,/g, "")) : null;
+          item.price = price ? Number(price[1].replace(/,/g, '')) : null;
         }
-        rows.push({ ...origins[index], id: rows.length + 1, method: "text" });
+        rows.push({ ...origins[index], id: rows.length + 1, method: 'text' });
       },
     });
-    const populated = new Set(rows.map(row => row.page));
+    const populated = new Set(rows.map((row) => row.page));
     for (const page of pages) {
-      if (!populated.has(page.number) && !page.nonGoods) page.reason ||= "Chưa đọc được bảng hàng trên trang.";
-      if (page.reason && page.classification === "NATIVE_TEXT_USABLE") page.classification = "TEXT_LAYER_INCOMPLETE";
-      if (page.reason) page.status = "pending";
+      if (!populated.has(page.number) && !page.nonGoods) {
+        page.reason ||= 'Chưa đọc được bảng hàng trên trang.';
+      }
+      if (page.reason && page.classification === 'NATIVE_TEXT_USABLE') {
+        page.classification = 'TEXT_LAYER_INCOMPLETE';
+      }
+      if (page.reason) {
+        page.status = 'pending';
+      }
     }
     // Use an explicit document amount in the same currency; a subtotal or page
     // carry-forward cannot serve as the expected amount for the entire document.
-    const totals = lines.filter(line => /^(?:GRAND\s+)?TOTAL\s*:/i.test(line))
-      .map(line => line.match(/([¥￥$])\s*([\d,]+(?:\.\d+)?)\s*$/)).filter(Boolean);
+    const totals = lines
+      .filter((line) => /^(?:GRAND\s+)?TOTAL\s*:/i.test(line))
+      .map((line) => line.match(/([¥￥$])\s*([\d,]+(?:\.\d+)?)\s*$/))
+      .filter(Boolean);
     const total = totals.length === 1 ? totals[0] : null;
-    const printedAmount = total && draft.currency === (total[1] === "$" ? "USD" : "JPY")
-      ? Number(total[2].replace(/,/g, "")) : null;
-    return { ...draft, ...getImportItemTotals(draft.items),
-      pdfReview: { pages, rows, nextId: rows.length + 1, manualHeader, printedAmount, confirmOnSave:Boolean(session?.confirmOnSave) } };
+    const printedAmount =
+      total && draft.currency === (total[1] === '$' ? 'USD' : 'JPY')
+        ? Number(total[2].replace(/,/g, ''))
+        : null;
+    return {
+      ...draft,
+      ...getImportItemTotals(draft.items),
+      pdfReview: {
+        pages,
+        rows,
+        nextId: rows.length + 1,
+        manualHeader,
+        printedAmount,
+        confirmOnSave: Boolean(session?.confirmOnSave),
+      },
+    };
   } catch (error) {
-    if (error.name === "PasswordException") throw new Error("PDF cần mật khẩu. Hãy chọn bản PDF đã mở khóa.");
-    if (error.name === "InvalidPDFException") throw new Error("PDF bị hỏng hoặc không đúng định dạng. Hãy chọn lại file.");
+    if (error.name === 'PasswordException') {
+      throw new Error('PDF cần mật khẩu. Hãy chọn bản PDF đã mở khóa.');
+    }
+    if (error.name === 'InvalidPDFException') {
+      throw new Error('PDF bị hỏng hoặc không đúng định dạng. Hãy chọn lại file.');
+    }
     throw error;
   } finally {
     await task?.destroy?.();
@@ -113,24 +182,55 @@ export async function readImportPdf(pdfjs, file, parseLines, onProgress, session
 }
 
 export function importReviewIssue(draft) {
-  if (!draft) return "";
-  if (!draft.items?.length) return "Cần ít nhất một dòng hàng để lưu chứng từ.";
-  if (!draft.pdfReview) return "";
+  if (!draft) {
+    return '';
+  }
+  if (!draft.items?.length) {
+    return 'Cần ít nhất một dòng hàng để lưu chứng từ.';
+  }
+  if (!draft.pdfReview) {
+    return '';
+  }
   const { pages, rows } = draft.pdfReview;
-  const number = "invoiceNo" in draft ? draft.invoiceNo : draft.contractNo;
-  if (("invoiceNo" in draft || "contractNo" in draft) && !number?.trim()) return "Điền số chứng từ theo bản gốc.";
-  if (!draft.sellerName?.trim() || !draft.currency?.trim() ||
-    !(draft.contractDate || draft.invoiceDate)) return "Điền bên bán, ngày chứng từ và tiền tệ theo PDF gốc.";
-  const bad = draft.items.findIndex(it => !it.usedInstrument?.trim() ||
-    !Number.isSafeInteger(Number(it.quantity)) || Number(it.quantity) < 1 ||
-    it.price == null || String(it.price).trim() === "" || !Number.isFinite(Number(it.price)) || Number(it.price) < 0);
-  if (bad >= 0) return `Trang ${rows[bad].page}, dòng ${bad + 1}: kiểm tra loại hàng, số lượng và đơn giá.`;
-  const pending = pages.filter(page => page.status === "pending" && !(draft.pdfReview.confirmOnSave && page.ocrComplete));
-  if (pending.length) return `Cần rà soát trang ${pending.map(page => page.number).join(", ")} trước khi lưu.`;
+  const number = 'invoiceNo' in draft ? draft.invoiceNo : draft.contractNo;
+  if (('invoiceNo' in draft || 'contractNo' in draft) && !number?.trim()) {
+    return 'Điền số chứng từ theo bản gốc.';
+  }
+  if (
+    !draft.sellerName?.trim() ||
+    !draft.currency?.trim() ||
+    !(draft.contractDate || draft.invoiceDate)
+  ) {
+    return 'Điền bên bán, ngày chứng từ và tiền tệ theo PDF gốc.';
+  }
+  const bad = draft.items.findIndex(
+    (it) =>
+      !it.usedInstrument?.trim() ||
+      !Number.isSafeInteger(Number(it.quantity)) ||
+      Number(it.quantity) < 1 ||
+      it.price == null ||
+      String(it.price).trim() === '' ||
+      !Number.isFinite(Number(it.price)) ||
+      Number(it.price) < 0,
+  );
+  if (bad >= 0) {
+    return `Trang ${rows[bad].page}, dòng ${bad + 1}: kiểm tra loại hàng, số lượng và đơn giá.`;
+  }
+  const pending = pages.filter(
+    (page) => page.status === 'pending' && !(draft.pdfReview.confirmOnSave && page.ocrComplete),
+  );
+  if (pending.length) {
+    return `Cần rà soát trang ${pending.map((page) => page.number).join(', ')} trước khi lưu.`;
+  }
   const { printedAmount, checkedAmount } = draft.pdfReview;
-  if (printedAmount != null && printedAmount !== draft.totalAmount && checkedAmount !== draft.totalAmount)
+  if (
+    printedAmount != null &&
+    printedAmount !== draft.totalAmount &&
+    checkedAmount !== draft.totalAmount
+  ) {
     return `Tổng trên PDF: ${printedAmount}. Tổng các dòng: ${draft.totalAmount}. Cần kiểm tra chênh lệch.`;
-  return "";
+  }
+  return '';
 }
 
 export function withoutPdfReview(draft) {
@@ -140,46 +240,75 @@ export function withoutPdfReview(draft) {
 
 export function markImportPage(draft, number, status) {
   const review = draft.pdfReview;
-  return { ...draft, pdfReview: { ...review, pages: review.pages.map(page =>
-    page.number === number ? { ...page, status } : page) } };
+  return {
+    ...draft,
+    pdfReview: {
+      ...review,
+      pages: review.pages.map((page) => (page.number === number ? { ...page, status } : page)),
+    },
+  };
 }
 
 export function changeImportRow(draft, number, removeIndex) {
-  const next = markImportPage(draft, number, "pending");
+  const next = markImportPage(draft, number, 'pending');
   const review = next.pdfReview;
-  const rows = [...review.rows], items = [...next.items];
+  const rows = [...review.rows],
+    items = [...next.items];
   if (removeIndex == null) {
-    const after = rows.findIndex(row => row.page > number);
+    const after = rows.findIndex((row) => row.page > number);
     const index = after < 0 ? rows.length : after;
-    rows.splice(index, 0, { page: number, id: review.nextId, method: "manual" });
-    items.splice(index, 0, { usedInstrument: "", maker: "", modelNo: "", serialNo: "", condition: "Used",
-      year: null, origin: "", quantity: null, price: null, manuallyReviewed: true });
+    rows.splice(index, 0, { page: number, id: review.nextId, method: 'manual' });
+    items.splice(index, 0, {
+      usedInstrument: '',
+      maker: '',
+      modelNo: '',
+      serialNo: '',
+      condition: 'Used',
+      year: null,
+      origin: '',
+      quantity: null,
+      price: null,
+      manuallyReviewed: true,
+    });
   } else {
-    const removed = { key: rows[removeIndex].ocrKey, no: items[removeIndex].no, serial: items[removeIndex].serialNo };
-    review.pages = review.pages.map(p => p.number === number
-      ? {...p, removedRows: [...(p.removedRows || []), removed]} : p);
+    const removed = {
+      key: rows[removeIndex].ocrKey,
+      no: items[removeIndex].no,
+      serial: items[removeIndex].serialNo,
+    };
+    review.pages = review.pages.map((p) =>
+      p.number === number ? { ...p, removedRows: [...(p.removedRows || []), removed] } : p,
+    );
     rows.splice(removeIndex, 1);
     items.splice(removeIndex, 1);
   }
-  return { ...next, items, ...getImportItemTotals(items), pdfReview: { ...review, rows,
-    nextId: removeIndex == null ? review.nextId + 1 : review.nextId } };
+  return {
+    ...next,
+    items,
+    ...getImportItemTotals(items),
+    pdfReview: { ...review, rows, nextId: removeIndex == null ? review.nextId + 1 : review.nextId },
+  };
 }
 
 export function mergeImportOcrPage(draft, number, result) {
   if (number === 1 && result.header) {
-    const dateField = "invoiceDate" in draft ? "invoiceDate" : "contractDate";
-    const values = {...result.header, [dateField]: result.header.date};
+    const dateField = 'invoiceDate' in draft ? 'invoiceDate' : 'contractDate';
+    const values = { ...result.header, [dateField]: result.header.date };
     const updates = {};
-    for (const field of [dateField, "sellerName", "buyerName", "currency"]) {
-      if (!draft[field] && values[field] && !draft.pdfReview.headerEdited?.[field]) updates[field] = values[field];
+    for (const field of [dateField, 'sellerName', 'buyerName', 'currency']) {
+      if (!draft[field] && values[field] && !draft.pdfReview.headerEdited?.[field]) {
+        updates[field] = values[field];
+      }
     }
-    draft = {...draft, ...updates, pdfReview: {...draft.pdfReview, headerOcr: result.header}};
+    draft = { ...draft, ...updates, pdfReview: { ...draft.pdfReview, headerOcr: result.header } };
   }
   const review = draft.pdfReview;
-  const page = review.pages.find(p => p.number === number);
-  if (!page) return draft;
-  const entries = review.rows.map((meta, i) => ({meta, item: draft.items[i]}));
-  const local = entries.filter(e => e.meta.page === number);
+  const page = review.pages.find((p) => p.number === number);
+  if (!page) {
+    return draft;
+  }
+  const entries = review.rows.map((meta, i) => ({ meta, item: draft.items[i] }));
+  const local = entries.filter((e) => e.meta.page === number);
   const matched = new Set();
   const occurrences = new Map();
   let nextId = review.nextId;
@@ -187,55 +316,104 @@ export function mergeImportOcrPage(draft, number, result) {
     const item = row.item;
     const occurrence = occurrences.get(item.no) || 0;
     occurrences.set(item.no, occurrence + 1);
-    const key = row.sourceRow != null ? "row/" + row.sourceRow : item.no + "/" + occurrence;
-    if (page.removedRows?.some(r => r.key ? r.key === key :
-      (r.no != null && r.no === item.no) || (r.serial && r.serial === item.serialNo))) continue;
-    const available = local.filter(e => !matched.has(e));
-    let entry = available.find(e => e.meta.ocrKey === key);
-    entry ||= available.find(e => item.serialNo && e.item.serialNo === item.serialNo);
-    entry ||= available.find(e => !e.meta.ocrKey && e.item.no === item.no);
+    const key = row.sourceRow != null ? 'row/' + row.sourceRow : item.no + '/' + occurrence;
+    if (
+      page.removedRows?.some((r) =>
+        r.key
+          ? r.key === key
+          : (r.no != null && r.no === item.no) || (r.serial && r.serial === item.serialNo),
+      )
+    ) {
+      continue;
+    }
+    const available = local.filter((e) => !matched.has(e));
+    let entry = available.find((e) => e.meta.ocrKey === key);
+    entry ||= available.find((e) => item.serialNo && e.item.serialNo === item.serialNo);
+    entry ||= available.find((e) => !e.meta.ocrKey && e.item.no === item.no);
     if (!entry) {
-      entry = {meta: {id: nextId++, page: number, method: "ocr"}, item};
+      entry = { meta: { id: nextId++, page: number, method: 'ocr' }, item };
       local.push(entry);
-    } else if (!entry.item.manuallyReviewed && entry.meta.method !== "manual") {
-      if (entry.meta.method === "ocr") entry.item = item;
-      else {
-        const merged = {...entry.item};
+    } else if (!entry.item.manuallyReviewed && entry.meta.method !== 'manual') {
+      if (entry.meta.method === 'ocr') {
+        entry.item = item;
+      } else {
+        const merged = { ...entry.item };
         for (const [field, value] of Object.entries(item)) {
-          if (merged[field] == null || merged[field] === "") merged[field] = value;
+          if (merged[field] == null || merged[field] === '') {
+            merged[field] = value;
+          }
         }
         entry.item = merged;
       }
     }
-    entry.meta = {...entry.meta, ocrKey: key, sourceRow: row.sourceRow,
-      sourcePosition: entry.meta.sourcePosition ?? row.sourcePosition, cells: row.cells, reviewFields: row.reviewFields};
+    entry.meta = {
+      ...entry.meta,
+      ocrKey: key,
+      sourceRow: row.sourceRow,
+      sourcePosition: entry.meta.sourcePosition ?? row.sourcePosition,
+      cells: row.cells,
+      reviewFields: row.reviewFields,
+    };
     matched.add(entry);
   }
-  if (local.every(e => e.meta.sourceRow != null)) local.sort((a,b) => a.meta.sourceRow-b.meta.sourceRow);
-  else if (!local.some(e => e.meta.sourceRow != null)) local.sort((a, b) => (a.item.no ?? Infinity) - (b.item.no ?? Infinity));
-  const ordered = [...entries.filter(e => e.meta.page < number), ...local, ...entries.filter(e => e.meta.page > number)];
-  const items = ordered.map(e => e.item);
-  const pages = review.pages.map(p => p.number === number ? {...p, status: "pending", ocrAttempted: true,
-    ocrComplete: result.rows.length > 0 && !result.warning && local.every(e => e.item.quantity > 0 && e.item.price != null &&
-      !Object.values(e.meta.cells || {}).some(c => c.alternative || c.suggestions?.length)),
-    reason: result.warning || "Đã nhận dạng. Đối chiếu với PDF gốc trước khi xác nhận."} : p);
-  return {...draft, items, ...getImportItemTotals(items), pdfReview: {...review, nextId, pages, rows: ordered.map(e => e.meta)}};
+  if (local.every((e) => e.meta.sourceRow != null)) {
+    local.sort((a, b) => a.meta.sourceRow - b.meta.sourceRow);
+  } else if (!local.some((e) => e.meta.sourceRow != null)) {
+    local.sort((a, b) => (a.item.no ?? Infinity) - (b.item.no ?? Infinity));
+  }
+  const ordered = [
+    ...entries.filter((e) => e.meta.page < number),
+    ...local,
+    ...entries.filter((e) => e.meta.page > number),
+  ];
+  const items = ordered.map((e) => e.item);
+  const pages = review.pages.map((p) =>
+    p.number === number
+      ? {
+          ...p,
+          status: 'pending',
+          ocrAttempted: true,
+          ocrComplete:
+            result.rows.length > 0 &&
+            !result.warning &&
+            local.every(
+              (e) =>
+                e.item.quantity > 0 &&
+                e.item.price != null &&
+                !Object.values(e.meta.cells || {}).some(
+                  (c) => c.alternative || c.suggestions?.length,
+                ),
+            ),
+          reason: result.warning || 'Đã nhận dạng. Đối chiếu với PDF gốc trước khi xác nhận.',
+        }
+      : p,
+  );
+  return {
+    ...draft,
+    items,
+    ...getImportItemTotals(items),
+    pdfReview: { ...review, nextId, pages, rows: ordered.map((e) => e.meta) },
+  };
 }
-
 
 export function hasScannedPdfContent(review) {
-  return Boolean(review && (review.manualHeader || review.headerOcr ||
-    review.pages?.some(page => page.classification === "SCAN_NO_TEXT" || page.ocrAttempted) ||
-    review.rows?.some(row => row.method === "ocr")));
+  return Boolean(
+    review &&
+    (review.manualHeader ||
+      review.headerOcr ||
+      review.pages?.some((page) => page.classification === 'SCAN_NO_TEXT' || page.ocrAttempted) ||
+      review.rows?.some((row) => row.method === 'ocr')),
+  );
 }
 
-
 export function getOcrPages(draft) {
-  return (draft?.pdfReview?.pages || [])
-    .filter(page => page.classification === "SCAN_NO_TEXT" && !page.nonGoods);
+  return (draft?.pdfReview?.pages || []).filter(
+    (page) => page.classification === 'SCAN_NO_TEXT' && !page.nonGoods,
+  );
 }
 
 export function getAutomaticOcrPages(draft) {
-  return getOcrPages(draft).filter(page => !page.ocrAttempted)
-    .map(page => page.number);
+  return getOcrPages(draft)
+    .filter((page) => !page.ocrAttempted)
+    .map((page) => page.number);
 }

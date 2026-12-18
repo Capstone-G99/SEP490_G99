@@ -18,7 +18,9 @@ public class CreateSupplierCommandHandler : IRequestHandler<CreateSupplierComman
         _repository = repository;
     }
 
-    public async Task<Result<SupplierDto>> Handle(CreateSupplierCommand request, CancellationToken cancellationToken = default)
+    public async Task<Result<SupplierDto>> Handle(
+        CreateSupplierCommand request,
+        CancellationToken cancellationToken = default)
     {
         if (await _repository.ExistsByNameAsync(request.Dto.SupplierName))
         {

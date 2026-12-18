@@ -11,7 +11,11 @@ public class AssignReceivingTechnicianTests
     [InlineData(null, true, 1, 200)] // UT-REC-088
     [InlineData(20, false, 1, 401)] // UT-REC-089
     [InlineData(20, true, 9999, 404)] // UT-REC-090
-    public async Task Assign_RequiresAuthenticatedUserAndExistingRecord(int? technicianId, bool loggedIn, long id, int code)
+    public async Task Assign_RequiresAuthenticatedUserAndExistingRecord(
+        int? technicianId,
+        bool loggedIn,
+        long id,
+        int code)
     {
         var record = new ReceivingRecord { ReceivingRecordId = 1, AssignedTechnicianId = 10 };
         var records = new Mock<IReceivingRecordRepository>();
@@ -23,7 +27,10 @@ public class AssignReceivingTechnicianTests
         user.SetupGet(u => u.UserId).Returns(loggedIn ? 12L : null);
 
         var handler = new AssignReceivingTechnicianCommandHandler(uow.Object, user.Object);
-        var result = await handler.Handle(new(id, new() { TechnicianId = technicianId }), default);
+        var result = await handler.Handle(new(id, new()
+        {
+            TechnicianId = technicianId
+        }), default);
 
         result.StatusCode.Should().Be(code);
         if (code == 200)

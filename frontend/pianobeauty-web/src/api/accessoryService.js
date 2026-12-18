@@ -56,4 +56,3 @@ const accessoryService = {
 };
 
 export default accessoryService;
-

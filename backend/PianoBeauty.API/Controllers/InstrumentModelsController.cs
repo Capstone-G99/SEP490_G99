@@ -31,7 +31,14 @@ public class InstrumentModelsController : ControllerBase
         var result = await _mediator.Send(new GetAllInstrumentModelsQuery(brandId, instrumentTypeId, isActive));
         return result.IsSuccess
             ? Ok(result.Data)
-            : StatusCode(result.StatusCode, new { error = new { code = "MODEL_ERROR", message = result.Error } });
+            : StatusCode(result.StatusCode, new
+            {
+                error = new
+                {
+                    code = "MODEL_ERROR",
+                    message = result.Error
+                }
+            });
     }
 
     [HttpGet("{id}")]
@@ -41,7 +48,14 @@ public class InstrumentModelsController : ControllerBase
         var result = await _mediator.Send(new GetInstrumentModelByIdQuery(id));
         return result.IsSuccess
             ? Ok(result.Data)
-            : StatusCode(result.StatusCode, new { error = new { code = "MODEL_ERROR", message = result.Error } });
+            : StatusCode(result.StatusCode, new
+            {
+                error = new
+                {
+                    code = "MODEL_ERROR",
+                    message = result.Error
+                }
+            });
     }
 
     [HttpPost]
@@ -52,7 +66,14 @@ public class InstrumentModelsController : ControllerBase
         var result = await _mediator.Send(new CreateInstrumentModelCommand(dto));
         return result.IsSuccess
             ? StatusCode(result.StatusCode, result.Data)
-            : StatusCode(result.StatusCode, new { error = new { code = "MODEL_ERROR", message = result.Error } });
+            : StatusCode(result.StatusCode, new
+            {
+                error = new
+                {
+                    code = "MODEL_ERROR",
+                    message = result.Error
+                }
+            });
     }
 
     [HttpPut("{id}")]
@@ -63,7 +84,14 @@ public class InstrumentModelsController : ControllerBase
         var result = await _mediator.Send(new UpdateInstrumentModelCommand(id, dto));
         return result.IsSuccess
             ? Ok(result.Data)
-            : StatusCode(result.StatusCode, new { error = new { code = "MODEL_ERROR", message = result.Error } });
+            : StatusCode(result.StatusCode, new
+            {
+                error = new
+                {
+                    code = "MODEL_ERROR",
+                    message = result.Error
+                }
+            });
     }
 
     [HttpDelete("{id}")]
@@ -74,6 +102,13 @@ public class InstrumentModelsController : ControllerBase
         var result = await _mediator.Send(new DeleteInstrumentModelCommand(id));
         return result.IsSuccess
             ? NoContent()
-            : StatusCode(result.StatusCode, new { error = new { code = "MODEL_ERROR", message = result.Error } });
+            : StatusCode(result.StatusCode, new
+            {
+                error = new
+                {
+                    code = "MODEL_ERROR",
+                    message = result.Error
+                }
+            });
     }
 }

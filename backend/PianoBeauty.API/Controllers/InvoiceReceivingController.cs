@@ -39,8 +39,19 @@ public sealed class InvoiceReceivingController(ISender sender, IAuthorizationSer
 
     private IActionResult ToHttp(Result<CompletedReceiptDto> result)
     {
-        if (result.IsSuccess) return Ok(result.Data);
-        if (result.StatusCode == 403) return Forbid();
-        return StatusCode(result.StatusCode, new { message = result.Error });
+        if (result.IsSuccess)
+        {
+            return Ok(result.Data);
+        }
+
+        if (result.StatusCode == 403)
+        {
+            return Forbid();
+        }
+
+        return StatusCode(result.StatusCode, new
+        {
+            message = result.Error
+        });
     }
 }

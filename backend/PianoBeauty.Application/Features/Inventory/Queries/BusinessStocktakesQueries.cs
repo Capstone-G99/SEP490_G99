@@ -10,6 +10,8 @@ public sealed record GetStocktakesQuery(bool Owner) : IRequest<Result<BusinessIn
 public sealed class GetStocktakesQueryHandler(IBusinessInventoryRepository repository)
     : IRequestHandler<GetStocktakesQuery, Result<BusinessInventoryResponseDto>>
 {
-    public Task<Result<BusinessInventoryResponseDto>> Handle(GetStocktakesQuery request, CancellationToken ct) =>
-        repository.GetStocktakesAsync(request.Owner, ct);
+    public Task<Result<BusinessInventoryResponseDto>> Handle(GetStocktakesQuery request, CancellationToken ct)
+    {
+        return repository.GetStocktakesAsync(request.Owner, ct);
+    }
 }

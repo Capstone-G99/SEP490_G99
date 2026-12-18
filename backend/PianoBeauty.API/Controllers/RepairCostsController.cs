@@ -51,6 +51,13 @@ public sealed class RepairCostsController : ControllerBase
 
     private static object Error(string? message)
     {
-        return new { error = new { code = "REPAIR_COST_ERROR", message } };
+        return new
+        {
+            error = new
+            {
+                code = "REPAIR_COST_ERROR",
+                message
+            }
+        };
     }
 }

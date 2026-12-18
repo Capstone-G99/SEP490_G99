@@ -1,49 +1,41 @@
-import { useRef, useState } from "react";
-import { Link, useLocation } from "react-router-dom";
-import {
-  ArrowLeft,
-  ArrowRight,
-  Info,
-  Music2,
-  ShieldCheck,
-} from "lucide-react";
-import "./login.css";
-import "./VerifyOTP.css";
+import { useRef, useState } from 'react';
+import { Link, useLocation } from 'react-router-dom';
+import { ArrowLeft, ArrowRight, Info, Music2, ShieldCheck } from 'lucide-react';
+import './login.css';
+import './VerifyOTP.css';
 
 export default function VerifyOTP() {
   const location = useLocation();
   const email = location.state?.email;
-  const [otp, setOtp] = useState(Array(6).fill(""));
-  const [error, setError] = useState("");
+  const [otp, setOtp] = useState(Array(6).fill(''));
+  const [error, setError] = useState('');
   const otpInputs = useRef([]);
 
   const handleSubmit = (event) => {
     event.preventDefault();
-    setError("");
+    setError('');
 
     if (otp.some((digit) => !digit)) {
-      setError("Vui lòng nhập mã xác thực gồm 6 chữ số.");
+      setError('Vui lòng nhập mã xác thực gồm 6 chữ số.');
       return;
     }
 
     setError(
-      "Chức năng xác thực mã chưa được kết nối với backend. Vui lòng tích hợp API trước khi sử dụng.",
+      'Chức năng xác thực mã chưa được kết nối với backend. Vui lòng tích hợp API trước khi sử dụng.',
     );
   };
 
   const handleOtpChange = (event, index) => {
-    const digits = event.target.value.replace(/\D/g, "");
+    const digits = event.target.value.replace(/\D/g, '');
     if (!digits) {
       setOtp((previousOtp) =>
-        previousOtp.map((digit, digitIndex) =>
-          digitIndex === index ? "" : digit,
-        ),
+        previousOtp.map((digit, digitIndex) => (digitIndex === index ? '' : digit)),
       );
-      setError("");
+      setError('');
       return;
     }
 
-    const insertedDigits = digits.slice(0, 6 - index).split("");
+    const insertedDigits = digits.slice(0, 6 - index).split('');
     setOtp((previousOtp) => {
       const nextOtp = [...previousOtp];
       insertedDigits.forEach((digit, digitIndex) => {
@@ -52,28 +44,30 @@ export default function VerifyOTP() {
       return nextOtp;
     });
     otpInputs.current[Math.min(index + insertedDigits.length, 5)]?.focus();
-    setError("");
+    setError('');
   };
 
   const handleOtpKeyDown = (event, index) => {
-    if (event.key === "Backspace" && !otp[index] && index > 0) {
+    if (event.key === 'Backspace' && !otp[index] && index > 0) {
       otpInputs.current[index - 1]?.focus();
-    } else if (event.key === "ArrowLeft" && index > 0) {
+    } else if (event.key === 'ArrowLeft' && index > 0) {
       otpInputs.current[index - 1]?.focus();
-    } else if (event.key === "ArrowRight" && index < 5) {
+    } else if (event.key === 'ArrowRight' && index < 5) {
       otpInputs.current[index + 1]?.focus();
     }
   };
 
   const handleOtpPaste = (event) => {
-    const digits = event.clipboardData.getData("text").replace(/\D/g, "");
-    if (!digits) return;
+    const digits = event.clipboardData.getData('text').replace(/\D/g, '');
+    if (!digits) {
+      return;
+    }
 
     event.preventDefault();
-    const pastedOtp = digits.slice(0, 6).split("");
-    setOtp([...pastedOtp, ...Array(6 - pastedOtp.length).fill("")]);
+    const pastedOtp = digits.slice(0, 6).split('');
+    setOtp([...pastedOtp, ...Array(6 - pastedOtp.length).fill('')]);
     otpInputs.current[Math.min(pastedOtp.length, 5)]?.focus();
-    setError("");
+    setError('');
   };
 
   return (
@@ -85,7 +79,10 @@ export default function VerifyOTP() {
       <section className="login-content">
         <header className="brand">
           <div className="brand-icon">
-            <Music2 size={31} strokeWidth={2} />
+            <Music2
+              size={31}
+              strokeWidth={2}
+            />
           </div>
           <h1 className="brand-name">PIANOBEAUTY</h1>
           <div className="brand-subtitle">MANAGEMENT SYSTEM</div>
@@ -102,11 +99,11 @@ export default function VerifyOTP() {
               Nhập mã xác thực gồm 6 chữ số
               {email ? (
                 <>
-                  {" "}
+                  {' '}
                   được gửi đến <strong>{email}</strong>
                 </>
               ) : (
-                " được gửi đến email đã đăng ký của bạn"
+                ' được gửi đến email đã đăng ký của bạn'
               )}
               .
             </p>
@@ -119,7 +116,7 @@ export default function VerifyOTP() {
                 className="verify-otp-inputs"
                 role="group"
                 aria-label="Mã xác thực gồm 6 chữ số"
-                aria-describedby={error ? "otp-error" : "otp-help"}
+                aria-describedby={error ? 'otp-error' : 'otp-help'}
                 onPaste={handleOtpPaste}
               >
                 {otp.map((digit, index) => (
@@ -131,7 +128,7 @@ export default function VerifyOTP() {
                     id={`otp-digit-${index}`}
                     type="text"
                     inputMode="numeric"
-                    autoComplete={index === 0 ? "one-time-code" : "off"}
+                    autoComplete={index === 0 ? 'one-time-code' : 'off'}
                     aria-label={`Chữ số ${index + 1}`}
                     value={digit}
                     onChange={(event) => handleOtpChange(event, index)}
@@ -141,7 +138,10 @@ export default function VerifyOTP() {
                   />
                 ))}
               </div>
-              <p className="verify-otp-help" id="otp-help">
+              <p
+                className="verify-otp-help"
+                id="otp-help"
+              >
                 Mã xác thực có hiệu lực trong thời gian giới hạn.
               </p>
             </div>
@@ -157,17 +157,26 @@ export default function VerifyOTP() {
               </div>
             )}
 
-            <button type="submit" className="login-button">
+            <button
+              type="submit"
+              className="login-button"
+            >
               <span>XÁC NHẬN MÃ</span>
               <ArrowRight size={20} />
             </button>
           </form>
 
-          <Link to="/forgot-password" className="verify-otp-resend">
+          <Link
+            to="/forgot-password"
+            className="verify-otp-resend"
+          >
             Chưa nhận được mã? Gửi lại mã
           </Link>
 
-          <Link to="/login" className="back-home verify-otp-back back-action-button">
+          <Link
+            to="/login"
+            className="back-home verify-otp-back back-action-button"
+          >
             <ArrowLeft size={17} />
             <span>Quay lại</span>
           </Link>

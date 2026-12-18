@@ -17,7 +17,11 @@ public class UpdateCommercialInvoiceTests
         var store = new Mock<IInboundDocumentRepository>();
         store.Setup(s => s.FindInvoiceAsync("INV", default)).ReturnsAsync(invoice);
         var result = await new UpdateCommercialInvoiceCommandHandler(store.Object).Handle(new("INV", new()
-            { Status = status, ContractStatus = contractStatus, FinalTotalAmount = 100 }), default);
+        {
+            Status = status,
+            ContractStatus = contractStatus,
+            FinalTotalAmount = 100
+        }), default);
         result.StatusCode.Should().Be(expected);
         invoice.Status.Should().Be("Cancelled");
         invoice.FinalTotalAmount.Should().Be(expected == 409 ? 50 : 100);
@@ -37,7 +41,10 @@ public class UpdateCommercialInvoiceTests
         var store = new Mock<IInboundDocumentRepository>();
         store.Setup(s => s.FindInvoiceAsync("INV", default)).ReturnsAsync(invoice);
         store.Setup(s => s.FindReceiptByCodeAsync("RCV", default)).ReturnsAsync(receipt);
-        var result = await new UpdateCommercialInvoiceCommandHandler(store.Object).Handle(new("INV", new() { FinalTotalAmount = 300 }), default);
+        var result = await new UpdateCommercialInvoiceCommandHandler(store.Object).Handle(new("INV", new()
+        {
+            FinalTotalAmount = 300
+        }), default);
         result.IsSuccess.Should().BeTrue();
         receipt.Status.Should().Be(receiptStatus);
         receipt.CifTotal.Should().Be(300);

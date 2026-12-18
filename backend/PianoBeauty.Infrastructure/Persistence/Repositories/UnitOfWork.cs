@@ -59,8 +59,12 @@ public class UnitOfWork : IUnitOfWork
     {
         return await _context.SaveChangesAsync(cancellationToken);
     }
-    public Task RecordSparePartLotsAsync(PianoBeauty.Domain.Entities.ReceivingRecord record, CancellationToken cancellationToken = default)
-        => InventoryValuation.CreateReceivedLotsAsync(_context, record, cancellationToken);
+    public Task RecordSparePartLotsAsync(
+        PianoBeauty.Domain.Entities.ReceivingRecord record,
+        CancellationToken cancellationToken = default)
+    {
+        return InventoryValuation.CreateReceivedLotsAsync(_context, record, cancellationToken);
+    }
 
     /// <summary>
     /// Runs <paramref name="operation"/> in a single committed transaction.

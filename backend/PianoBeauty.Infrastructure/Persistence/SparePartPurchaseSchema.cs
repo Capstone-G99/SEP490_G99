@@ -23,20 +23,45 @@ public static class SparePartPurchaseSchema
     {
         model.Entity<SparePartPurchaseReceipt>(b =>
         {
-            b.ToTable("spare_part_purchase_receipts"); b.HasKey(x => x.Id);
+            b.ToTable("spare_part_purchase_receipts");
+            b.HasKey(x => x.Id);
             b.Property(x => x.Id).HasColumnName("id");
             b.Property(x => x.RequestId).HasColumnName("request_id").HasMaxLength(80);
-            b.Property(x => x.RequestHash).HasColumnName("request_hash").HasMaxLength(64);
-            b.Property(x => x.ReceiptCode).HasColumnName("receipt_code").HasMaxLength(80);
-            b.Property(x => x.SourceName).HasColumnName("source_name").HasMaxLength(255);
-            b.Property(x => x.OrderReference).HasColumnName("order_reference").HasMaxLength(255);
+            b
+                .Property(x => x.RequestHash)
+                .HasColumnName("request_hash")
+                .HasMaxLength(64);
+            b
+                .Property(x => x.ReceiptCode)
+                .HasColumnName("receipt_code")
+                .HasMaxLength(80);
+            b
+                .Property(x => x.SourceName)
+                .HasColumnName("source_name")
+                .HasMaxLength(255);
+            b
+                .Property(x => x.OrderReference)
+                .HasColumnName("order_reference")
+                .HasMaxLength(255);
             b.Property(x => x.ReceivedAt).HasColumnName("received_at");
             b.Property(x => x.CreatedAt).HasColumnName("created_at");
             b.Property(x => x.CreatedBy).HasColumnName("created_by");
-            b.Property(x => x.ShippingCost).HasColumnName("shipping_cost").HasPrecision(18, 2);
-            b.Property(x => x.GoodsTotal).HasColumnName("goods_total").HasPrecision(18, 2);
-            b.Property(x => x.TotalCost).HasColumnName("total_cost").HasPrecision(18, 2);
-            b.Property(x => x.DetailsJson).HasColumnName("details_json").HasColumnType("longtext");
+            b
+                .Property(x => x.ShippingCost)
+                .HasColumnName("shipping_cost")
+                .HasPrecision(18, 2);
+            b
+                .Property(x => x.GoodsTotal)
+                .HasColumnName("goods_total")
+                .HasPrecision(18, 2);
+            b
+                .Property(x => x.TotalCost)
+                .HasColumnName("total_cost")
+                .HasPrecision(18, 2);
+            b
+                .Property(x => x.DetailsJson)
+                .HasColumnName("details_json")
+                .HasColumnType("longtext");
             b.HasIndex(x => x.RequestId).IsUnique().HasDatabaseName("ux_part_purchase_request");
             b.HasIndex(x => x.ReceiptCode).IsUnique().HasDatabaseName("ux_part_purchase_code");
         });

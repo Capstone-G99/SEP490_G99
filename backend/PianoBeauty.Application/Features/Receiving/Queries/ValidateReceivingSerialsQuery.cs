@@ -77,7 +77,7 @@ public class ValidateReceivingSerialsQueryHandler
                                     i.ModelId == entry.ModelId &&
                                     i.InspectionResult == "Pending" &&
                                     (i.Notes != null && i.Notes.Contains($"Container: {entry.ContainerName}")) &&
-                                    (isEntryOutside 
+                                    (isEntryOutside
                                         ? (i.Notes != null && i.Notes.ToLower().Contains("ngoài po"))
                                         : (i.Notes == null || !i.Notes.ToLower().Contains("ngoài po"))))
                         .Take(entry.Quantity)
@@ -120,4 +120,3 @@ public class ValidateReceivingSerialsQueryHandler
         return Result<ValidateReceivingSerialsResultDto>.Success(result);
     }
 }
-

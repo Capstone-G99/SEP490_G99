@@ -11,8 +11,12 @@ public class WarehouseLocationRepository : IWarehouseLocationRepository
 {
     private readonly PianoBeautyDbContext _context;
 
-    public Task<bool> HasStockOrPendingMovementAsync(IEnumerable<long> locationIds, CancellationToken cancellationToken = default) =>
-        WarehouseLocationOccupancy.HasStockOrPendingMovementAsync(_context, locationIds, cancellationToken);
+    public Task<bool> HasStockOrPendingMovementAsync(
+        IEnumerable<long> locationIds,
+        CancellationToken cancellationToken = default)
+    {
+        return WarehouseLocationOccupancy.HasStockOrPendingMovementAsync(_context, locationIds, cancellationToken);
+    }
 
     public WarehouseLocationRepository(PianoBeautyDbContext context)
     {
@@ -35,34 +39,56 @@ public class WarehouseLocationRepository : IWarehouseLocationRepository
         }
         if (location == null)
         {
-            location = new WarehouseLocation { LocationCode = code, LocationName = name, Zone = name,
-                LocationType = WarehouseLocation.PickingWorkspaceType, IsActive = true };
+            location = new WarehouseLocation
+            {
+                LocationCode = code,
+                LocationName = name,
+                Zone = name,
+                LocationType = WarehouseLocation.PickingWorkspaceType,
+                IsActive = true
+            };
             _context.WarehouseLocations.Add(location);
             await _context.SaveChangesAsync(cancellationToken);
         }
         if (!location.IsActive || location.LocationType != WarehouseLocation.PickingWorkspaceType)
+        {
             throw new PianoBeauty.Domain.BusinessRuleException("Không thể sử dụng khu vực soạn hàng.");
+        }
+
         return location;
     }
 
-    public async Task<IReadOnlyList<LocationPartStockDto>> GetPartStockAsync(IEnumerable<long> locationIds, CancellationToken cancellationToken = default)
+    public async Task<IReadOnlyList<LocationPartStockDto>> GetPartStockAsync(
+        IEnumerable<long> locationIds,
+        CancellationToken cancellationToken = default)
     {
         var ids = locationIds.Distinct().ToList();
-        var lots = await _context.SparePartLots.AsNoTracking().Include(l => l.SparePart)
-            .Where(l => l.LocationId.HasValue && ids.Contains(l.LocationId.Value)).ToListAsync(cancellationToken);
-        
+        var lots = await _context.SparePartLots
+            .AsNoTracking()
+            .Include(l => l.SparePart)
+            .Where(l => l.LocationId.HasValue && ids.Contains(l.LocationId.Value))
+                .ToListAsync(cancellationToken);
+
         var poLots = lots.Where(l => l.ReceivingQuantityEntryId.HasValue).ToList();
         var entryIds = poLots.Select(l => l.ReceivingQuantityEntryId!.Value).ToList();
-        var entries = await _context.ReceivingQuantityEntries.AsNoTracking().Include(e => e.ReceivingRecord)
-            .Where(e => entryIds.Contains(e.ReceivingQuantityEntryId)).ToDictionaryAsync(e => e.ReceivingQuantityEntryId, cancellationToken);
-        
+        var entries = await _context.ReceivingQuantityEntries
+            .AsNoTracking()
+            .Include(e => e.ReceivingRecord)
+            .Where(e => entryIds.Contains(e.ReceivingQuantityEntryId))
+                .ToDictionaryAsync(e => e.ReceivingQuantityEntryId, cancellationToken);
+
         var allLotIds = lots.Select(l => l.SparePartLotId).ToList();
-        var applications = await _context.InventoryAuditStockApplications.AsNoTracking()
-            .OrderBy(a => a.AppliedAt).ToListAsync(cancellationToken);
+        var applications = await _context.InventoryAuditStockApplications
+            .AsNoTracking()
+            .OrderBy(a => a.AppliedAt)
+                .ToListAsync(cancellationToken);
         var reviewerIds = applications.Select(a => a.AppliedBy).Distinct().ToList();
-        var reviewers = await _context.Users.AsNoTracking().Where(u => reviewerIds.Contains(u.UserId))
+        var reviewers = await _context.Users
+            .AsNoTracking()
+            .Where(u => reviewerIds.Contains(u.UserId))
             .ToDictionaryAsync(u => u.UserId, u => u.FullName, cancellationToken);
-        var adjustments = applications.SelectMany(application =>
+        var adjustments = applications
+            .SelectMany(application =>
             (JsonSerializer.Deserialize<List<PartStockAdjustmentDto>>(application.ChangesJson, new JsonSerializerOptions(JsonSerializerDefaults.Web)) ?? [])
                 .Where(change => change.SparePartId.HasValue && (change.SparePartLotId.HasValue
                     ? allLotIds.Contains(change.SparePartLotId.Value) : change.LocationId.HasValue && ids.Contains(change.LocationId.Value)))
@@ -73,30 +99,42 @@ public class WarehouseLocationRepository : IWarehouseLocationRepository
                     change.AppliedAt = DateTime.SpecifyKind(application.AppliedAt, DateTimeKind.Utc);
                     change.ApprovedBy = reviewers.GetValueOrDefault(application.AppliedBy) ?? $"Người dùng #{application.AppliedBy}";
                     return change;
-                })).ToList();
-        var withdrawals = await _context.RepairMaterialAllocations.AsNoTracking()
+                }))
+                    .ToList();
+        var withdrawals = await _context.RepairMaterialAllocations
+            .AsNoTracking()
             .Where(a => a.SparePartLotId.HasValue && allLotIds.Contains(a.SparePartLotId.Value))
-            .Select(a => new { a.SparePartLotId, Value = new PartWithdrawalDto
+            .Select(a => new
             {
-                RepairMaterialAllocationId = a.RepairMaterialAllocationId,
-                RepairPartId = a.RepairPartId,
-                RepairDetailId = a.RepairPart.RepairDetailId,
-                PartCode = a.Lot.SparePart.PartCode,
-                PartName = a.RepairPart.PartName,
-                RepairOrderId = a.RepairPart.RepairDetail.RepairOrderId,
-                TechnicianName = a.RepairPart.RepairDetail.RepairOrder.Technician.FullName,
-                Status = a.RepairPart.RepairDetail.RepairOrder.Status, Quantity = a.Quantity,
-                UnitCost = a.UnitCost,
-                UsedQuantity = a.UsedQuantity, ReturnedQuantity = a.ReturnedQuantity,
-                IssuedAt = a.RepairPart.RepairDetail.RepairOrder.MaterialsIssuedAt ?? a.RepairPart.RepairDetail.RepairOrder.CreatedAt,
-                ReturnedAt = a.UsedQuantity != null ? (DateTime?)a.RepairPart.UpdatedAt : null
-            } }).ToListAsync(cancellationToken);
+                a.SparePartLotId,
+                Value = new PartWithdrawalDto
+                {
+                    RepairMaterialAllocationId = a.RepairMaterialAllocationId,
+                    RepairPartId = a.RepairPartId,
+                    RepairDetailId = a.RepairPart.RepairDetailId,
+                    PartCode = a.Lot.SparePart.PartCode,
+                    PartName = a.RepairPart.PartName,
+                    RepairOrderId = a.RepairPart.RepairDetail.RepairOrderId,
+                    TechnicianName = a.RepairPart.RepairDetail.RepairOrder.Technician.FullName,
+                    Status = a.RepairPart.RepairDetail.RepairOrder.Status,
+                    Quantity = a.Quantity,
+                    UnitCost = a.UnitCost,
+                    UsedQuantity = a.UsedQuantity,
+                    ReturnedQuantity = a.ReturnedQuantity,
+                    IssuedAt = a.RepairPart.RepairDetail.RepairOrder.MaterialsIssuedAt ?? a.RepairPart.RepairDetail.RepairOrder.CreatedAt,
+                    ReturnedAt = a.UsedQuantity != null ? (DateTime?)a.RepairPart.UpdatedAt : null
+                }
+            })
+                .ToListAsync(cancellationToken);
         var repairOrderIds = withdrawals.Select(w => w.Value.RepairOrderId).Distinct().ToList();
-        var roundRows = await _context.RepairDetails.AsNoTracking()
+        var roundRows = await _context.RepairDetails
+            .AsNoTracking()
             .Where(d => repairOrderIds.Contains(d.RepairOrderId))
             .Select(d => new { d.RepairDetailId, d.RepairOrderId, d.Status, d.CreatedAt })
             .ToListAsync(cancellationToken);
-        var roundMetadata = roundRows.GroupBy(d => d.RepairOrderId).SelectMany(group =>
+        var roundMetadata = roundRows
+            .GroupBy(d => d.RepairOrderId)
+            .SelectMany(group =>
         {
             var ordered = group.OrderBy(d => d.CreatedAt).ThenBy(d => d.RepairDetailId).ToList();
             var currentId = group.Max(d => d.RepairDetailId);
@@ -109,7 +147,8 @@ public class WarehouseLocationRepository : IWarehouseLocationRepository
                 detail.Status,
                 detail.CreatedAt
             });
-        }).ToDictionary(d => d.RepairDetailId);
+        })
+            .ToDictionary(d => d.RepairDetailId);
         foreach (var withdrawal in withdrawals)
         {
             if (roundMetadata.TryGetValue(withdrawal.Value.RepairDetailId, out var round))
@@ -128,17 +167,23 @@ public class WarehouseLocationRepository : IWarehouseLocationRepository
             }
             withdrawal.Value.IssuedAt = DateTime.SpecifyKind(withdrawal.Value.IssuedAt, DateTimeKind.Utc);
             if (withdrawal.Value.ReturnedAt is DateTime returnedAt)
+            {
                 withdrawal.Value.ReturnedAt = DateTime.SpecifyKind(returnedAt, DateTimeKind.Utc);
+            }
         }
 
-        var result = lots.Select(l =>
+        var result = lots
+            .Select(l =>
         {
             var entry = l.ReceivingQuantityEntryId.HasValue ? entries.GetValueOrDefault(l.ReceivingQuantityEntryId.Value) : null;
             string? boxCode = null;
             if (!string.IsNullOrWhiteSpace(entry?.Notes) && entry.Notes.Contains("Mã thùng:"))
             {
                 var parts = entry.Notes.Split("Mã thùng:");
-                if (parts.Length > 1) boxCode = parts[1].Split(';')[0].Split('\n')[0].Trim();
+                if (parts.Length > 1)
+                {
+                    boxCode = parts[1].Split(';')[0].Split('\n')[0].Trim();
+                }
             }
             if (string.IsNullOrWhiteSpace(boxCode) && !string.IsNullOrWhiteSpace(l.ContainerName))
             {
@@ -163,19 +208,32 @@ public class WarehouseLocationRepository : IWarehouseLocationRepository
                 RemainingQuantity = l.RemainingQuantity,
                 UnitCost = l.UnitCost,
                 ReceivedAt = DateTime.SpecifyKind(l.ReceivedAt, DateTimeKind.Utc),
-                Withdrawals = withdrawals.Where(w => w.SparePartLotId == l.SparePartLotId).Select(w => w.Value).ToList()
+                Withdrawals = withdrawals
+                    .Where(w => w.SparePartLotId == l.SparePartLotId)
+                    .Select(w => w.Value)
+                    .ToList()
             };
-        }).ToList();
+        })
+            .ToList();
 
-        var legacyParts = await _context.SpareParts.AsNoTracking().Where(p => p.LocationId.HasValue && ids.Contains(p.LocationId.Value)).ToListAsync(cancellationToken);
+        var legacyParts = await _context.SpareParts
+            .AsNoTracking()
+            .Where(p => p.LocationId.HasValue && ids.Contains(p.LocationId.Value))
+            .ToListAsync(cancellationToken);
         var partIds = legacyParts.Select(p => p.SparePartId).ToList();
-        var lotTotals = await _context.SparePartLots.Where(l => partIds.Contains(l.SparePartId)).GroupBy(l => l.SparePartId)
-            .Select(g => new { Id = g.Key, Quantity = g.Sum(l => l.RemainingQuantity) }).ToDictionaryAsync(g => g.Id, g => g.Quantity, cancellationToken);
+        var lotTotals = await _context.SparePartLots
+            .Where(l => partIds.Contains(l.SparePartId))
+            .GroupBy(l => l.SparePartId)
+            .Select(g => new { Id = g.Key, Quantity = g.Sum(l => l.RemainingQuantity) })
+                .ToDictionaryAsync(g => g.Id, g => g.Quantity, cancellationToken);
 
         foreach (var part in legacyParts)
         {
             var quantity = part.StockQuantity - lotTotals.GetValueOrDefault(part.SparePartId);
-            if (quantity <= 0) continue;
+            if (quantity <= 0)
+            {
+                continue;
+            }
 
             string? boxCode = null;
             int receivedQty = quantity;
@@ -184,12 +242,18 @@ public class WarehouseLocationRepository : IWarehouseLocationRepository
                 if (part.Description.Contains("Mã thùng:"))
                 {
                     var p = part.Description.Split("Mã thùng:");
-                    if (p.Length > 1) boxCode = p[1].Split(';')[0].Split('\n')[0].Split('|')[0].Trim();
+                    if (p.Length > 1)
+                    {
+                        boxCode = p[1].Split(';')[0].Split('\n')[0].Split('|')[0].Trim();
+                    }
                 }
                 else if (part.Description.Contains("Thùng #"))
                 {
                     var match = System.Text.RegularExpressions.Regex.Match(part.Description, @"Thùng\s*#\d+");
-                    if (match.Success) boxCode = match.Value;
+                    if (match.Success)
+                    {
+                        boxCode = match.Value;
+                    }
                 }
 
                 var matchQty = System.Text.RegularExpressions.Regex.Match(part.Description, @"Thùng\s*#\d+\s*\((?<qty>\d+)\s*[^)]*\)");
@@ -214,7 +278,9 @@ public class WarehouseLocationRepository : IWarehouseLocationRepository
                 PartName = part.PartName,
                 PartCode = part.PartCode ?? "",
                 Unit = part.Unit,
-                StockAdjustments = adjustments.Where(a => a.SparePartLotId == null && a.SparePartId == part.SparePartId && a.LocationId == part.LocationId).ToList(),
+                StockAdjustments = adjustments
+                    .Where(a => a.SparePartLotId == null && a.SparePartId == part.SparePartId && a.LocationId == part.LocationId)
+                    .ToList(),
                 ContainerName = containerName,
                 BoxCode = boxCode ?? containerName,
                 ReceivedQuantity = receivedQty,
@@ -235,16 +301,20 @@ public class WarehouseLocationRepository : IWarehouseLocationRepository
         long id,
         CancellationToken cancellationToken = default)
     {
-        if (!_context.Database.IsRelational()) return GetByIdAsync(id);
+        if (!_context.Database.IsRelational())
+        {
+            return GetByIdAsync(id);
+        }
+
         return _context.WarehouseLocations
-            .FromSqlInterpolated($"""
+                    .FromSqlInterpolated($"""
                 SELECT *
                 FROM `WarehouseLocations`
                 WHERE `LocationId` = {id}
                 FOR UPDATE
                 """)
-            .AsNoTracking()
-            .SingleOrDefaultAsync(cancellationToken);
+                    .AsNoTracking()
+                    .SingleOrDefaultAsync(cancellationToken);
     }
 
     public async Task<IReadOnlyList<WarehouseLocation>> GetActiveInstrumentLocationsForUpdateAsync(
@@ -309,10 +379,10 @@ public class WarehouseLocationRepository : IWarehouseLocationRepository
             {
                 Location = l,
                 InstrumentCount = _context.Instruments.Count(i => i.LocationId == l.LocationId)
-                    + _context.ReceivingInstruments.Count(ri => ri.LocationId == l.LocationId 
-                        && !ri.MaterialisedInstrumentId.HasValue 
+                    + _context.ReceivingInstruments.Count(ri => ri.LocationId == l.LocationId
+                        && !ri.MaterialisedInstrumentId.HasValue
                         && ri.ReceivingRecord.Status != "Cancelled"),
-                BoxCount = _context.ReceivingQuantityEntries.Count(e => e.LocationId == l.LocationId 
+                BoxCount = _context.ReceivingQuantityEntries.Count(e => e.LocationId == l.LocationId
                     && e.ReceivingRecord.Status != "Cancelled")
             })
             .OrderBy(x => x.InstrumentCount)
@@ -325,27 +395,44 @@ public class WarehouseLocationRepository : IWarehouseLocationRepository
     public async Task<IReadOnlyDictionary<long, InstrumentLocationHoldDto>> GetInstrumentHoldsAsync(
         CancellationToken cancellationToken = default)
     {
-        var repairs = await InstrumentLocationHolds.RepairEntries(_context).Select(move => new
+        var repairs = await InstrumentLocationHolds
+            .RepairEntries(_context)
+            .Select(move => new
         {
-            LocationId = move.FromLocationId!.Value, move.InstrumentId, move.Instrument.SerialNumber,
+            LocationId = move.FromLocationId!.Value,
+            move.InstrumentId,
+            move.Instrument.SerialNumber,
             Name = move.Instrument.Model.Brand.BrandName + " " + move.Instrument.Model.ModelName,
             Reason = "REPAIR"
-        }).ToListAsync(cancellationToken);
-        var picking = await InstrumentLocationHolds.OutboundItems(_context).Select(item => new
+        })
+            .ToListAsync(cancellationToken);
+        var picking = await InstrumentLocationHolds
+            .OutboundItems(_context)
+            .Select(item => new
         {
-            LocationId = item.FromLocationId, item.InstrumentId, item.Instrument.SerialNumber,
+            LocationId = item.FromLocationId,
+            item.InstrumentId,
+            item.Instrument.SerialNumber,
             Name = item.Instrument.Model.Brand.BrandName + " " + item.Instrument.Model.ModelName,
             Reason = item.Status == "restock_pending" || item.OutboundOrder.Status == "Cancelled" ? "RESTOCK" : "PICKING"
-        }).ToListAsync(cancellationToken);
-        var repairsAtStorage = await InstrumentLocationHolds.ActiveRepairs(_context)
+        })
+            .ToListAsync(cancellationToken);
+        var repairsAtStorage = await InstrumentLocationHolds
+            .ActiveRepairs(_context)
             .Where(order => order.Instrument.LocationId.HasValue && order.Instrument.Location!.LocationType == "INSTRUMENT")
             .Select(order => new
             {
-                LocationId = order.Instrument.LocationId!.Value, order.InstrumentId, order.Instrument.SerialNumber,
+                LocationId = order.Instrument.LocationId!.Value,
+                order.InstrumentId,
+                order.Instrument.SerialNumber,
                 Name = order.Instrument.Model.Brand.BrandName + " " + order.Instrument.Model.ModelName,
                 Reason = "REPAIR"
-            }).ToListAsync(cancellationToken);
-        return repairs.Concat(picking).Concat(repairsAtStorage).GroupBy(hold => hold.LocationId)
+            })
+                .ToListAsync(cancellationToken);
+        return repairs
+            .Concat(picking)
+            .Concat(repairsAtStorage)
+            .GroupBy(hold => hold.LocationId)
             .ToDictionary(group => group.Key, group =>
             {
                 var hold = group.OrderBy(hold => hold.InstrumentId).First();
@@ -362,9 +449,11 @@ public class WarehouseLocationRepository : IWarehouseLocationRepository
     public async Task<WarehouseLocation> AddAsync(WarehouseLocation location)
     {
         if (location.LocationCode.StartsWith("AUTO-", StringComparison.Ordinal))
+        {
             await SequentialDocumentCode.SaveAsync(_context,
-                () => { _context.WarehouseLocations.Add(location); return Task.CompletedTask; },
-                () => WarehouseLocationCodeAllocator.AssignAsync(_context, [location]), CancellationToken.None);
+                        () => { _context.WarehouseLocations.Add(location); return Task.CompletedTask; },
+                        () => WarehouseLocationCodeAllocator.AssignAsync(_context, [location]), CancellationToken.None);
+        }
         else
         {
             _context.WarehouseLocations.Add(location);
@@ -434,7 +523,8 @@ public class WarehouseLocationRepository : IWarehouseLocationRepository
             })
             .ToListAsync(cancellationToken);
 
-        return entries.Select(e => (
+        return entries
+            .Select(e => (
             e.LocationId,
             e.ReceivingQuantityEntryId,
             e.ContainerName,
@@ -443,6 +533,7 @@ public class WarehouseLocationRepository : IWarehouseLocationRepository
             e.ReceivingCode,
             e.Quantity,
             (string?)e.ItemName,
-            e.ReceivedAt)).ToList();
+            e.ReceivedAt))
+                .ToList();
     }
 }

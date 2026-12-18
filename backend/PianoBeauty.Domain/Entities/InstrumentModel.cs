@@ -17,4 +17,3 @@ namespace PianoBeauty.Domain.Entities
         public InstrumentType InstrumentType { get; set; } = null!;
     }
 }
-

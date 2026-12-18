@@ -34,7 +34,7 @@ public class DeleteBatchCommandHandler : IRequestHandler<DeleteBatchCommand, Res
         // Soft delete by setting BatchCode to empty or marking as inactive
         // For now, we can implement as a hard delete if no instruments exist
         // or add an IsDeleted flag to the entity
-        
+
         return Result.Failure("Lô hàng không thể bị xóa. Chỉ có thể cập nhật.", 422);
     }
 }

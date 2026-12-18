@@ -10,8 +10,10 @@ public sealed record RequestCustomerReturnCommand(CreateCustomerReturnDto Input)
 public sealed class RequestCustomerReturnCommandHandler(IBusinessInventoryRepository repository)
     : IRequestHandler<RequestCustomerReturnCommand, Result<BusinessInventoryResponseDto>>
 {
-    public Task<Result<BusinessInventoryResponseDto>> Handle(RequestCustomerReturnCommand request, CancellationToken ct) =>
-        repository.RequestCustomerReturnAsync(request.Input, ct);
+    public Task<Result<BusinessInventoryResponseDto>> Handle(RequestCustomerReturnCommand request, CancellationToken ct)
+    {
+        return repository.RequestCustomerReturnAsync(request.Input, ct);
+    }
 }
 
 public sealed record ReceiveCustomerReturnCommand(long Id, ReceiveCustomerReturnDto Input) : IRequest<Result<BusinessInventoryResponseDto>>;
@@ -19,8 +21,10 @@ public sealed record ReceiveCustomerReturnCommand(long Id, ReceiveCustomerReturn
 public sealed class ReceiveCustomerReturnCommandHandler(IBusinessInventoryRepository repository)
     : IRequestHandler<ReceiveCustomerReturnCommand, Result<BusinessInventoryResponseDto>>
 {
-    public Task<Result<BusinessInventoryResponseDto>> Handle(ReceiveCustomerReturnCommand request, CancellationToken ct) =>
-        repository.ReceiveCustomerReturnAsync(request.Id, request.Input, ct);
+    public Task<Result<BusinessInventoryResponseDto>> Handle(ReceiveCustomerReturnCommand request, CancellationToken ct)
+    {
+        return repository.ReceiveCustomerReturnAsync(request.Id, request.Input, ct);
+    }
 }
 
 public sealed record InspectCustomerReturnCommand(long Id, InspectCustomerReturnDto Input) : IRequest<Result<BusinessInventoryResponseDto>>;
@@ -28,6 +32,8 @@ public sealed record InspectCustomerReturnCommand(long Id, InspectCustomerReturn
 public sealed class InspectCustomerReturnCommandHandler(IBusinessInventoryRepository repository)
     : IRequestHandler<InspectCustomerReturnCommand, Result<BusinessInventoryResponseDto>>
 {
-    public Task<Result<BusinessInventoryResponseDto>> Handle(InspectCustomerReturnCommand request, CancellationToken ct) =>
-        repository.InspectCustomerReturnAsync(request.Id, request.Input, ct);
+    public Task<Result<BusinessInventoryResponseDto>> Handle(InspectCustomerReturnCommand request, CancellationToken ct)
+    {
+        return repository.InspectCustomerReturnAsync(request.Id, request.Input, ct);
+    }
 }

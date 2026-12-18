@@ -13,7 +13,8 @@ public sealed class ControllerArchitectureTests
     [Fact]
     public void ControllersUseMediatRAndDoNotInjectPersistence()
     {
-        var controllers = typeof(BusinessInventoryController).Assembly.GetTypes()
+        var controllers = typeof(BusinessInventoryController).Assembly
+            .GetTypes()
             .Where(type => !type.IsAbstract && typeof(ControllerBase).IsAssignableFrom(type))
             .ToList();
 
@@ -21,9 +22,12 @@ public sealed class ControllerArchitectureTests
 
         foreach (var controller in controllers)
         {
-            var dependencies = controller.GetConstructors()
+            var dependencies = controller
+                .GetConstructors()
                 .SelectMany(constructor => constructor.GetParameters())
-                .Concat(controller.GetMethods().SelectMany(method => method.GetParameters())
+                .Concat(controller
+                    .GetMethods()
+                    .SelectMany(method => method.GetParameters())
                     .Where(parameter => parameter.IsDefined(typeof(FromServicesAttribute), true)))
                 .Select(parameter => parameter.ParameterType)
                 .ToList();

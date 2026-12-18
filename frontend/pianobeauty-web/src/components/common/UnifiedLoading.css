@@ -31,9 +31,13 @@
 }
 
 @keyframes unified-loading-spin {
-  to { transform: rotate(360deg); }
+  to {
+    transform: rotate(360deg);
+  }
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .unified-loading__spinner { animation-duration: 1.8s; }
+  .unified-loading__spinner {
+    animation-duration: 1.8s;
+  }
 }

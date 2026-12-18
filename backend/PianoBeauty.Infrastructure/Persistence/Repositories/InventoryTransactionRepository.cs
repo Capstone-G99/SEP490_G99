@@ -39,7 +39,12 @@ public sealed class InventoryTransactionRepository : IInventoryTransactionReposi
     {
         var query = ApplyFilters(
             BaseQuery(),
-            instrumentId, transactionType, from, to, warehouseId, performedBy);
+            instrumentId,
+                transactionType,
+                from,
+                to,
+                warehouseId,
+                performedBy);
 
         return await query
             .OrderByDescending(t => t.TransactionDate)
@@ -64,7 +69,12 @@ public sealed class InventoryTransactionRepository : IInventoryTransactionReposi
     {
         var query = ApplyFilters(
             _context.InventoryTransactions.AsNoTracking().AsQueryable(),
-            instrumentId, transactionType, from, to, warehouseId, performedBy);
+            instrumentId,
+                transactionType,
+                from,
+                to,
+                warehouseId,
+                performedBy);
 
         return await query.CountAsync(cancellationToken);
     }
@@ -103,14 +113,16 @@ public sealed class InventoryTransactionRepository : IInventoryTransactionReposi
     /// Nền tảng của các truy vấn đọc: không tracking + nạp sẵn navigation để map
     /// DTO (mã kho, mã vị trí, tên người thực hiện) trong một round-trip.
     /// </summary>
-    private IQueryable<InventoryTransaction> BaseQuery() =>
-        _context.InventoryTransactions
+    private IQueryable<InventoryTransaction> BaseQuery()
+    {
+        return _context.InventoryTransactions
             .AsNoTracking()
             .AsQueryable()
             .Include(t => t.Instrument)
             .Include(t => t.FromLocation)
             .Include(t => t.ToLocation)
             .Include(t => t.PerformedByUser);
+    }
 
     private static IQueryable<InventoryTransaction> ApplyFilters(
         IQueryable<InventoryTransaction> query,

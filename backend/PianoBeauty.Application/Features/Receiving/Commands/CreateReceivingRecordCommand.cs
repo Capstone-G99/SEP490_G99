@@ -114,28 +114,31 @@ public class CreateReceivingRecordCommandHandler : IRequestHandler<CreateReceivi
         return Result<ReceivingRecordDto>.Success(MapToDto(hydrated), 201);
     }
 
-    private static ReceivingRecordDto MapToDto(ReceivingRecord r) => new()
+    private static ReceivingRecordDto MapToDto(ReceivingRecord r)
     {
-        ReceivingRecordId = r.ReceivingRecordId,
-        ReceivingCode = r.ReceivingCode,
-        SupplierId = r.SupplierId,
-        SupplierName = r.Supplier?.SupplierName,
-        BatchId = r.BatchId,
-        BatchCode = r.Batch?.BatchCode,
-        InvoiceNo = r.InvoiceNo,
-        ContractNo = r.ContractNo,
-        Notes = r.Notes,
-        Status = r.Status,
-        CreatedBy = r.CreatedBy,
-        CreatedByUsername = r.CreatedByUser?.Username,
-        AssignedTechnicianId = r.AssignedTechnicianId,
-        AssignedTechnicianName = r.AssignedTechnician?.FullName,
-        AssignedTechnicianUsername = r.AssignedTechnician?.Username,
-        ReceivedDate = r.ReceivedDate,
-        CreatedAt = r.CreatedAt,
-        UpdatedAt = r.UpdatedAt,
-        Instruments = Array.Empty<ReceivingInstrumentDto>()
-    };
+        return new()
+        {
+            ReceivingRecordId = r.ReceivingRecordId,
+            ReceivingCode = r.ReceivingCode,
+            SupplierId = r.SupplierId,
+            SupplierName = r.Supplier?.SupplierName,
+            BatchId = r.BatchId,
+            BatchCode = r.Batch?.BatchCode,
+            InvoiceNo = r.InvoiceNo,
+            ContractNo = r.ContractNo,
+            Notes = r.Notes,
+            Status = r.Status,
+            CreatedBy = r.CreatedBy,
+            CreatedByUsername = r.CreatedByUser?.Username,
+            AssignedTechnicianId = r.AssignedTechnicianId,
+            AssignedTechnicianName = r.AssignedTechnician?.FullName,
+            AssignedTechnicianUsername = r.AssignedTechnician?.Username,
+            ReceivedDate = r.ReceivedDate,
+            CreatedAt = r.CreatedAt,
+            UpdatedAt = r.UpdatedAt,
+            Instruments = Array.Empty<ReceivingInstrumentDto>()
+        };
+    }
 }
 
 public class CreateReceivingRecordCommandValidator : AbstractValidator<CreateReceivingRecordCommand>

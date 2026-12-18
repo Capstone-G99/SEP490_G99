@@ -44,11 +44,22 @@ public class CancelledInvoiceReimportTests
         await using var db = new PianoBeautyDbContext(options);
         var old = new CommercialInvoice
         {
-            InvoiceId = 5, InvoiceNo = oldInvoiceNo, ContractNo = "EP-261003", ContractId = 5,
-            Status = "Cancelled", ItemsJson = "[]", PaymentNoteJson = "{\"old\":true}",
-            FinalTotalAmount = 50, ExchangeRate = 165, ShortageResolution = "Deduct",
-            ShortageDeductedAmount = 20, ReceivingRecordId = 9, ReceivingCode = "OLD-RECEIPT",
-            ReceivingRecordJson = "{}", CompensationStatus = "Pending", CompensationNote = "Old shortage",
+            InvoiceId = 5,
+            InvoiceNo = oldInvoiceNo,
+            ContractNo = "EP-261003",
+            ContractId = 5,
+            Status = "Cancelled",
+            ItemsJson = "[]",
+            PaymentNoteJson = "{\"old\":true}",
+            FinalTotalAmount = 50,
+            ExchangeRate = 165,
+            ShortageResolution = "Deduct",
+            ShortageDeductedAmount = 20,
+            ReceivingRecordId = 9,
+            ReceivingCode = "OLD-RECEIPT",
+            ReceivingRecordJson = "{}",
+            CompensationStatus = "Pending",
+            CompensationNote = "Old shortage",
         };
         db.CommercialInvoices.Add(old);
         await db.SaveChangesAsync();
@@ -58,10 +69,15 @@ public class CancelledInvoiceReimportTests
         var controller = new InvoicesController(services.GetRequiredService<ISender>());
         var result = await controller.Save(new CommercialInvoiceDto
         {
-            InvoiceNo = "EP-261003", ContractNo = " ep-261003 ", ContractId = 5,
-            Status = "PendingConfirmation", ReconciliationStatus = "MATCHED",
+            InvoiceNo = "EP-261003",
+            ContractNo = " ep-261003 ",
+            ContractId = 5,
+            Status = "PendingConfirmation",
+            ReconciliationStatus = "MATCHED",
             ReconciliationSummary = "{\"matchedCount\":1}",
-            ItemsJson = "[{\"modelNo\":\"CA93\"}]", TotalAmount = 15000, TotalUnits = 1,
+            ItemsJson = "[{\"modelNo\":\"CA93\"}]",
+            TotalAmount = 15000,
+            TotalUnits = 1,
         });
 
         var saved = Assert.IsType<CommercialInvoiceDto>(Assert.IsType<OkObjectResult>(result).Value);

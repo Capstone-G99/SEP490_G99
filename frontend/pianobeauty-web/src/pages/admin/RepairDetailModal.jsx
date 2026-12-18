@@ -11,7 +11,7 @@ import {
   Calendar,
   AlertCircle,
   ExternalLink,
-  FileText
+  FileText,
 } from 'lucide-react';
 import repairService from '../../api/repairService';
 import { businessGet } from '../../api/businessService';
@@ -39,7 +39,9 @@ export default function RepairDetailModal({ repairOrderId, initialData, onClose 
   const [error, setError] = useState('');
 
   useEffect(() => {
-    if (!repairOrderId) return;
+    if (!repairOrderId) {
+      return;
+    }
     let active = true;
     setLoading(true);
     setError('');
@@ -48,19 +50,25 @@ export default function RepairDetailModal({ repairOrderId, initialData, onClose 
       repairService.getOrderById(repairOrderId).catch((err) => {
         throw err;
       }),
-      businessGet('business-inventory/repair-materials', { repairOrderId }).catch(() => [])
+      businessGet('business-inventory/repair-materials', { repairOrderId }).catch(() => []),
     ])
       .then(([orderData, materialsData]) => {
-        if (!active) return;
+        if (!active) {
+          return;
+        }
         setOrder(orderData);
         setMaterials(Array.isArray(materialsData) ? materialsData : []);
       })
       .catch((err) => {
-        if (!active) return;
+        if (!active) {
+          return;
+        }
         setError(apiErrorMessage(err, 'Không thể tải thông tin đơn sửa chữa.'));
       })
       .finally(() => {
-        if (active) setLoading(false);
+        if (active) {
+          setLoading(false);
+        }
       });
 
     return () => {
@@ -68,13 +76,21 @@ export default function RepairDetailModal({ repairOrderId, initialData, onClose 
     };
   }, [repairOrderId]);
 
-  if (!repairOrderId) return null;
+  if (!repairOrderId) {
+    return null;
+  }
 
   const currentStatus = order?.status || initialData?.repairStatus || 'PENDING';
-  const statusCfg = REPAIR_STATUS_CONFIG[currentStatus] || { label: currentStatus, className: 'assigned' };
+  const statusCfg = REPAIR_STATUS_CONFIG[currentStatus] || {
+    label: currentStatus,
+    className: 'assigned',
+  };
 
   return (
-    <div className="outbound-modal-backdrop" onMouseDown={onClose}>
+    <div
+      className="outbound-modal-backdrop"
+      onMouseDown={onClose}
+    >
       <section
         className="outbound-modal"
         role="dialog"
@@ -88,17 +104,32 @@ export default function RepairDetailModal({ repairOrderId, initialData, onClose 
             <span>CHI TIẾT ĐƠN SỬA CHỮA</span>
             <div style={{ display: 'flex', alignItems: 'center', gap: '12px', marginTop: '4px' }}>
               <h2 style={{ margin: 0, display: 'flex', alignItems: 'center', gap: '8px' }}>
-                <Wrench size={20} style={{ color: '#7c3aed' }} /> Đơn sửa #{repairOrderId}
+                <Wrench
+                  size={20}
+                  style={{ color: '#7c3aed' }}
+                /> Đơn sửa #{repairOrderId}
               </h2>
               <span className={`outbound-status ${statusCfg.className}`}>{statusCfg.label}</span>
             </div>
           </div>
-          <button type="button" aria-label="Đóng" onClick={onClose}>
+          <button
+            type="button"
+            aria-label="Đóng"
+            onClick={onClose}
+          >
             <X size={20} />
           </button>
         </header>
 
-        {error && <div className="outbound-alert" style={{ margin: '16px 24px 0' }} role="alert">{error}</div>}
+        {error && (
+          <div
+            className="outbound-alert"
+            style={{ margin: '16px 24px 0' }}
+            role="alert"
+          >
+            {error}
+          </div>
+        )}
 
         {loading ? (
           <UnifiedLoading message="Đang tải dữ liệu đơn sửa chữa..." />
@@ -108,7 +139,9 @@ export default function RepairDetailModal({ repairOrderId, initialData, onClose 
             <div className="outbound-detail-grid">
               <div>
                 <span>Nhạc cụ (Serial)</span>
-                <strong>{order?.serialNumber || initialData?.serialNumber || 'Chưa có serial'}</strong>
+                <strong>
+                  {order?.serialNumber || initialData?.serialNumber || 'Chưa có serial'}
+                </strong>
                 {(order?.inventoryNumber || initialData?.inventoryNumber) && (
                   <span style={{ fontSize: '11px', color: '#667085' }}>
                     Mã: {order?.inventoryNumber || initialData?.inventoryNumber}
@@ -118,22 +151,31 @@ export default function RepairDetailModal({ repairOrderId, initialData, onClose 
               <div>
                 <span>Kỹ thuật viên phụ trách</span>
                 <strong style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
-                  <User size={14} style={{ color: '#2563eb' }} />
-                  {order?.technicianName?.trim()
-                    || initialData?.repairTechnicianName?.trim()
-                    || order?.technicianUsername
-                    || 'Chưa phân công'}
+                  <User
+                    size={14}
+                    style={{ color: '#2563eb' }}
+                  />
+                  {order?.technicianName?.trim() ||
+                    initialData?.repairTechnicianName?.trim() ||
+                    order?.technicianUsername ||
+                    'Chưa phân công'}
                 </strong>
               </div>
               <div>
                 <span>Linh kiện sửa chữa</span>
                 <div>
                   {order?.isMaterialsIssued ? (
-                    <span className="outbound-status completed" style={{ fontSize: '11px' }}>
+                    <span
+                      className="outbound-status completed"
+                      style={{ fontSize: '11px' }}
+                    >
                       ✓ Đã xuất linh kiện
                     </span>
                   ) : (
-                    <span className="outbound-status assigned" style={{ fontSize: '11px' }}>
+                    <span
+                      className="outbound-status assigned"
+                      style={{ fontSize: '11px' }}
+                    >
                       Chưa xuất linh kiện
                     </span>
                   )}
@@ -157,7 +199,10 @@ export default function RepairDetailModal({ repairOrderId, initialData, onClose 
 
             {/* Ghi chú nếu có */}
             {order?.notes && (
-              <div className="outbound-detail-note" style={{ margin: '0 24px 20px' }}>
+              <div
+                className="outbound-detail-note"
+                style={{ margin: '0 24px 20px' }}
+              >
                 <span>Ghi chú đơn sửa chữa</span>
                 <p>{order.notes}</p>
               </div>
@@ -166,7 +211,10 @@ export default function RepairDetailModal({ repairOrderId, initialData, onClose 
             {/* Danh sách các hạng mục công việc (Details) */}
             <div className="outbound-detail-items">
               <h3 style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-                <FileText size={16} style={{ color: '#7c3aed' }} /> Hạng mục kiểm tra & Sửa chữa ({order?.details?.length || 0})
+                <FileText
+                  size={16}
+                  style={{ color: '#7c3aed' }}
+                /> Hạng mục kiểm tra & Sửa chữa ({order?.details?.length || 0})
               </h3>
               <div className="outbound-table-wrap">
                 <table className="outbound-table">
@@ -182,18 +230,28 @@ export default function RepairDetailModal({ repairOrderId, initialData, onClose 
                   <tbody>
                     {!order?.details || order.details.length === 0 ? (
                       <tr>
-                        <td colSpan="5" className="outbound-empty">Không có hạng mục công việc cụ thể.</td>
+                        <td
+                          colSpan="5"
+                          className="outbound-empty"
+                        >
+                          Không có hạng mục công việc cụ thể.
+                        </td>
                       </tr>
                     ) : (
                       order.details.map((det, idx) => (
                         <tr key={det.repairDetailId || idx}>
-                          <td><strong>{idx + 1}</strong></td>
+                          <td>
+                            <strong>{idx + 1}</strong>
+                          </td>
                           <td>
                             <strong>{det.repairType || 'Sửa chữa chung'}</strong>
                           </td>
                           <td>{det.description || '—'}</td>
                           <td>
-                            <span className="outbound-status assigned" style={{ fontSize: '11px' }}>
+                            <span
+                              className="outbound-status assigned"
+                              style={{ fontSize: '11px' }}
+                            >
                               {det.status || 'Đang thực hiện'}
                             </span>
                           </td>
@@ -207,9 +265,15 @@ export default function RepairDetailModal({ repairOrderId, initialData, onClose 
             </div>
 
             {/* Danh sách linh kiện / vật tư sửa chữa */}
-            <div className="outbound-detail-items" style={{ paddingTop: 0 }}>
+            <div
+              className="outbound-detail-items"
+              style={{ paddingTop: 0 }}
+            >
               <h3 style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-                <Package size={16} style={{ color: '#2563eb' }} /> Linh kiện & Vật tư sử dụng ({materials.length})
+                <Package
+                  size={16}
+                  style={{ color: '#2563eb' }}
+                /> Linh kiện & Vật tư sử dụng ({materials.length})
               </h3>
               <div className="outbound-table-wrap">
                 <table className="outbound-table">
@@ -226,23 +290,40 @@ export default function RepairDetailModal({ repairOrderId, initialData, onClose 
                   <tbody>
                     {materials.length === 0 ? (
                       <tr>
-                        <td colSpan="6" className="outbound-empty">Không yêu cầu vật tư linh kiện xuất kho.</td>
+                        <td
+                          colSpan="6"
+                          className="outbound-empty"
+                        >
+                          Không yêu cầu vật tư linh kiện xuất kho.
+                        </td>
                       </tr>
                     ) : (
                       materials.map((m, idx) => (
                         <tr key={m.repairMaterialAllocationId || idx}>
-                          <td><strong>{idx + 1}</strong></td>
                           <td>
-                            <strong>{m.partName || m.sparePartName || `Linh kiện #${m.repairPartId || idx + 1}`}</strong>
+                            <strong>{idx + 1}</strong>
+                          </td>
+                          <td>
+                            <strong>
+                              {m.partName ||
+                                m.sparePartName ||
+                                `Linh kiện #${m.repairPartId || idx + 1}`}
+                            </strong>
                           </td>
                           <td>
                             <span style={{ fontSize: '12px', color: '#475467' }}>
                               {m.locationCode || m.containerName || 'Kho chính'}
                             </span>
                           </td>
-                          <td style={{ textAlign: 'center', fontWeight: 600 }}>{m.quantity || 0}</td>
-                          <td style={{ textAlign: 'center', color: '#059669', fontWeight: 600 }}>{m.usedQuantity || 0}</td>
-                          <td style={{ textAlign: 'center', color: '#d97706', fontWeight: 600 }}>{m.returnedQuantity || 0}</td>
+                          <td style={{ textAlign: 'center', fontWeight: 600 }}>
+                            {m.quantity || 0}
+                          </td>
+                          <td style={{ textAlign: 'center', color: '#059669', fontWeight: 600 }}>
+                            {m.usedQuantity || 0}
+                          </td>
+                          <td style={{ textAlign: 'center', color: '#d97706', fontWeight: 600 }}>
+                            {m.returnedQuantity || 0}
+                          </td>
                         </tr>
                       ))
                     )}
@@ -266,7 +347,12 @@ export default function RepairDetailModal({ repairOrderId, initialData, onClose 
                 <button
                   type="button"
                   className="outbound-button secondary"
-                  style={{ display: 'inline-flex', alignItems: 'center', gap: '6px', fontSize: '13px' }}
+                  style={{
+                    display: 'inline-flex',
+                    alignItems: 'center',
+                    gap: '6px',
+                    fontSize: '13px',
+                  }}
                   onClick={() => {
                     onClose?.();
                     navigate(`/repair/${repairOrderId}`);
@@ -276,7 +362,11 @@ export default function RepairDetailModal({ repairOrderId, initialData, onClose 
                 </button>
               </div>
               <div>
-                <button type="button" className="outbound-button primary" onClick={onClose}>
+                <button
+                  type="button"
+                  className="outbound-button primary"
+                  onClick={onClose}
+                >
                   Đóng
                 </button>
               </div>
@@ -287,4 +377,3 @@ export default function RepairDetailModal({ repairOrderId, initialData, onClose 
     </div>
   );
 }
-

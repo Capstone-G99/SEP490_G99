@@ -9,5 +9,8 @@ public sealed class PermissionRequirement : IAuthorizationRequirement
         PermissionCode = permissionCode;
     }
 
-    public string PermissionCode { get; }
+    public string PermissionCode
+    {
+        get;
+    }
 }

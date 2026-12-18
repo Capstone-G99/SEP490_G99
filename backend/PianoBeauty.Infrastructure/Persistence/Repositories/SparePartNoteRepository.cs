@@ -24,22 +24,26 @@ public sealed class SparePartNoteRepository : ISparePartNoteRepository
             .Include(n => n.PreferredSupplier);
 
         if (!string.IsNullOrWhiteSpace(status))
+        {
             return await query
-                .Where(n => n.Status == status)
-                .OrderByDescending(n => n.CreatedAt)
-                .ToListAsync(cancellationToken);
+                        .Where(n => n.Status == status)
+                        .OrderByDescending(n => n.CreatedAt)
+                        .ToListAsync(cancellationToken);
+        }
 
         return await query
             .OrderByDescending(n => n.CreatedAt)
             .ToListAsync(cancellationToken);
     }
 
-    public Task<SparePartNote?> GetByIdAsync(long id, CancellationToken cancellationToken = default) =>
-        _context.SparePartNotes
+    public Task<SparePartNote?> GetByIdAsync(long id, CancellationToken cancellationToken = default)
+    {
+        return _context.SparePartNotes
             .Include(n => n.Items)
             .Include(n => n.Creator)
             .Include(n => n.PreferredSupplier)
             .FirstOrDefaultAsync(n => n.SparePartNoteId == id, cancellationToken);
+    }
 
     public async Task<SparePartNote> AddAsync(SparePartNote note, CancellationToken cancellationToken = default)
     {
@@ -58,7 +62,9 @@ public sealed class SparePartNoteRepository : ISparePartNoteRepository
             .FirstOrDefaultAsync(n => n.SparePartNoteId == note.SparePartNoteId, cancellationToken);
 
         if (existing is null)
+        {
             throw new InvalidOperationException($"SparePartNote {note.SparePartNoteId} not found");
+        }
 
         existing.Title = note.Title;
         existing.Description = note.Description;
@@ -83,7 +89,10 @@ public sealed class SparePartNoteRepository : ISparePartNoteRepository
         var note = await _context.SparePartNotes
             .Include(n => n.Items)
             .FirstOrDefaultAsync(n => n.SparePartNoteId == id, cancellationToken);
-        if (note is null) return false;
+        if (note is null)
+        {
+            return false;
+        }
 
         _context.SparePartNotes.Remove(note);
         await _context.SaveChangesAsync(cancellationToken);

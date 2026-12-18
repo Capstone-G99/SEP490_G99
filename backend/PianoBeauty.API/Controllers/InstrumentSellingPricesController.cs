@@ -37,7 +37,10 @@ public sealed class InstrumentSellingPricesController(ISender sender) : Controll
     }
 
     [HttpPut("instruments/{instrumentId:long}")]
-    public async Task<IActionResult> SetInstrumentPrice(long instrumentId, InstrumentPriceInput input, CancellationToken cancellationToken)
+    public async Task<IActionResult> SetInstrumentPrice(
+        long instrumentId,
+        InstrumentPriceInput input,
+        CancellationToken cancellationToken)
     {
         var command = new SetInstrumentPriceCommand(instrumentId, input);
         var result = await sender.Send(command, cancellationToken);

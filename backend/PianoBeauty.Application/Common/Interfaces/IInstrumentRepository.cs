@@ -18,8 +18,14 @@ public interface IInstrumentRepository
     /// <summary>Chuyển đàn sang chờ thanh lý mà không chạy lại định giá phiên bản.</summary>
     Task MarkForDisposalAsync(Instrument instrument, CancellationToken cancellationToken = default);
     Task<bool> ExistsAsync(long id, CancellationToken cancellationToken = default);
-    Task<bool> ExistsByInventoryNumberAsync(string inventoryNumber, long? excludeId = null, CancellationToken cancellationToken = default);
-    Task<bool> ExistsBySerialNumberAsync(string serialNumber, long? excludeId = null, CancellationToken cancellationToken = default);
+    Task<bool> ExistsByInventoryNumberAsync(
+        string inventoryNumber,
+        long? excludeId = null,
+        CancellationToken cancellationToken = default);
+    Task<bool> ExistsBySerialNumberAsync(
+        string serialNumber,
+        long? excludeId = null,
+        CancellationToken cancellationToken = default);
     Task<IReadOnlySet<string>> FindExistingSerialNumbersAsync(
         IEnumerable<string> serialNumbers,
         IReadOnlyCollection<long>? excludeIds = null,

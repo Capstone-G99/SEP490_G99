@@ -9,15 +9,32 @@ namespace PianoBeauty.API.Authorization;
 
 internal static class RepairAssignmentAccess
 {
-    public static async Task<IActionResult?> CheckWriteAsync(ClaimsPrincipal user, ISender sender,
-        RepairTarget target, long id, CancellationToken ct)
+    public static async Task<IActionResult?> CheckWriteAsync(
+        ClaimsPrincipal user,
+        ISender sender,
+        RepairTarget target,
+            long id,
+            CancellationToken ct)
     {
-        if (!user.IsInRole("REPAIR_TECHNICIAN")) return null;
+        if (!user.IsInRole("REPAIR_TECHNICIAN"))
+        {
+            return null;
+        }
 
         var access = await sender.Send(new GetRepairWriteAccessQuery(target, id), ct);
-        if (access == RepairWriteAccess.Forbidden) return new ForbidResult();
+        if (access == RepairWriteAccess.Forbidden)
+        {
+            return new ForbidResult();
+        }
+
         return access == RepairWriteAccess.Overdue
-            ? new ConflictObjectResult(new { error = new { message = RepairOrder.OverdueMessage } })
-            : null;
+                    ? new ConflictObjectResult(new
+                    {
+                        error = new
+                        {
+                            message = RepairOrder.OverdueMessage
+                        }
+                    })
+                    : null;
     }
 }

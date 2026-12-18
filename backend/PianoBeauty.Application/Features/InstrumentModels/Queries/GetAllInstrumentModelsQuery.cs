@@ -5,7 +5,10 @@ using PianoBeauty.Application.Features.InstrumentModels.DTOs;
 
 namespace PianoBeauty.Application.Features.InstrumentModels.Queries;
 
-public record GetAllInstrumentModelsQuery(long? BrandId = null, long? InstrumentTypeId = null, bool? IsActive = null) : IRequest<Result<IReadOnlyList<InstrumentModelDto>>>;
+public record GetAllInstrumentModelsQuery(
+    long? BrandId = null,
+    long? InstrumentTypeId = null,
+    bool? IsActive = null) : IRequest<Result<IReadOnlyList<InstrumentModelDto>>>;
 
 public class GetAllInstrumentModelsQueryHandler : IRequestHandler<GetAllInstrumentModelsQuery, Result<IReadOnlyList<InstrumentModelDto>>>
 {
@@ -16,7 +19,9 @@ public class GetAllInstrumentModelsQueryHandler : IRequestHandler<GetAllInstrume
         _repository = repository;
     }
 
-    public async Task<Result<IReadOnlyList<InstrumentModelDto>>> Handle(GetAllInstrumentModelsQuery request, CancellationToken cancellationToken = default)
+    public async Task<Result<IReadOnlyList<InstrumentModelDto>>> Handle(
+        GetAllInstrumentModelsQuery request,
+        CancellationToken cancellationToken = default)
     {
         IReadOnlyList<Domain.Entities.InstrumentModel> models;
 
@@ -38,7 +43,8 @@ public class GetAllInstrumentModelsQueryHandler : IRequestHandler<GetAllInstrume
             models = models.Where(m => m.IsActive == request.IsActive.Value).ToList();
         }
 
-        var dtos = models.Select(m => new InstrumentModelDto
+        var dtos = models
+            .Select(m => new InstrumentModelDto
         {
             ModelId = m.ModelId,
             BrandId = m.BrandId,
@@ -48,7 +54,8 @@ public class GetAllInstrumentModelsQueryHandler : IRequestHandler<GetAllInstrume
             IsActive = m.IsActive,
             CreatedAt = m.CreatedAt,
             UpdatedAt = m.UpdatedAt
-        }).ToList();
+        })
+            .ToList();
 
         return Result<IReadOnlyList<InstrumentModelDto>>.Success(dtos);
     }

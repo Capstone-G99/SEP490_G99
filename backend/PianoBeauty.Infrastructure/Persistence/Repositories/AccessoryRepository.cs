@@ -6,8 +6,10 @@ namespace PianoBeauty.Infrastructure.Persistence.Repositories;
 
 public sealed class AccessoryRepository(PianoBeautyDbContext context) : IAccessoryRepository
 {
-    public Task<Accessory?> GetByIdAsync(long id, CancellationToken cancellationToken = default) =>
-        context.Accessories.SingleOrDefaultAsync(item => item.AccessoryId == id, cancellationToken);
+    public Task<Accessory?> GetByIdAsync(long id, CancellationToken cancellationToken = default)
+    {
+        return context.Accessories.SingleOrDefaultAsync(item => item.AccessoryId == id, cancellationToken);
+    }
 
     public async Task UpdateAsync(Accessory accessory, CancellationToken cancellationToken = default)
     {
@@ -15,7 +17,11 @@ public sealed class AccessoryRepository(PianoBeautyDbContext context) : IAccesso
         await context.SaveChangesAsync(cancellationToken);
     }
 
-    public async Task<List<Accessory>> ListAsync(string? search, string? category, long? locationId, CancellationToken ct)
+    public async Task<List<Accessory>> ListAsync(
+        string? search,
+        string? category,
+        long? locationId,
+        CancellationToken ct)
     {
         IQueryable<Accessory> query = context.Accessories.Include(a => a.Location).AsNoTracking();
 
@@ -40,7 +46,12 @@ public sealed class AccessoryRepository(PianoBeautyDbContext context) : IAccesso
     }
 
     public Task<Accessory?> GetWithLocationAsync(long id, CancellationToken ct)
-        => context.Accessories.AsNoTracking().Include(a => a.Location).FirstOrDefaultAsync(a => a.AccessoryId == id, ct);
+    {
+        return context.Accessories
+            .AsNoTracking()
+            .Include(a => a.Location)
+            .FirstOrDefaultAsync(a => a.AccessoryId == id, ct);
+    }
 
     public async Task AddAsync(Accessory item, CancellationToken ct)
     {

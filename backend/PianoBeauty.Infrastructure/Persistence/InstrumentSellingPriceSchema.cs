@@ -46,8 +46,16 @@ public static class InstrumentSellingPriceSchema
             b.Property(x => x.SellingPrice).HasPrecision(18, 2);
             b.Property(x => x.Revision).IsConcurrencyToken();
             b.HasIndex(x => new { x.ModelId, x.Condition }).IsUnique();
-            b.HasOne(x => x.Model).WithMany().HasForeignKey(x => x.ModelId).OnDelete(DeleteBehavior.Restrict);
-            b.HasOne<User>().WithMany().HasForeignKey(x => x.ConfiguredBy).OnDelete(DeleteBehavior.Restrict);
+            b
+                .HasOne(x => x.Model)
+                .WithMany()
+                .HasForeignKey(x => x.ModelId)
+                .OnDelete(DeleteBehavior.Restrict);
+            b
+                .HasOne<User>()
+                .WithMany()
+                .HasForeignKey(x => x.ConfiguredBy)
+                .OnDelete(DeleteBehavior.Restrict);
         });
         model.Entity<InstrumentSellingPriceOverride>(b =>
         {
@@ -56,14 +64,26 @@ public static class InstrumentSellingPriceSchema
             b.Property(x => x.InstrumentId).ValueGeneratedNever();
             b.Property(x => x.SellingPrice).HasPrecision(18, 2);
             b.Property(x => x.Revision).IsConcurrencyToken();
-            b.HasOne(x => x.Instrument).WithOne().HasForeignKey<InstrumentSellingPriceOverride>(x => x.InstrumentId).OnDelete(DeleteBehavior.Cascade);
-            b.HasOne<User>().WithMany().HasForeignKey(x => x.ConfiguredBy).OnDelete(DeleteBehavior.Restrict);
+            b
+                .HasOne(x => x.Instrument)
+                .WithOne()
+                .HasForeignKey<InstrumentSellingPriceOverride>(x => x.InstrumentId)
+                .OnDelete(DeleteBehavior.Cascade);
+            b
+                .HasOne<User>()
+                .WithMany()
+                .HasForeignKey(x => x.ConfiguredBy)
+                .OnDelete(DeleteBehavior.Restrict);
         });
     }
 
     public static async Task EnsureAsync(PianoBeautyDbContext db, CancellationToken ct = default)
     {
-        if (!db.Database.IsRelational()) return;
+        if (!db.Database.IsRelational())
+        {
+            return;
+        }
+
         await db.Database.ExecuteSqlRawAsync(CreateGroupsSql, ct);
         await db.Database.ExecuteSqlRawAsync(CreateOverridesSql, ct);
     }

@@ -6,10 +6,18 @@ public static class OutboundOrderWorkflowDataSchema
 {
     public static async Task EnsureAsync(PianoBeautyDbContext db, CancellationToken cancellationToken = default)
     {
-        if (!db.Database.IsRelational()) return;
+        if (!db.Database.IsRelational())
+        {
+            return;
+        }
+
         var connection = db.Database.GetDbConnection();
         var openedHere = connection.State != System.Data.ConnectionState.Open;
-        if (openedHere) await connection.OpenAsync(cancellationToken);
+        if (openedHere)
+        {
+            await connection.OpenAsync(cancellationToken);
+        }
+
         try
         {
             var hasWorkflowData = false;
@@ -48,7 +56,10 @@ public static class OutboundOrderWorkflowDataSchema
         }
         finally
         {
-            if (openedHere) await connection.CloseAsync();
+            if (openedHere)
+            {
+                await connection.CloseAsync();
+            }
         }
     }
 }

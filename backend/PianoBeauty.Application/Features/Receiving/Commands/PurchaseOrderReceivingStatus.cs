@@ -18,7 +18,9 @@ public static class PurchaseOrderReceivingStatus
         int linkedQuantityAdjustment = 0)
     {
         if (record.Batch is null)
+        {
             return;
+        }
 
         var orderedQuantity = record.Batch.BatchItems.Sum(item => item.Quantity);
         var receivedQuantity = record.QuantityEntries
@@ -37,7 +39,9 @@ public static class PurchaseOrderReceivingStatus
     internal static async Task CompleteAsync(IUnitOfWork unitOfWork, ReceivingRecord record)
     {
         if (record.Batch is null)
+        {
             return;
+        }
 
         // Nếu lô này còn có bất kỳ đơn con/hậu duệ nào chưa Completed thì KHÔNG được Completed!
         var descendants = await GetAllDescendantBatchesAsync(unitOfWork, record.Batch.BatchId);

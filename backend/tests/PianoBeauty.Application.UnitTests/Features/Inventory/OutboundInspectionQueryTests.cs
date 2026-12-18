@@ -15,13 +15,18 @@ public sealed class OutboundInspectionQueryTests
     [InlineData("pass", false, "Inspected", "pass")]
     [InlineData("missing", false, "Picking", "missing")]
     public async Task CompletedRepairKeepsWarehouseInspectionIndependent(
-        string? storedStatus, bool confirmedPicking, string orderStatus, string? expectedStatus)
+        string? storedStatus,
+            bool confirmedPicking,
+            string orderStatus,
+            string? expectedStatus)
     {
         var orders = new Mock<IOutboundOrderRepository>();
         var repairs = new Mock<IRepairOrderRepository>();
         var order = new OutboundOrder
         {
-            OutboundOrderId = 1, OrderCode = "OUT-1", Status = orderStatus,
+            OutboundOrderId = 1,
+            OrderCode = "OUT-1",
+            Status = orderStatus,
             Items = [new OutboundOrderItem
             {
                 OutboundOrderItemId = 1, InstrumentId = 10, RepairOrderId = 20,

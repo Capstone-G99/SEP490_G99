@@ -18,7 +18,11 @@ public class SaveCommercialInvoiceTests
         var store = new Mock<IInboundDocumentRepository>();
         var start = DateTime.UtcNow;
         var result = await new SaveCommercialInvoiceCommandHandler(store.Object).Handle(new(new CommercialInvoiceDto
-        { InvoiceNo = " INV-1 ", ContractNo = " SC-1 ", Status = status! }), ct);
+        {
+            InvoiceNo = " INV-1 ",
+            ContractNo = " SC-1 ",
+            Status = status!
+        }), ct);
         result.StatusCode.Should().Be(201);
         result.Data!.InvoiceNo.Should().Be("INV-1");
         result.Data.Status.Should().Be(expected);
@@ -35,13 +39,30 @@ public class SaveCommercialInvoiceTests
     public async Task Reimport_ClearsCancelledReceiptAndPaymentStateOnlyWhenConfirmationRestarts(string original, string next, bool reset)
     {
         var created = DateTime.UtcNow.AddDays(-4);
-        var existing = new CommercialInvoice { InvoiceId = 7, InvoiceNo = "INV", Status = original, CreatedAt = created,
-            PaymentNoteJson = "payment", FinalTotalAmount = 100, ShortageResolution = "deduct", ShortageDeductedAmount = 10,
-            ExchangeRate = 2, ReceivingRecordId = 5, ReceivingCode = "RCV-5", ReceivingRecordJson = "receipt",
-            CompensationStatus = "Pending", CompensationNote = "note" };
+        var existing = new CommercialInvoice
+        {
+            InvoiceId = 7,
+            InvoiceNo = "INV",
+            Status = original,
+            CreatedAt = created,
+            PaymentNoteJson = "payment",
+            FinalTotalAmount = 100,
+            ShortageResolution = "deduct",
+            ShortageDeductedAmount = 10,
+            ExchangeRate = 2,
+            ReceivingRecordId = 5,
+            ReceivingCode = "RCV-5",
+            ReceivingRecordJson = "receipt",
+            CompensationStatus = "Pending",
+            CompensationNote = "note"
+        };
         var store = new Mock<IInboundDocumentRepository>();
         store.Setup(s => s.FindInvoiceForImportAsync(It.IsAny<CommercialInvoice>(), default)).ReturnsAsync(existing);
-        var result = await new SaveCommercialInvoiceCommandHandler(store.Object).Handle(new(new() { InvoiceNo = "INV", Status = next }), default);
+        var result = await new SaveCommercialInvoiceCommandHandler(store.Object).Handle(new(new()
+        {
+            InvoiceNo = "INV",
+            Status = next
+        }), default);
         result.StatusCode.Should().Be(200);
         existing.InvoiceId.Should().Be(7);
         existing.CreatedAt.Should().Be(created);
@@ -64,10 +85,23 @@ public class SaveCommercialInvoiceTests
     public async Task Reimport_ExplicitValuesReplacePersistedReceiptData()
     {
         var existing = new CommercialInvoice { Status = "Draft", InvoiceNo = "INV" };
-        var dto = new CommercialInvoiceDto { InvoiceNo = "INV", Status = "WaitingDelivery", PaymentNoteJson = "paid",
-            FinalTotalAmount = 200, ShortageResolution = "compensation", ShortageDeductedAmount = 0, ExchangeRate = 3,
-            ReceivingRecordId = 9, ReceivingCode = "RCV-9", ReceivingRecordJson = "json", CompensationStatus = "Pending",
-            CompensationNote = "replacement", Currency = "USD", ReconciliationStatus = "MATCHED" };
+        var dto = new CommercialInvoiceDto
+        {
+            InvoiceNo = "INV",
+            Status = "WaitingDelivery",
+            PaymentNoteJson = "paid",
+            FinalTotalAmount = 200,
+            ShortageResolution = "compensation",
+            ShortageDeductedAmount = 0,
+            ExchangeRate = 3,
+            ReceivingRecordId = 9,
+            ReceivingCode = "RCV-9",
+            ReceivingRecordJson = "json",
+            CompensationStatus = "Pending",
+            CompensationNote = "replacement",
+            Currency = "USD",
+            ReconciliationStatus = "MATCHED"
+        };
         var store = new Mock<IInboundDocumentRepository>();
         store.Setup(s => s.FindInvoiceForImportAsync(It.IsAny<CommercialInvoice>(), default)).ReturnsAsync(existing);
         var result = await new SaveCommercialInvoiceCommandHandler(store.Object).Handle(new(dto), default);
@@ -83,7 +117,10 @@ public class SaveCommercialInvoiceTests
     [InlineData(" ")]
     public void BlankInvoiceNumber_FailsBeforeHandler(string? number)
     {
-        new SaveCommercialInvoiceCommandValidator().Validate(new SaveCommercialInvoiceCommand(new() { InvoiceNo = number! }))
+        new SaveCommercialInvoiceCommandValidator().Validate(new SaveCommercialInvoiceCommand(new()
+        {
+            InvoiceNo = number!
+        }))
             .Errors.Should().ContainSingle().Which.PropertyName.Should().Be("Document.InvoiceNo");
     }
 }

@@ -18,7 +18,9 @@ public class CreateWarehouseCommandHandler : IRequestHandler<CreateWarehouseComm
         _repository = repository;
     }
 
-    public async Task<Result<WarehouseDto>> Handle(CreateWarehouseCommand request, CancellationToken cancellationToken = default)
+    public async Task<Result<WarehouseDto>> Handle(
+        CreateWarehouseCommand request,
+        CancellationToken cancellationToken = default)
     {
         if (await _repository.ExistsByCodeAsync(request.Dto.WarehouseCode))
         {

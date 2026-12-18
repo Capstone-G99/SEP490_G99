@@ -10,25 +10,29 @@ public sealed class SmartWarehouseArrangementPlannerTests
     [Fact]
     public void ConfiguredMechanismAreas_PreserveZoneAndRow_AndNeverMoveAcrossAreas()
     {
-        var locations = new[] { Cell(1,"Khu vực Đàn cơ","A1"),Cell(2,"Khu vực Đàn cơ","A1"),Cell(3,"Khu vực Đàn điện","E1"),Cell(4,"Khu vực Đàn điện","E1") };
-        locations[0].Description="[cat:ACOUSTIC]";locations[1].Description="[cat:ACOUSTIC]";
-        locations[2].Description="[cat:ELECTRIC]";locations[3].Description="[cat:ELECTRIC]";
-        var instruments=new[] { Instrument(1,2,"Used",Model("Yamaha","U1")),Instrument(2,4,"New",Model("Kawai","CA93")) };
-        var result=SmartWarehouseArrangementPlanner.Build(locations,instruments);
+        var locations = new[] { Cell(1, "Khu vực Đàn cơ", "A1"), Cell(2, "Khu vực Đàn cơ", "A1"), Cell(3, "Khu vực Đàn điện", "E1"), Cell(4, "Khu vực Đàn điện", "E1") };
+        locations[0].Description = "[cat:ACOUSTIC]";
+        locations[1].Description = "[cat:ACOUSTIC]";
+        locations[2].Description = "[cat:ELECTRIC]";
+        locations[3].Description = "[cat:ELECTRIC]";
+        var instruments = new[] { Instrument(1, 2, "Used", Model("Yamaha", "U1")), Instrument(2, 4, "New", Model("Kawai", "CA93")) };
+        var result = SmartWarehouseArrangementPlanner.Build(locations, instruments);
         result.LocationUpdates.Should().BeEmpty();
         result.Moves.Should().HaveCount(2);
-        result.Moves.Should().Contain(m=>m.FromLocationId==2 && m.ToLocationId==1 && m.Aisle=="A1");
-        result.Moves.Should().Contain(m=>m.FromLocationId==4 && m.ToLocationId==3 && m.Aisle=="E1");
+        result.Moves.Should().Contain(m => m.FromLocationId == 2 && m.ToLocationId == 1 && m.Aisle == "A1");
+        result.Moves.Should().Contain(m => m.FromLocationId == 4 && m.ToLocationId == 3 && m.Aisle == "E1");
     }
 
     [Fact]
     public void Build_WhenCellFiveIsEmpty_ProposesMovingCellTenToFive()
     {
-        var locations = Enumerable.Range(1, 10)
+        var locations = Enumerable
+            .Range(1, 10)
             .Select(index => Cell(index, "Khu vực Đàn Mới", "Dãy Yamaha"))
             .ToList();
         var model = Model("Yamaha", "U1");
-        var instruments = Enumerable.Range(1, 10)
+        var instruments = Enumerable
+            .Range(1, 10)
             .Where(index => index != 5)
             .Select(index => Instrument(index, index, "New", model))
             .ToList();
@@ -44,7 +48,8 @@ public sealed class SmartWarehouseArrangementPlannerTests
     [Fact]
     public void Build_GroupsNewAndUsedInSeparateBrandAisles_WithoutMutatingInput()
     {
-        var locations = Enumerable.Range(1, 4)
+        var locations = Enumerable
+            .Range(1, 4)
             .Select(index => Cell(index, "Khu chung", "Dãy chung"))
             .ToList();
         var instruments = new List<Instrument>
@@ -55,7 +60,10 @@ public sealed class SmartWarehouseArrangementPlannerTests
 
         var preview = SmartWarehouseArrangementPlanner.Build(locations, instruments);
 
-        preview.Zones.Select(zone => zone.Zone).Should().Equal(
+        preview.Zones
+            .Select(zone => zone.Zone)
+            .Should()
+            .Equal(
             "Khu vực Đàn Mới", "Khu vực Đàn Cũ");
         preview.LocationUpdates.Should().Contain(update =>
             update.LocationId == 1 && update.ToZone == "Khu vực Đàn Mới" && update.ToAisle == "Dãy Yamaha");
@@ -126,14 +134,14 @@ public sealed class SmartWarehouseArrangementPlannerTests
         int locationId,
         string condition,
         InstrumentModel model) => new()
-    {
-        InstrumentId = id,
-        InventoryNumber = $"INS-{id:0000}",
-        InstrumentTypeId = 1,
-        ModelId = model.ModelId,
-        Model = model,
-        Condition = condition,
-        Status = "Available",
-        LocationId = locationId
-    };
+        {
+            InstrumentId = id,
+            InventoryNumber = $"INS-{id:0000}",
+            InstrumentTypeId = 1,
+            ModelId = model.ModelId,
+            Model = model,
+            Condition = condition,
+            Status = "Available",
+            LocationId = locationId
+        };
 }

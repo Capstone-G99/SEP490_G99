@@ -1,6 +1,6 @@
 import Pagination, { PaginationSummary } from '../../components/common/Pagination';
 import { UnifiedTableLoading } from '../../components/common/UnifiedLoading';
-import React, { useState, useEffect, useMemo, useRef } from "react";
+import React, { useState, useEffect, useMemo, useRef } from 'react';
 import {
   Package,
   PackageOpen,
@@ -23,49 +23,48 @@ import {
   TrendingDown,
   DollarSign,
   SlidersHorizontal,
-} from "lucide-react";
-import { useNavigate } from "react-router-dom";
-import { getCurrentUser } from "../../api/authStorage";
-import { Header } from "../../components/header/Header";
-import Sidebar from "../../components/sidebar/Sidebar";
-import MobileSelect from "../../components/common/MobileSelect";
-import accessoryService from "../../api/accessoryService";
-import { warehouseLocationService } from "../../api/masterDataService";
-import { apiErrorMessage } from "../../api/apiError";
-import { floorCategory, openFloorZoneName } from "../../utils/warehouseFloorPlan";
-import "./PersonnelManagement.css";
-import "./AccessoryManagement.css";
+} from 'lucide-react';
+import { useNavigate } from 'react-router-dom';
+import { getCurrentUser } from '../../api/authStorage';
+import { Header } from '../../components/header/Header';
+import Sidebar from '../../components/sidebar/Sidebar';
+import MobileSelect from '../../components/common/MobileSelect';
+import accessoryService from '../../api/accessoryService';
+import { warehouseLocationService } from '../../api/masterDataService';
+import { apiErrorMessage } from '../../api/apiError';
+import { floorCategory, openFloorZoneName } from '../../utils/warehouseFloorPlan';
+import './PersonnelManagement.css';
+import './AccessoryManagement.css';
 
 const CATEGORY_OPTIONS = [
-  "Ghế & Phụ kiện",
-  "Khăn phủ & Vải bọc",
-  "Thiết bị chống ẩm / Ống sấy",
-  "Máy đếm nhịp (Metronome)",
-  "Bộ chăm sóc & Vệ sinh",
-  "Pedal & Phụ kiện ngoài",
-  "Tai nghe & Dây cáp",
-  "Phụ kiện khác",
+  'Ghế & Phụ kiện',
+  'Khăn phủ & Vải bọc',
+  'Thiết bị chống ẩm / Ống sấy',
+  'Máy đếm nhịp (Metronome)',
+  'Bộ chăm sóc & Vệ sinh',
+  'Pedal & Phụ kiện ngoài',
+  'Tai nghe & Dây cáp',
+  'Phụ kiện khác',
 ];
 
-const UNIT_OPTIONS = ["Cái", "Bộ", "Chiếc", "Hộp", "Cặp", "Cuộn"];
+const UNIT_OPTIONS = ['Cái', 'Bộ', 'Chiếc', 'Hộp', 'Cặp', 'Cuộn'];
 
-const BRAND_OPTIONS = ["YAMAHA", "KAWAI", "ROLAND", "CASIO", "STEINWAY & SONS", "KORG", "Khác"];
+const BRAND_OPTIONS = ['YAMAHA', 'KAWAI', 'ROLAND', 'CASIO', 'STEINWAY & SONS', 'KORG', 'Khác'];
 
 const EMPTY_FORM = {
-  accessoryCode: "",
-  accessoryName: "",
-  category: "Ghế & Phụ kiện",
-  brand: "",
-  unit: "Cái",
+  accessoryCode: '',
+  accessoryName: '',
+  category: 'Ghế & Phụ kiện',
+  brand: '',
+  unit: 'Cái',
   stockQuantity: 1,
   purchasePrice: 0,
-  locationId: "",
-  notes: "",
+  locationId: '',
+  notes: '',
 };
 
-
-const MOBILE_FORM_QUERY = "(max-width: 768px)";
-const accessoryZoneName = location => openFloorZoneName(location, "ACCESSORY");
+const MOBILE_FORM_QUERY = '(max-width: 768px)';
+const accessoryZoneName = (location) => openFloorZoneName(location, 'ACCESSORY');
 
 function AccessoryFormSelect({ id, label, value, options, onChange, isMobile }) {
   const choices = value && !options.includes(value) ? [value, ...options] : options;
@@ -116,13 +115,13 @@ export default function AccessoryManagement() {
   const [items, setItems] = useState([]);
   const [locations, setLocations] = useState([]);
   const [loading, setLoading] = useState(false);
-  const [error, setError] = useState("");
-  const [successMessage, setSuccessMessage] = useState("");
+  const [error, setError] = useState('');
+  const [successMessage, setSuccessMessage] = useState('');
 
   // Filters
-  const [search, setSearch] = useState("");
-  const [categoryFilter, setCategoryFilter] = useState("");
-  const [locationZoneFilter, setLocationZoneFilter] = useState("");
+  const [search, setSearch] = useState('');
+  const [categoryFilter, setCategoryFilter] = useState('');
+  const [locationZoneFilter, setLocationZoneFilter] = useState('');
   const [isLocationPopoverOpen, setIsLocationPopoverOpen] = useState(false);
   const locationPopoverRef = useRef(null);
   const [page, setPage] = useState(1);
@@ -130,10 +129,12 @@ export default function AccessoryManagement() {
 
   // Modals
   const [isFormOpen, setIsFormOpen] = useState(false);
-  const [isMobileForm, setIsMobileForm] = useState(() => window.matchMedia(MOBILE_FORM_QUERY).matches);
+  const [isMobileForm, setIsMobileForm] = useState(
+    () => window.matchMedia(MOBILE_FORM_QUERY).matches,
+  );
   const [editingItem, setEditingItem] = useState(null);
   const [formData, setFormData] = useState(EMPTY_FORM);
-  const [formError, setFormError] = useState("");
+  const [formError, setFormError] = useState('');
   const [isSubmitting, setIsSubmitting] = useState(false);
 
   const [viewingItem, setViewingItem] = useState(null);
@@ -143,36 +144,43 @@ export default function AccessoryManagement() {
   useEffect(() => {
     const media = window.matchMedia(MOBILE_FORM_QUERY);
     const update = () => setIsMobileForm(media.matches);
-    media.addEventListener("change", update);
+    media.addEventListener('change', update);
     update();
-    return () => media.removeEventListener("change", update);
+    return () => media.removeEventListener('change', update);
   }, []);
 
   const accessoryLocations = useMemo(() => {
-    const usedLocationIds = new Set(items.map(item => Number(item.locationId)));
-    return locations.filter(location => floorCategory(location) === "ACCESSORY"
-      || usedLocationIds.has(Number(location.locationId)));
+    const usedLocationIds = new Set(items.map((item) => Number(item.locationId)));
+    return locations.filter(
+      (location) =>
+        floorCategory(location) === 'ACCESSORY' || usedLocationIds.has(Number(location.locationId)),
+    );
   }, [items, locations]);
   const locationZones = useMemo(() => {
-    const zones = [...accessoryLocations, ...items.map(item => item.location).filter(Boolean)].map(accessoryZoneName);
-    return [...new Set(zones)].sort((a, b) => a.localeCompare(b, "vi"));
+    const zones = [
+      ...accessoryLocations,
+      ...items.map((item) => item.location).filter(Boolean),
+    ].map(accessoryZoneName);
+    return [...new Set(zones)].sort((a, b) => a.localeCompare(b, 'vi'));
   }, [accessoryLocations, items]);
 
   useEffect(() => {
-    if (!isLocationPopoverOpen) return undefined;
+    if (!isLocationPopoverOpen) {
+      return undefined;
+    }
     const handleOutsideClick = (event) => {
       if (locationPopoverRef.current && !locationPopoverRef.current.contains(event.target)) {
         setIsLocationPopoverOpen(false);
       }
     };
-    document.addEventListener("pointerdown", handleOutsideClick);
-    return () => document.removeEventListener("pointerdown", handleOutsideClick);
+    document.addEventListener('pointerdown', handleOutsideClick);
+    return () => document.removeEventListener('pointerdown', handleOutsideClick);
   }, [isLocationPopoverOpen]);
 
   // Load locations and accessories
   const loadData = async () => {
     setLoading(true);
-    setError("");
+    setError('');
     try {
       const [accData, locData] = await Promise.all([
         accessoryService.getAll(),
@@ -181,14 +189,16 @@ export default function AccessoryManagement() {
       setItems(Array.isArray(accData) ? accData : []);
       setLocations(Array.isArray(locData) ? locData : []);
     } catch (err) {
-      setError(apiErrorMessage(err, "Không thể tải danh sách phụ kiện kho."));
+      setError(apiErrorMessage(err, 'Không thể tải danh sách phụ kiện kho.'));
     } finally {
       setLoading(false);
     }
   };
 
   useEffect(() => {
-    if (role && !isOwner) return;
+    if (role && !isOwner) {
+      return;
+    }
     loadData();
   }, [role, isOwner]);
 
@@ -198,24 +208,30 @@ export default function AccessoryManagement() {
       // Search
       if (search.trim()) {
         const q = search.trim().toLowerCase();
-        const code = (it.accessoryCode || "").toLowerCase();
-        const name = (it.accessoryName || "").toLowerCase();
-        const brand = (it.brand || "").toLowerCase();
-        const notes = (it.notes || "").toLowerCase();
+        const code = (it.accessoryCode || '').toLowerCase();
+        const name = (it.accessoryName || '').toLowerCase();
+        const brand = (it.brand || '').toLowerCase();
+        const notes = (it.notes || '').toLowerCase();
         if (!code.includes(q) && !name.includes(q) && !brand.includes(q) && !notes.includes(q)) {
           return false;
         }
       }
 
       // Category filter
-      if (categoryFilter.trim() && !(it.category || "").toLowerCase().includes(categoryFilter.trim().toLowerCase())) {
+      if (
+        categoryFilter.trim() &&
+        !(it.category || '').toLowerCase().includes(categoryFilter.trim().toLowerCase())
+      ) {
         return false;
       }
 
       // Location filter
       if (locationZoneFilter) {
-        const location = locations.find((loc) => Number(loc.locationId) === Number(it.locationId)) || it.location;
-        if (!location || accessoryZoneName(location) !== locationZoneFilter) return false;
+        const location =
+          locations.find((loc) => Number(loc.locationId) === Number(it.locationId)) || it.location;
+        if (!location || accessoryZoneName(location) !== locationZoneFilter) {
+          return false;
+        }
       }
 
       return true;
@@ -250,7 +266,7 @@ export default function AccessoryManagement() {
   // Toast auto-hide
   useEffect(() => {
     if (successMessage) {
-      const timer = setTimeout(() => setSuccessMessage(""), 4000);
+      const timer = setTimeout(() => setSuccessMessage(''), 4000);
       return () => clearTimeout(timer);
     }
   }, [successMessage]);
@@ -258,50 +274,52 @@ export default function AccessoryManagement() {
   // Handle Form Open
   const handleOpenCreate = () => {
     // Find default accessory location
-    const accLoc = accessoryLocations.find(location => floorCategory(location) === "ACCESSORY");
+    const accLoc = accessoryLocations.find((location) => floorCategory(location) === 'ACCESSORY');
 
     setEditingItem(null);
     setFormData({
       ...EMPTY_FORM,
-      accessoryCode: "",
-      locationId: accLoc?.locationId || "",
+      accessoryCode: '',
+      locationId: accLoc?.locationId || '',
     });
-    setFormError("");
+    setFormError('');
     setIsFormOpen(true);
   };
 
   const handleOpenEdit = (item) => {
     setEditingItem(item);
     setFormData({
-      accessoryCode: item.accessoryCode || "",
-      accessoryName: item.accessoryName || "",
-      category: item.category || "Ghế & Phụ kiện",
-      brand: item.brand || "",
-      unit: item.unit || "Cái",
+      accessoryCode: item.accessoryCode || '',
+      accessoryName: item.accessoryName || '',
+      category: item.category || 'Ghế & Phụ kiện',
+      brand: item.brand || '',
+      unit: item.unit || 'Cái',
       stockQuantity: item.stockQuantity ?? 1,
       purchasePrice: item.purchasePrice || 0,
-      locationId: item.locationId || "",
-      notes: item.notes || "",
+      locationId: item.locationId || '',
+      notes: item.notes || '',
     });
-    setFormError("");
+    setFormError('');
     setIsFormOpen(true);
   };
 
   // Submit Form
   const formLocationId = editingItem ? editingItem.locationId : formData.locationId;
-  const formLocation = locations.find((location) => Number(location.locationId) === Number(formLocationId)) || editingItem?.location;
+  const formLocation =
+    locations.find((location) => Number(location.locationId) === Number(formLocationId)) ||
+    editingItem?.location;
 
   const handleSubmitForm = async (e) => {
     e.preventDefault();
-    setFormError("");
+    setFormError('');
 
     if (!formData.accessoryName.trim()) {
-      setFormError("Vui lòng nhập tên phụ kiện.");
+      setFormError('Vui lòng nhập tên phụ kiện.');
       return;
     }
 
     if (Number(formData.stockQuantity) < 0) {
-      setFormError("Số lượng tồn kho không được âm.");
+      setFormError('Số lượng tồn kho không được âm.');
       return;
     }
 
@@ -312,13 +330,15 @@ export default function AccessoryManagement() {
         accessoryName: formData.accessoryName.trim(),
         category: formData.category,
         brand: formData.brand.trim() || null,
-        unit: formData.unit || "Cái",
+        unit: formData.unit || 'Cái',
         stockQuantity: Number(formData.stockQuantity) || 0,
         purchasePrice: Math.max(0, Number(formData.purchasePrice) || 0),
         // Preserve an existing legacy selling price without exposing it in this inventory form.
         ...(editingItem ? { unitPrice: Math.max(0, Number(editingItem.unitPrice) || 0) } : {}),
         // Updates omit location entirely so an information edit cannot move stock.
-        ...(!editingItem ? { locationId: formData.locationId ? Number(formData.locationId) : null } : {}),
+        ...(!editingItem
+          ? { locationId: formData.locationId ? Number(formData.locationId) : null }
+          : {}),
         notes: formData.notes?.trim() || null,
       };
 
@@ -333,7 +353,7 @@ export default function AccessoryManagement() {
       setIsFormOpen(false);
       await loadData();
     } catch (err) {
-      setFormError(apiErrorMessage(err, "Có lỗi xảy ra khi lưu phụ kiện."));
+      setFormError(apiErrorMessage(err, 'Có lỗi xảy ra khi lưu phụ kiện.'));
     } finally {
       setIsSubmitting(false);
     }
@@ -341,10 +361,12 @@ export default function AccessoryManagement() {
 
   // Confirm Delete
   const handleDelete = async () => {
-    if (!deletingItem) return;
+    if (!deletingItem) {
+      return;
+    }
     if (Number(deletingItem.stockQuantity) > 0) {
       setDeletingItem(null);
-      setError("Không thể xóa phụ kiện khi vẫn còn tồn kho.");
+      setError('Không thể xóa phụ kiện khi vẫn còn tồn kho.');
       return;
     }
     setIsDeleting(true);
@@ -354,7 +376,7 @@ export default function AccessoryManagement() {
       setDeletingItem(null);
       await loadData();
     } catch (err) {
-      setError(apiErrorMessage(err, "Không thể xóa phụ kiện này."));
+      setError(apiErrorMessage(err, 'Không thể xóa phụ kiện này.'));
     } finally {
       setIsDeleting(false);
     }
@@ -999,4 +1021,3 @@ export default function AccessoryManagement() {
     </div>
   );
 }
-

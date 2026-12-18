@@ -33,13 +33,17 @@ public sealed class AssignReceivingTechnicianCommandHandler
         CancellationToken cancellationToken)
     {
         if (!_currentUser.IsAuthenticated || _currentUser.UserId is null)
+        {
             return Result<ReceivingRecordDto>.Failure("Chưa đăng nhập", 401);
+        }
 
         var record = await _uow.ReceivingRecords.GetByIdWithDetailsAsync(
             request.ReceivingRecordId, cancellationToken);
 
         if (record is null)
+        {
             return Result<ReceivingRecordDto>.Failure("Không tìm thấy phiếu nhập", 404);
+        }
 
         record.AssignedTechnicianId = request.Dto.TechnicianId;
         record.UpdatedAt = DateTime.UtcNow;
@@ -59,4 +63,3 @@ public sealed class AssignReceivingTechnicianCommandHandler
             GetReceivingRecordByIdQueryHandler.MapToDto(hydrated, latestInspection), 200);
     }
 }
-

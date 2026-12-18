@@ -99,8 +99,12 @@ public sealed class InspectReceivingRecordCommandTests
             ReceivingRecordId = 1,
             ReceivingCode = "RCV-20260307-0001",
             BatchId = 8,
-            Batch = new Batch { BatchId = 8, BatchItems = [new BatchItem { BatchItemId = 1, ModelId = 3, InstrumentTypeId = 2,
-                Condition = "New", Quantity = 2, ProposedPurchasePrice = 1000m }] },
+            Batch = new Batch
+            {
+                BatchId = 8,
+                BatchItems = [new BatchItem { BatchItemId = 1, ModelId = 3, InstrumentTypeId = 2,
+                Condition = "New", Quantity = 2, ProposedPurchasePrice = 1000m }]
+            },
             Status = status,
             ReceivedDate = new DateTime(2026, 3, 7, 0, 0, 0, DateTimeKind.Utc),
             CreatedBy = 1,
@@ -113,18 +117,18 @@ public sealed class InspectReceivingRecordCommandTests
         string serialNumber,
         string inspectionResult = "Pending",
         long? materialisedId = null) => new()
-    {
-        ReceivingInstrumentId = id,
-        ReceivingRecordId = 1,
-        InstrumentTypeId = 2,
-        ModelId = 3,
-        SerialNumber = serialNumber,
-        Condition = "New",
-        PurchasePrice = 1000m,
-        CurrentCostPrice = 900m,
-        InspectionResult = inspectionResult,
-        MaterialisedInstrumentId = materialisedId
-    };
+        {
+            ReceivingInstrumentId = id,
+            ReceivingRecordId = 1,
+            InstrumentTypeId = 2,
+            ModelId = 3,
+            SerialNumber = serialNumber,
+            Condition = "New",
+            PurchasePrice = 1000m,
+            CurrentCostPrice = 900m,
+            InspectionResult = inspectionResult,
+            MaterialisedInstrumentId = materialisedId
+        };
 
     private static InspectReceivingRecordCommand Command(
         params (long Id, string Result, string? Reason)[] lineResults) =>
@@ -163,8 +167,11 @@ public sealed class InspectReceivingRecordCommandTests
             .ReturnsAsync((Instrument instrument, CancellationToken _) => { instrument.InstrumentId = _nextInstrumentId++; created.Add(instrument); return instrument; });
         var result = await _sut.Handle(Command((11, "Passed", null), (12, "Passed", null)), default);
         result.IsSuccess.Should().BeTrue();
-        created[0].PurchasePrice.Should().Be(1000); created[0].IsSurplus.Should().BeFalse();
-        created[1].PurchasePrice.Should().Be(0); created[1].CurrentCostPrice.Should().Be(0); created[1].IsSurplus.Should().BeTrue();
+        created[0].PurchasePrice.Should().Be(1000);
+        created[0].IsSurplus.Should().BeFalse();
+        created[1].PurchasePrice.Should().Be(0);
+        created[1].CurrentCostPrice.Should().Be(0);
+        created[1].IsSurplus.Should().BeTrue();
     }
 
     [Fact]
@@ -661,7 +668,9 @@ public sealed class InspectReceivingRecordCommandTests
         ]);
         _uow.SetupGet(u => u.WarehouseLocations).Returns(locations.Object);
         _instruments.Setup(r => r.GetOccupiedLocationIdsAsync(
-            It.Is<IEnumerable<long>>(ids => ids.Contains(501L) && ids.Contains(10L)), null, default))
+            It.Is<IEnumerable<long>>(ids => ids.Contains(501L) && ids.Contains(10L)),
+                null,
+                default))
             .ReturnsAsync(new HashSet<long> { 501, 10 });
 
         var result = await _sut.Handle(Command((11, "Passed", null), (12, "Passed", null)), default);

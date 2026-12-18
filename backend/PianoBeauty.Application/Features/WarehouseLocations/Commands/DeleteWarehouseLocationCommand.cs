@@ -20,7 +20,9 @@ public class DeleteWarehouseLocationCommandHandler : IRequestHandler<DeleteWareh
         _instrumentRepository = instrumentRepository;
     }
 
-    public async Task<Result> Handle(DeleteWarehouseLocationCommand request, CancellationToken cancellationToken = default)
+    public async Task<Result> Handle(
+        DeleteWarehouseLocationCommand request,
+        CancellationToken cancellationToken = default)
     {
         var location = await _repository.GetByIdAsync(request.Id);
         if (location == null)
@@ -29,7 +31,9 @@ public class DeleteWarehouseLocationCommandHandler : IRequestHandler<DeleteWareh
         }
 
         if (location.IsActive && await _repository.HasStockOrPendingMovementAsync([location.LocationId], cancellationToken))
+        {
             return Result.Failure("Không thể xóa vị trí đang chứa hàng hoặc có giao dịch chưa hoàn tất.", 409);
+        }
 
         if (string.Equals(location.LocationType, "INSTRUMENT", StringComparison.OrdinalIgnoreCase))
         {

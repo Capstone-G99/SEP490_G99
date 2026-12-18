@@ -12,7 +12,9 @@ public sealed record CreateInventoryAuditTaskCommand(JsonObject Input, Inventory
 public sealed class CreateInventoryAuditTaskCommandHandler(IInventoryAuditTaskRepository repository)
     : IRequestHandler<CreateInventoryAuditTaskCommand, Result<JsonObject>>
 {
-    public Task<Result<JsonObject>> Handle(CreateInventoryAuditTaskCommand request, CancellationToken cancellationToken)
+    public Task<Result<JsonObject>> Handle(
+        CreateInventoryAuditTaskCommand request,
+        CancellationToken cancellationToken)
     {
         return repository.CreateAsync(request.Input, request.Actor, cancellationToken);
     }
@@ -93,7 +95,9 @@ public sealed record DeleteInventoryAuditTaskCommand(string TaskId, InventoryAud
 public sealed class DeleteInventoryAuditTaskCommandHandler(IInventoryAuditTaskRepository repository)
     : IRequestHandler<DeleteInventoryAuditTaskCommand, Result>
 {
-    public Task<Result> Handle(DeleteInventoryAuditTaskCommand request, CancellationToken cancellationToken)
+    public Task<Result> Handle(
+        DeleteInventoryAuditTaskCommand request,
+        CancellationToken cancellationToken)
     {
         return repository.DeleteAsync(request.TaskId, request.Actor, cancellationToken);
     }

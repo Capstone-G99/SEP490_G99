@@ -1,4 +1,3 @@
-
 /* ========================================
    SIDEBAR CONTAINER
 ======================================== */
@@ -407,7 +406,8 @@ body.sidebar-collapsed .sidebar-toggle:active {
   text-decoration: none;
   font-size: 11.5px;
   font-weight: 500;
-  transition: color 0.2s ease, background-color 0.2s ease;
+  transition:
+    color 0.2s ease, background-color 0.2s ease;
 }
 
 .sidebar-sub-dot {
@@ -416,7 +416,8 @@ body.sidebar-collapsed .sidebar-toggle:active {
   border-radius: 50%;
   background-color: #cbd5e1;
   flex-shrink: 0;
-  transition: background-color 0.2s ease, transform 0.2s ease;
+  transition:
+    background-color 0.2s ease, transform 0.2s ease;
 }
 
 .sidebar-sub-link:hover {

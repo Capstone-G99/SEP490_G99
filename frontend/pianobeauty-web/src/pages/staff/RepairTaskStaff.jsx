@@ -1,11 +1,11 @@
-import React, { useEffect, useMemo, useRef, useState } from "react";
-import { useSearchParams, Link, useNavigate } from "react-router-dom";
-import RepairMaterialLedger from "../../components/repairs/RepairMaterialLedger";
-import RepairMaterialPickList from "../../components/repairs/RepairMaterialPickList";
-import { WarrantyTechnicianTasks } from "../../components/repairs/WarrantyWorkflow";
-import Pagination from "../../components/common/Pagination";
-import { onSiteRepairTasks } from "../../utils/onSiteRepairHistory";
-import WarehouseLocationMapDialog from "../../components/admin/WarehouseLocationMapDialog";
+import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { useSearchParams, Link, useNavigate } from 'react-router-dom';
+import RepairMaterialLedger from '../../components/repairs/RepairMaterialLedger';
+import RepairMaterialPickList from '../../components/repairs/RepairMaterialPickList';
+import { WarrantyTechnicianTasks } from '../../components/repairs/WarrantyWorkflow';
+import Pagination from '../../components/common/Pagination';
+import { onSiteRepairTasks } from '../../utils/onSiteRepairHistory';
+import WarehouseLocationMapDialog from '../../components/admin/WarehouseLocationMapDialog';
 import {
   Wrench,
   ShieldCheck,
@@ -28,94 +28,129 @@ import {
   ExternalLink,
   RotateCcw,
   ClipboardCheck,
-  ChevronDown
-} from "lucide-react";
-import Sidebar from "../../components/sidebar/Sidebar";
-import { Header } from "../../components/header/Header.jsx";
-import MobileSelect from "../../components/common/MobileSelect";
-import UnifiedLoading from "../../components/common/UnifiedLoading";
-import repairService from "../../api/repairService";
-import outboundOrderService from "../../api/outboundOrderService";
-import instrumentService from "../../api/instrumentService";
-import sparePartService from "../../api/sparePartService";
-import sparePartPurchaseService from "../../api/sparePartPurchaseService";
-import repairOutboundService from "../../api/repairOutboundService";
-import { notificationService } from "../../services/notificationService";
-import modal from "../../services/modalService";
-import { brandService, instrumentModelService, warehouseLocationService } from "../../api/masterDataService";
-import { getCurrentUser } from "../../api/authService";
-import { parsePickingSlip, autoAllocateContainers, serverPickingSlip, issueMaterialsPayload, findMatchingMaterial, formatLocationFull } from "../../utils/repairPickingHelper";
-import { apiErrorMessage } from "../../api/apiError";
-import { formatDateTime } from "../../utils/dateUtils";
+  ChevronDown,
+} from 'lucide-react';
+import Sidebar from '../../components/sidebar/Sidebar';
+import { Header } from '../../components/header/Header.jsx';
+import MobileSelect from '../../components/common/MobileSelect';
+import UnifiedLoading from '../../components/common/UnifiedLoading';
+import repairService from '../../api/repairService';
+import outboundOrderService from '../../api/outboundOrderService';
+import instrumentService from '../../api/instrumentService';
+import sparePartService from '../../api/sparePartService';
+import sparePartPurchaseService from '../../api/sparePartPurchaseService';
+import repairOutboundService from '../../api/repairOutboundService';
+import { notificationService } from '../../services/notificationService';
+import modal from '../../services/modalService';
+import {
+  brandService,
+  instrumentModelService,
+  warehouseLocationService,
+} from '../../api/masterDataService';
+import { getCurrentUser } from '../../api/authService';
+import {
+  parsePickingSlip,
+  autoAllocateContainers,
+  serverPickingSlip,
+  issueMaterialsPayload,
+  findMatchingMaterial,
+  formatLocationFull,
+} from '../../utils/repairPickingHelper';
+import { apiErrorMessage } from '../../api/apiError';
+import { formatDateTime } from '../../utils/dateUtils';
 import { isRepairOverdue, useRepairClock } from '../../utils/repairDeadline';
 import RepairDeadlinePanel from '../../components/repairs/RepairDeadlinePanel';
-import { getRepairDisplayStatus, hasReworkRequest } from "../../utils/repairDisplayStatus";
-import { isLiquidationStorageLocation, storageLocationLabel } from "../../utils/storageLocations";
-import { attachedInstrumentIdFromAccessory } from "../../utils/dispatchAccessoryDisplay";
-import { businessGet, businessPost, businessPut, businessError, conditionLabel } from "../../api/businessService";
+import { getRepairDisplayStatus, hasReworkRequest } from '../../utils/repairDisplayStatus';
+import { isLiquidationStorageLocation, storageLocationLabel } from '../../utils/storageLocations';
+import { attachedInstrumentIdFromAccessory } from '../../utils/dispatchAccessoryDisplay';
+import {
+  businessGet,
+  businessPost,
+  businessPut,
+  businessError,
+  conditionLabel,
+} from '../../api/businessService';
 import {
   IssueOnSitePartsModal,
   StaffReportRepairModal,
   OnSiteInstrumentReports,
   isAccessoryReturnLocation,
   ConfirmReturnSurplusPartsModal,
-  ReturnInspectionReportModal
-} from "../business/DispatchOrders";
-import "./RepairTaskStaff.css";
-import "./RepairTaskMobile.css";
+  ReturnInspectionReportModal,
+} from '../business/DispatchOrders';
+import './RepairTaskStaff.css';
+import './RepairTaskMobile.css';
 
 const MOBILE_TASK_FILTER_VIEWPORT = '(max-width: 768px)';
 
-const onSiteFailureItems = task => {
+const onSiteFailureItems = (task) => {
   const repair = task?.parsedRepair || {};
   const failedIds = Array.isArray(repair.instrumentReports)
-    ? repair.instrumentReports.filter(report => report.repairResult === 'Unrepairable').map(report => String(report.instrumentId))
-    : (repair.instrumentIds || task?.items?.map(item => item.instrumentId) || []).map(String);
-  return (task?.items || []).filter(item => failedIds.includes(String(item.instrumentId)));
+    ? repair.instrumentReports
+        .filter((report) => report.repairResult === 'Unrepairable')
+        .map((report) => String(report.instrumentId))
+    : (repair.instrumentIds || task?.items?.map((item) => item.instrumentId) || []).map(String);
+  return (task?.items || []).filter((item) => failedIds.includes(String(item.instrumentId)));
 };
 
-const onSiteFailureAccessories = task => {
-  const failedIds = new Set(onSiteFailureItems(task).map(item => String(item.instrumentId)));
-  return (task?.accessories || []).filter(accessory => failedIds.has(String(attachedInstrumentIdFromAccessory(accessory)))
-    && !accessory.returnedToStock && Number(accessory.remainingReturnQuantity ?? accessory.quantity) > 0);
+const onSiteFailureAccessories = (task) => {
+  const failedIds = new Set(onSiteFailureItems(task).map((item) => String(item.instrumentId)));
+  return (task?.accessories || []).filter(
+    (accessory) =>
+      failedIds.has(String(attachedInstrumentIdFromAccessory(accessory))) &&
+      !accessory.returnedToStock &&
+      Number(accessory.remainingReturnQuantity ?? accessory.quantity) > 0,
+  );
 };
 
 const STATUS_FILTERS = [
-  { value: "ALL", label: "Tất cả" },
-  { value: "PENDING", label: "Chờ kiểm định" },
-  { value: "NOT_FOUND", label: "Không tìm thấy" },
-  { value: "INSPECTING", label: "Đang kiểm định" },
-  { value: "REWORK_REQUESTED", label: "Yêu cầu sửa lại" },
-  { value: "PENDING_REVIEW", label: "Chờ xem xét" },
-  { value: "REPORT_SUBMITTED", label: "Đã gửi báo cáo" },
-  { value: "APPROVED", label: "Chờ lấy linh kiện" },
-  { value: "IN_PROGRESS", label: "Đang sửa chữa" },
-  { value: "PENDING_QA", label: "Chờ QC" },
-  { value: "COMPLETED", label: "Hoàn thành" },
-  { value: "UNREPAIRABLE", label: "Không thể sửa chữa" },
-  { value: "RETURN_INSPECTION", label: "Kiểm tra hàng hoàn" }
+  { value: 'ALL', label: 'Tất cả' },
+  { value: 'PENDING', label: 'Chờ kiểm định' },
+  { value: 'NOT_FOUND', label: 'Không tìm thấy' },
+  { value: 'INSPECTING', label: 'Đang kiểm định' },
+  { value: 'REWORK_REQUESTED', label: 'Yêu cầu sửa lại' },
+  { value: 'PENDING_REVIEW', label: 'Chờ xem xét' },
+  { value: 'REPORT_SUBMITTED', label: 'Đã gửi báo cáo' },
+  { value: 'APPROVED', label: 'Chờ lấy linh kiện' },
+  { value: 'IN_PROGRESS', label: 'Đang sửa chữa' },
+  { value: 'PENDING_QA', label: 'Chờ QC' },
+  { value: 'COMPLETED', label: 'Hoàn thành' },
+  { value: 'UNREPAIRABLE', label: 'Không thể sửa chữa' },
+  { value: 'RETURN_INSPECTION', label: 'Kiểm tra hàng hoàn' },
 ];
 
 const formatRepairType = (repairType) => {
   const value = String(repairType || '').trim();
-  if (!value) return 'Báo cáo kiểm định';
-  if (value.toUpperCase() === 'INSPECTION_PASS') return 'Không cần sửa chữa / tân trang';
-  if (value.toUpperCase() === 'REPAIRABLE') return 'Báo cáo có thể sửa chữa';
-  if (value.toUpperCase() === 'MATERIAL_SUPPLEMENT') return 'Đề xuất bổ sung linh kiện';
+  if (!value) {
+    return 'Báo cáo kiểm định';
+  }
+  if (value.toUpperCase() === 'INSPECTION_PASS') {
+    return 'Không cần sửa chữa / tân trang';
+  }
+  if (value.toUpperCase() === 'REPAIRABLE') {
+    return 'Báo cáo có thể sửa chữa';
+  }
+  if (value.toUpperCase() === 'MATERIAL_SUPPLEMENT') {
+    return 'Đề xuất bổ sung linh kiện';
+  }
   return value;
 };
 
 const formatInstrumentLocation = (location) => {
-  if (!location) return "Chưa xác định vị trí";
-  const zone = String(location.zone || "").trim();
-  const aisle = String(location.aisle || "").trim();
-  const rack = String(location.rack || "").trim();
+  if (!location) {
+    return 'Chưa xác định vị trí';
+  }
+  const zone = String(location.zone || '').trim();
+  const aisle = String(location.aisle || '').trim();
+  const rack = String(location.rack || '').trim();
   const parts = [
     zone,
-    aisle && (aisle.toLowerCase().startsWith("dãy") ? aisle : `Dãy ${aisle}`),
-    rack && (rack.toLowerCase().startsWith("ô") ? rack : `Ô ${rack}`),
+    aisle && (aisle.toLowerCase().startsWith('dãy') ? aisle : `Dãy ${aisle}`),
+    rack && (rack.toLowerCase().startsWith('ô') ? rack : `Ô ${rack}`),
   ].filter(Boolean);
-  return parts.join(" - ") || location.locationName || location.locationCode || "Chưa xác định vị trí";
+  return (
+    parts.join(' - ') || location.locationName || location.locationCode || 'Chưa xác định vị trí'
+  );
 };
 
 const orderStorageLocation = (order) => ({
@@ -130,13 +165,23 @@ export default function RepairTaskStaff() {
   const [searchParams] = useSearchParams();
   const isReturnTab = searchParams.get('tab') === 'return_inspection';
   const initialCategory = searchParams.get('type') === 'onsite' ? 'ONSITE' : 'WORKSHOP';
-  const initialOnSiteId = searchParams.get('id') && searchParams.get('type') === 'onsite' ? Number(searchParams.get('id')) : null;
-  const initialRepairOrderId = searchParams.get('repairOrderId') ? Number(searchParams.get('repairOrderId')) : null;
-  const initialReturnTaskId = isReturnTab || searchParams.get('returnId') ? Number(searchParams.get('id') || searchParams.get('returnId')) : null;
+  const initialOnSiteId =
+    searchParams.get('id') && searchParams.get('type') === 'onsite'
+      ? Number(searchParams.get('id'))
+      : null;
+  const initialRepairOrderId = searchParams.get('repairOrderId')
+    ? Number(searchParams.get('repairOrderId'))
+    : null;
+  const initialReturnTaskId =
+    isReturnTab || searchParams.get('returnId')
+      ? Number(searchParams.get('id') || searchParams.get('returnId'))
+      : null;
 
   const [taskCategory, setTaskCategory] = useState(initialCategory);
   const [showMobileTaskList, setShowMobileTaskList] = useState(false);
-  const [isMobileFilters, setIsMobileFilters] = useState(() => window.matchMedia(MOBILE_TASK_FILTER_VIEWPORT).matches);
+  const [isMobileFilters, setIsMobileFilters] = useState(
+    () => window.matchMedia(MOBILE_TASK_FILTER_VIEWPORT).matches,
+  );
   useEffect(() => {
     const media = window.matchMedia(MOBILE_TASK_FILTER_VIEWPORT);
     const update = () => setIsMobileFilters(media.matches);
@@ -155,17 +200,17 @@ export default function RepairTaskStaff() {
   const [returnInspectionTasks, setReturnInspectionTasks] = useState([]);
   const [selectedOnSiteId, setSelectedOnSiteId] = useState(initialOnSiteId);
   const [selectedReturnTaskId, setSelectedReturnTaskId] = useState(initialReturnTaskId);
-  const [onSiteStatusFilter, setOnSiteStatusFilter] = useState("ALL");
+  const [onSiteStatusFilter, setOnSiteStatusFilter] = useState('ALL');
   const [showIssuePartsModal, setShowIssuePartsModal] = useState(false);
   const [showOnSiteReportModal, setShowOnSiteReportModal] = useState(false);
   const [showReturnSurplusModal, setShowReturnSurplusModal] = useState(false);
   const [showInspectionReportModal, setShowInspectionReportModal] = useState(false);
   const [storageMapTarget, setStorageMapTarget] = useState(null);
   const [loading, setLoading] = useState(true);
-  const [error, setError] = useState("");
-  const [search, setSearch] = useState("");
+  const [error, setError] = useState('');
+  const [search, setSearch] = useState('');
   const [taskPage, setTaskPage] = useState(1);
-  const [statusFilter, setStatusFilter] = useState(isReturnTab ? "RETURN_INSPECTION" : "ALL");
+  const [statusFilter, setStatusFilter] = useState(isReturnTab ? 'RETURN_INSPECTION' : 'ALL');
   const [selectedTaskId, setSelectedTaskId] = useState(isReturnTab ? null : initialRepairOrderId);
   const [submitting, setSubmitting] = useState(false);
   const [taskDetails, setTaskDetails] = useState({});
@@ -178,17 +223,21 @@ export default function RepairTaskStaff() {
 
   // Report Modal states
   const [showReportModal, setShowReportModal] = useState(false);
-  const [reportType, setReportType] = useState("REPAIRABLE"); // "REPAIRABLE" | "NO_REPAIR_NEEDED" | "UNREPAIRABLE"
+  const [reportType, setReportType] = useState('REPAIRABLE'); // "REPAIRABLE" | "NO_REPAIR_NEEDED" | "UNREPAIRABLE"
   const [sparePartsDb, setSparePartsDb] = useState([]);
-  const [reportNote, setReportNote] = useState("");
+  const [reportNote, setReportNote] = useState('');
   const [reportParts, setReportParts] = useState([]);
   const [selectedRoundFilter, setSelectedRoundFilter] = useState('ALL');
 
   const navigate = useNavigate();
   const currentUser = getCurrentUser();
   const currentUserId = currentUser?.userId ?? currentUser?.id;
-  const currentRole = (currentUser?.roleCode || currentUser?.roleName || currentUser?.role || '').trim().toUpperCase();
-  const isRepairTechnician = ['REPAIR_TECHNICIAN', 'TECHNICIAN', 'KY_THUAT_VIEN'].includes(currentRole);
+  const currentRole = (currentUser?.roleCode || currentUser?.roleName || currentUser?.role || '')
+    .trim()
+    .toUpperCase();
+  const isRepairTechnician = ['REPAIR_TECHNICIAN', 'TECHNICIAN', 'KY_THUAT_VIEN'].includes(
+    currentRole,
+  );
 
   useEffect(() => {
     if (currentRole && !isRepairTechnician) {
@@ -208,12 +257,16 @@ export default function RepairTaskStaff() {
     }
   }, [currentRole, isRepairTechnician, navigate]);
 
-  const isOwnerOrAdmin = ["BUSINESS_OWNER", "ADMIN"].includes(currentRole) || currentUser?.roleId === 1 || currentUser?.roleId === 2 || currentUser?.roleId === 3;
+  const isOwnerOrAdmin =
+    ['BUSINESS_OWNER', 'ADMIN'].includes(currentRole) ||
+    currentUser?.roleId === 1 ||
+    currentUser?.roleId === 2 ||
+    currentUser?.roleId === 3;
   const isAdmin = isOwnerOrAdmin;
 
   const loadTasks = async () => {
     setLoading(true);
-    setError("");
+    setError('');
     try {
       const params = {};
       if (!isAdmin) {
@@ -226,20 +279,23 @@ export default function RepairTaskStaff() {
       let enrichedTasks = Array.isArray(data) ? data : [];
       const orderIdsWithRequestedParts = new Set(
         (Array.isArray(allRepairParts) ? allRepairParts : [])
-          .filter(part => part.sparePartId != null && Number(part.quantity) > 0)
-          .map(part => Number(part.repairOrderId))
+          .filter((part) => part.sparePartId != null && Number(part.quantity) > 0)
+          .map((part) => Number(part.repairOrderId)),
       );
-      enrichedTasks = enrichedTasks.map(task => ({
+      enrichedTasks = enrichedTasks.map((task) => ({
         ...task,
         hasRequestedParts: orderIdsWithRequestedParts.has(Number(task.repairOrderId)),
       }));
 
       setTasks(enrichedTasks);
       window.dispatchEvent(new CustomEvent('repair-task-updated'));
-      setSelectedTaskId(current => enrichedTasks.some(task => task.repairOrderId === current)
-        ? current : (enrichedTasks[0]?.repairOrderId ?? null));
+      setSelectedTaskId((current) =>
+        enrichedTasks.some((task) => task.repairOrderId === current)
+          ? current
+          : (enrichedTasks[0]?.repairOrderId ?? null),
+      );
     } catch (err) {
-      setError(apiErrorMessage(err, "Không thể tải danh sách nhiệm vụ."));
+      setError(apiErrorMessage(err, 'Không thể tải danh sách nhiệm vụ.'));
     } finally {
       setLoading(false);
     }
@@ -247,71 +303,97 @@ export default function RepairTaskStaff() {
 
   const loadOnSiteTasks = async (dispatchData = null, notify = true) => {
     try {
-      const data = dispatchData ?? await businessGet('dispatch-orders');
+      const data = dispatchData ?? (await businessGet('dispatch-orders'));
       if (Array.isArray(data)) {
-        const list = data
-          .flatMap(onSiteRepairTasks)
-          .filter(d => {
-            if (isAdmin) return true;
-            return currentUserId != null && d.parsedRepair?.staffId != null
-              && String(d.parsedRepair.staffId) === String(currentUserId);
-          });
+        const list = data.flatMap(onSiteRepairTasks).filter((d) => {
+          if (isAdmin) {
+            return true;
+          }
+          return (
+            currentUserId != null &&
+            d.parsedRepair?.staffId != null &&
+            String(d.parsedRepair.staffId) === String(currentUserId)
+          );
+        });
         setOnSiteTasks(list);
-        if (notify) window.dispatchEvent(new CustomEvent('repair-task-updated'));
+        if (notify) {
+          window.dispatchEvent(new CustomEvent('repair-task-updated'));
+        }
         if (list.length > 0 && !selectedOnSiteId) {
           setSelectedOnSiteId(list[0].onSiteTaskKey);
         }
       }
     } catch (err) {
-      console.error("Không thể tải danh sách sửa chữa tận nơi:", err);
+      console.error('Không thể tải danh sách sửa chữa tận nơi:', err);
     }
   };
 
   const loadReturnInspectionTasks = async (dispatchData = null, notify = true) => {
     try {
-      const data = dispatchData ?? await businessGet('dispatch-orders');
+      const data = dispatchData ?? (await businessGet('dispatch-orders'));
       if (Array.isArray(data)) {
         const list = data
-          .map(d => {
+          .map((d) => {
             let ret = null;
             if (d.directReturn) {
               try {
-                ret = typeof d.directReturn === 'string' ? JSON.parse(d.directReturn) : d.directReturn;
+                ret =
+                  typeof d.directReturn === 'string' ? JSON.parse(d.directReturn) : d.directReturn;
               } catch {}
             }
-            return ret ? { ...d, parsedReturn: ret,
-              items: Array.isArray(ret.inspectionItemIds)
-                ? (d.items || []).filter(item => ret.inspectionItemIds.some(id => String(id) === String(item.instrumentId)))
-                : d.items
-            } : null;
+            return ret
+              ? {
+                  ...d,
+                  parsedReturn: ret,
+                  items: Array.isArray(ret.inspectionItemIds)
+                    ? (d.items || []).filter((item) =>
+                        ret.inspectionItemIds.some(
+                          (id) => String(id) === String(item.instrumentId),
+                        ),
+                      )
+                    : d.items,
+                }
+              : null;
           })
           .filter(Boolean)
-          .filter(d => {
-            if (!['ArrivedAtWarehouse', 'InspectionAssigned', 'Completed', 'Rejected'].includes(d.parsedReturn?.status)) {
+          .filter((d) => {
+            if (
+              !['ArrivedAtWarehouse', 'InspectionAssigned', 'Completed', 'Rejected'].includes(
+                d.parsedReturn?.status,
+              )
+            ) {
               return false;
             }
-            if (isAdmin) return true;
-            return currentUserId != null && d.parsedReturn?.technicianId != null
-              && String(d.parsedReturn.technicianId) === String(currentUserId);
+            if (isAdmin) {
+              return true;
+            }
+            return (
+              currentUserId != null &&
+              d.parsedReturn?.technicianId != null &&
+              String(d.parsedReturn.technicianId) === String(currentUserId)
+            );
           });
         setReturnInspectionTasks(list);
-        if (notify) window.dispatchEvent(new CustomEvent('repair-task-updated'));
-        if (list.length > 0 && !selectedReturnTaskId && (isReturnTab || statusFilter === 'RETURN_INSPECTION')) {
+        if (notify) {
+          window.dispatchEvent(new CustomEvent('repair-task-updated'));
+        }
+        if (
+          list.length > 0 &&
+          !selectedReturnTaskId &&
+          (isReturnTab || statusFilter === 'RETURN_INSPECTION')
+        ) {
           setSelectedReturnTaskId(list[0].dispatchOrderId);
         }
       }
     } catch (err) {
-      console.error("Không thể tải danh sách kiểm tra sản phẩm hoàn:", err);
+      console.error('Không thể tải danh sách kiểm tra sản phẩm hoàn:', err);
     }
   };
 
   const loadDispatchTasks = async () => {
     try {
       const data = await businessGet('dispatch-orders');
-      await Promise.all([
-        loadOnSiteTasks(data, false),
-        loadReturnInspectionTasks(data, false),
-      ]);
+      await Promise.all([loadOnSiteTasks(data, false), loadReturnInspectionTasks(data, false)]);
       window.dispatchEvent(new CustomEvent('repair-task-updated'));
     } catch (err) {
       console.error('Không thể tải danh sách nhiệm vụ giao vận:', err);
@@ -319,10 +401,13 @@ export default function RepairTaskStaff() {
   };
 
   const handleInspectionReportSubmit = async (reportData) => {
-    if (!selectedReturnTask) return;
+    if (!selectedReturnTask) {
+      return;
+    }
     if (reportData.inspectionResults) {
       await businessPut(`dispatch-orders/${selectedReturnTask.dispatchOrderId}`, {
-        revision: selectedReturnTask.revision, returnInspectionResults: reportData.inspectionResults
+        revision: selectedReturnTask.revision,
+        returnInspectionResults: reportData.inspectionResults,
       });
       await loadReturnInspectionTasks();
       return true;
@@ -341,7 +426,7 @@ export default function RepairTaskStaff() {
         priorRepairCost: reportData.priorRepairCost,
         newPurchasePrice: reportData.newPurchasePrice,
         inspectedAt: new Date().toISOString(),
-        inspectedBy: currentUser?.fullName || currentUser?.username || 'Kỹ thuật viên'
+        inspectedBy: currentUser?.fullName || currentUser?.username || 'Kỹ thuật viên',
       };
 
       await businessPut(`dispatch-orders/${selectedReturnTask.dispatchOrderId}`, {
@@ -349,12 +434,14 @@ export default function RepairTaskStaff() {
         status: 'Returned',
         returnLocationId: reportData.returnLocationId,
         returnCondition: isMatched && isRep ? 'Used' : 'Unrepairable',
-        directReturn: JSON.stringify(updated)
+        directReturn: JSON.stringify(updated),
       });
 
       const saleStaffId = selectedReturnTask.handoverInfo?.saleStaffId || null;
       const saleStaffName = selectedReturnTask.handoverInfo?.saleStaffName || null;
-      const customerText = selectedReturnTask.handoverInfo?.customerName ? ` (${selectedReturnTask.handoverInfo.customerName})` : '';
+      const customerText = selectedReturnTask.handoverInfo?.customerName
+        ? ` (${selectedReturnTask.handoverInfo.customerName})`
+        : '';
 
       if (!isMatched) {
         if (saleStaffId) {
@@ -366,7 +453,10 @@ export default function RepairTaskStaff() {
             title: `Từ chối hoàn hàng đơn #${selectedReturnTask.orderCode}`,
             desc: `Đơn hàng #${selectedReturnTask.orderCode}${customerText} bị từ chối hoàn hàng do sản phẩm nhận về không đúng sản phẩm gửi đi ban đầu. Sản phẩm đã chuyển vào khu vực thanh lý.`,
             time: 'Vừa xong',
-            data: { dispatchOrderId: selectedReturnTask.dispatchOrderId, orderCode: selectedReturnTask.orderCode }
+            data: {
+              dispatchOrderId: selectedReturnTask.dispatchOrderId,
+              orderCode: selectedReturnTask.orderCode,
+            },
           });
         }
         notificationService.add({
@@ -375,7 +465,10 @@ export default function RepairTaskStaff() {
           title: 'Báo cáo hoàn hàng: Không đúng sản phẩm',
           desc: `Đơn hàng #${selectedReturnTask.orderCode}${customerText} không đúng sản phẩm gửi đi ban đầu. Đã từ chối hoàn hàng và chuyển vào khu vực thanh lý.`,
           time: 'Vừa xong',
-          data: { dispatchOrderId: selectedReturnTask.dispatchOrderId, orderCode: selectedReturnTask.orderCode }
+          data: {
+            dispatchOrderId: selectedReturnTask.dispatchOrderId,
+            orderCode: selectedReturnTask.orderCode,
+          },
         });
       } else if (isRep) {
         const priceFormula = `${reportData.newPurchasePrice?.toLocaleString()} VNĐ`;
@@ -388,7 +481,10 @@ export default function RepairTaskStaff() {
             title: `Xác nhận hoàn hàng thành công đơn #${selectedReturnTask.orderCode}`,
             desc: `Đơn hàng #${selectedReturnTask.orderCode}${customerText} đã được KTV kiểm tra: Đúng sản phẩm và có thể sửa chữa. Đàn đã cất kho với giá nhập mới: ${priceFormula}. Vui lòng xác nhận hoàn hàng với khách hàng.`,
             time: 'Vừa xong',
-            data: { dispatchOrderId: selectedReturnTask.dispatchOrderId, orderCode: selectedReturnTask.orderCode }
+            data: {
+              dispatchOrderId: selectedReturnTask.dispatchOrderId,
+              orderCode: selectedReturnTask.orderCode,
+            },
           });
         }
         notificationService.add({
@@ -397,7 +493,10 @@ export default function RepairTaskStaff() {
           title: 'Hoàn hàng thành công: Đàn có thể sửa',
           desc: `Đơn hàng #${selectedReturnTask.orderCode}${customerText} đã được KTV kiểm tra và cất kho chờ sửa chữa với giá nhập mới: ${priceFormula}.`,
           time: 'Vừa xong',
-          data: { dispatchOrderId: selectedReturnTask.dispatchOrderId, orderCode: selectedReturnTask.orderCode }
+          data: {
+            dispatchOrderId: selectedReturnTask.dispatchOrderId,
+            orderCode: selectedReturnTask.orderCode,
+          },
         });
       } else {
         if (saleStaffId) {
@@ -409,7 +508,10 @@ export default function RepairTaskStaff() {
             title: `Xác nhận hoàn hàng đơn #${selectedReturnTask.orderCode}`,
             desc: `Đơn hàng #${selectedReturnTask.orderCode}${customerText} đã được KTV kiểm tra: Đúng sản phẩm nhưng không thể sửa chữa. Đàn đã chuyển vào khu vực thanh lý.`,
             time: 'Vừa xong',
-            data: { dispatchOrderId: selectedReturnTask.dispatchOrderId, orderCode: selectedReturnTask.orderCode }
+            data: {
+              dispatchOrderId: selectedReturnTask.dispatchOrderId,
+              orderCode: selectedReturnTask.orderCode,
+            },
           });
         }
         notificationService.add({
@@ -418,29 +520,41 @@ export default function RepairTaskStaff() {
           title: 'Hoàn hàng: Đàn không thể sửa',
           desc: `Đơn hàng #${selectedReturnTask.orderCode}${customerText} không thể sửa chữa và đã chuyển vào khu vực thanh lý.`,
           time: 'Vừa xong',
-          data: { dispatchOrderId: selectedReturnTask.dispatchOrderId, orderCode: selectedReturnTask.orderCode }
+          data: {
+            dispatchOrderId: selectedReturnTask.dispatchOrderId,
+            orderCode: selectedReturnTask.orderCode,
+          },
         });
       }
 
-      await modal.alert("Đã gửi báo cáo kiểm tra sản phẩm hoàn thành công!", "Thành công", { variant: "success" });
+      await modal.alert('Đã gửi báo cáo kiểm tra sản phẩm hoàn thành công!', 'Thành công', {
+        variant: 'success',
+      });
       setShowInspectionReportModal(false);
       await loadReturnInspectionTasks();
     } catch (err) {
-      await modal.alert(businessError(err, "Không thể gửi báo cáo kiểm tra sản phẩm hoàn."), "Lỗi", { variant: "danger" });
+      await modal.alert(
+        businessError(err, 'Không thể gửi báo cáo kiểm tra sản phẩm hoàn.'),
+        'Lỗi',
+        { variant: 'danger' },
+      );
     } finally {
       setSubmitting(false);
     }
   };
 
   const handleIssueOnSitePartsSubmit = async ({ parts, noPartsNeeded }) => {
-    if (!selectedOnSiteTask || selectedOnSiteTask.isHistorical || submitting) return;
+    if (!selectedOnSiteTask || selectedOnSiteTask.isHistorical || submitting) {
+      return;
+    }
     setSubmitting(true);
     try {
       const dispatchOrderId = selectedOnSiteTask.dispatchOrderId;
       const outboundOrderId = selectedOnSiteTask.outboundOrderId;
       const instrument = selectedOnSiteTask.items?.[0] || {};
       const staffId = selectedOnSiteTask.parsedRepair?.staffId || currentUserId;
-      const staffName = selectedOnSiteTask.parsedRepair?.staffName || currentUser?.fullName || 'Kỹ thuật viên';
+      const staffName =
+        selectedOnSiteTask.parsedRepair?.staffName || currentUser?.fullName || 'Kỹ thuật viên';
 
       const updatedRepair = {
         ...selectedOnSiteTask.parsedRepair,
@@ -459,63 +573,85 @@ export default function RepairTaskStaff() {
           locationCode: p.locationCode || '',
           containerName: p.containerName || p.containerCode || '',
           allocations: Array.isArray(p.allocations) ? p.allocations : undefined,
-          note: p.note || ''
+          note: p.note || '',
         })),
-        noPartsNeeded: Boolean(noPartsNeeded)
+        noPartsNeeded: Boolean(noPartsNeeded),
       };
 
       const updated = await businessPut(`dispatch-orders/${dispatchOrderId}`, {
         revision: selectedOnSiteTask.revision,
         issueOnSiteParts: true,
-        onSiteRepair: JSON.stringify(updatedRepair)
+        onSiteRepair: JSON.stringify(updatedRepair),
       });
-      const issuedRepair = typeof updated.onSiteRepair === 'string' ? JSON.parse(updated.onSiteRepair) : updated.onSiteRepair;
-      if (!issuedRepair?.stockIssued) throw new Error('Backend chưa xác nhận trừ kho linh kiện. Vui lòng cập nhật backend và tải lại nhiệm vụ.');
+      const issuedRepair =
+        typeof updated.onSiteRepair === 'string'
+          ? JSON.parse(updated.onSiteRepair)
+          : updated.onSiteRepair;
+      if (!issuedRepair?.stockIssued) {
+        throw new Error(
+          'Backend chưa xác nhận trừ kho linh kiện. Vui lòng cập nhật backend và tải lại nhiệm vụ.',
+        );
+      }
       let slip = null;
       if (!noPartsNeeded) {
         slip = repairOutboundService.createDispatchRepairOutbound({
-          dispatchOrderId, outboundOrderId, orderCode: selectedOnSiteTask.orderCode,
-          instrument, staffId, staffName, approvedBy: 'Hệ thống (Tự động duyệt)',
+          dispatchOrderId,
+          outboundOrderId,
+          orderCode: selectedOnSiteTask.orderCode,
+          instrument,
+          staffId,
+          staffName,
+          approvedBy: 'Hệ thống (Tự động duyệt)',
           parts: issuedRepair.issuedParts,
-          remarks: `Xuất kho linh kiện sửa chữa tận nơi cho đơn ${selectedOnSiteTask.orderCode || dispatchOrderId}`
+          remarks: `Xuất kho linh kiện sửa chữa tận nơi cho đơn ${selectedOnSiteTask.orderCode || dispatchOrderId}`,
         });
       }
 
       await modal.alert(
         noPartsNeeded
-          ? "Đã xác nhận sửa chữa cơ học thuần túy (Không cần xuất linh kiện mang theo)."
+          ? 'Đã xác nhận sửa chữa cơ học thuần túy (Không cần xuất linh kiện mang theo).'
           : `Đã tạo phiếu xuất kho linh kiện ${slip?.orderCode || ''} thành công! Phiếu xuất đã được hệ thống TỰ ĐỘNG PHÊ DUYỆT.`,
-        "Thông báo",
-        { variant: "success" }
+        'Thông báo',
+        { variant: 'success' },
       );
       setShowIssuePartsModal(false);
       await loadOnSiteTasks();
       await refreshMaterialStock().catch(console.error);
     } catch (err) {
-      await modal.alert(businessError(err, "Không thể tạo phiếu xuất kho linh kiện."), "Lỗi", { variant: "danger" });
+      await modal.alert(businessError(err, 'Không thể tạo phiếu xuất kho linh kiện.'), 'Lỗi', {
+        variant: 'danger',
+      });
     } finally {
       setSubmitting(false);
     }
   };
 
   const handleReportOnSiteSubmit = async (reportData) => {
-    if (!selectedOnSiteTask || selectedOnSiteTask.isHistorical) return;
+    if (!selectedOnSiteTask || selectedOnSiteTask.isHistorical) {
+      return;
+    }
     setSubmitting(true);
     try {
       await businessPut(`dispatch-orders/${selectedOnSiteTask.dispatchOrderId}`, {
         revision: selectedOnSiteTask.revision,
         returnLocationId: reportData.returnLocationId || null,
-        onSiteRepair: JSON.stringify(reportData)
+        onSiteRepair: JSON.stringify(reportData),
       });
       const needsStorage = reportData.repairResult === 'Unrepairable';
-      await modal.alert(needsStorage
-        ? "Đã duyệt báo cáo. Vui lòng thực hiện bước cất đàn vào khu thanh lý."
-        : "Đã lưu và duyệt kết quả sửa chữa tận nơi thành công (Mặc định tự động phê duyệt)!", "Thành công", { variant: "success" });
+      await modal.alert(
+        needsStorage
+          ? 'Đã duyệt báo cáo. Vui lòng thực hiện bước cất đàn vào khu thanh lý.'
+          : 'Đã lưu và duyệt kết quả sửa chữa tận nơi thành công (Mặc định tự động phê duyệt)!',
+        'Thành công',
+        { variant: 'success' },
+      );
       setShowOnSiteReportModal(false);
       await loadOnSiteTasks();
       return true;
     } catch (err) {
-      await modal.alert(businessError(err, "Không thể gửi báo cáo sửa chữa tận nơi."), "Lỗi", { variant: "danger" });
+      await modal.alert(businessError(err, 'Không thể gửi báo cáo sửa chữa tận nơi.'), 'Lỗi', {
+        variant: 'danger',
+      });
       return false;
     } finally {
       setSubmitting(false);
@@ -524,28 +660,52 @@ export default function RepairTaskStaff() {
 
   const handleStoreOnSiteFailure = async (event) => {
     event.preventDefault();
-    if (!selectedOnSiteTask || selectedOnSiteTask.isHistorical || !onSiteLiquidationLocation || submitting) return;
+    if (
+      !selectedOnSiteTask ||
+      selectedOnSiteTask.isHistorical ||
+      !onSiteLiquidationLocation ||
+      submitting
+    ) {
+      return;
+    }
     setSubmitting(true);
     try {
-      await businessPost(`dispatch-orders/${selectedOnSiteTask.dispatchOrderId}/onsite-liquidation`, {
-        revision: selectedOnSiteTask.revision, locationId: Number(onSiteLiquidationLocation),
-        accessories: [...new Set(onSiteFailureAccessories(selectedOnSiteTask).map(item => item.accessoryId))]
-          .map(accessoryId => ({ orderHandoverItemId: accessoryId, locationId: Number(onSiteAccessoryLocations[accessoryId]) })),
-      });
+      await businessPost(
+        `dispatch-orders/${selectedOnSiteTask.dispatchOrderId}/onsite-liquidation`,
+        {
+          revision: selectedOnSiteTask.revision,
+          locationId: Number(onSiteLiquidationLocation),
+          accessories: [
+            ...new Set(
+              onSiteFailureAccessories(selectedOnSiteTask).map((item) => item.accessoryId),
+            ),
+          ].map((accessoryId) => ({
+            orderHandoverItemId: accessoryId,
+            locationId: Number(onSiteAccessoryLocations[accessoryId]),
+          })),
+        },
+      );
       setOnSiteLiquidationLocation('');
       setOnSiteAccessoryLocations({});
       await loadOnSiteTasks();
-      await modal.alert('Đã cất các đàn không thể sửa vào khu thanh lý.', 'Thành công', { variant: 'success' });
+      await modal.alert('Đã cất các đàn không thể sửa vào khu thanh lý.', 'Thành công', {
+        variant: 'success',
+      });
     } catch (err) {
-      const message = err.response?.status === 404
-        ? 'API chưa có chức năng cất đàn này. Vui lòng khởi động lại backend rồi thử lại.'
-        : businessError(err) || 'Không thể cất đàn vào khu thanh lý. Vui lòng thử lại.';
+      const message =
+        err.response?.status === 404
+          ? 'API chưa có chức năng cất đàn này. Vui lòng khởi động lại backend rồi thử lại.'
+          : businessError(err) || 'Không thể cất đàn vào khu thanh lý. Vui lòng thử lại.';
       await modal.alert(message, 'Lỗi', { variant: 'danger' });
-    } finally { setSubmitting(false); }
+    } finally {
+      setSubmitting(false);
+    }
   };
 
   const handleReturnSurplusPartsSubmit = async (returnData) => {
-    if (!selectedOnSiteTask || selectedOnSiteTask.isHistorical) return;
+    if (!selectedOnSiteTask || selectedOnSiteTask.isHistorical) {
+      return;
+    }
     setSubmitting(true);
     try {
       const updatedRepair = {
@@ -555,32 +715,41 @@ export default function RepairTaskStaff() {
         partsReturnedBy: currentUser?.fullName || 'Kỹ thuật viên',
         returnLocationId: returnData.returnLocationId,
         returnLocationName: returnData.returnLocationName,
-        returnNotes: returnData.returnNotes
+        returnNotes: returnData.returnNotes,
       };
 
       await businessPut(`dispatch-orders/${selectedOnSiteTask.dispatchOrderId}`, {
         revision: selectedOnSiteTask.revision,
-        onSiteRepair: JSON.stringify(updatedRepair)
+        onSiteRepair: JSON.stringify(updatedRepair),
       });
 
-      await modal.alert("Xác nhận đã hoàn trả đầy đủ linh kiện xuất thừa vào kho thành công!", "Thành công", { variant: "success" });
+      await modal.alert(
+        'Xác nhận đã hoàn trả đầy đủ linh kiện xuất thừa vào kho thành công!',
+        'Thành công',
+        { variant: 'success' },
+      );
       setShowReturnSurplusModal(false);
       await loadOnSiteTasks();
       await sparePartService.getAll().then(setSparePartsDb).catch(console.error);
     } catch (err) {
-      await modal.alert(businessError(err, "Không thể xác nhận hoàn trả linh kiện thừa."), "Lỗi", { variant: "danger" });
+      await modal.alert(businessError(err, 'Không thể xác nhận hoàn trả linh kiện thừa.'), 'Lỗi', {
+        variant: 'danger',
+      });
     } finally {
       setSubmitting(false);
     }
   };
 
   useEffect(() => {
-    if (currentRole && !isRepairTechnician) return;
+    if (currentRole && !isRepairTechnician) {
+      return;
+    }
     loadTasks();
     loadDispatchTasks();
     refreshMaterialStock().catch(console.error);
-    warehouseLocationService.getOptions()
-      .then(data => setWarehouseLocations(Array.isArray(data) ? data : (data?.items || [])))
+    warehouseLocationService
+      .getOptions()
+      .then((data) => setWarehouseLocations(Array.isArray(data) ? data : data?.items || []))
       .catch(console.error);
   }, [currentRole, isRepairTechnician]);
 
@@ -596,12 +765,14 @@ export default function RepairTaskStaff() {
   }, [initialOnSiteId, initialReturnTaskId]);
 
   const loadTaskDetails = async (id, force = false) => {
-    if (!force && taskDetails[id] && taskParts[id] && taskMaterials[id]) return;
+    if (!force && taskDetails[id] && taskParts[id] && taskMaterials[id]) {
+      return;
+    }
     try {
       const [detail, parts, materials] = await Promise.all([
         repairService.getOrderById(id),
         repairService.getParts({ repairOrderId: id }).catch(() => null),
-        businessGet('business-inventory/repair-materials', { repairOrderId: id }).catch(() => [])
+        businessGet('business-inventory/repair-materials', { repairOrderId: id }).catch(() => []),
       ]);
       const orderLocation = orderStorageLocation(detail);
       let enrichedDetail = { ...detail, storageLocation: orderLocation };
@@ -610,20 +781,37 @@ export default function RepairTaskStaff() {
         const embeddedModel = instrument?.model;
         const embeddedLocation = instrument?.location;
         const [model, location] = await Promise.all([
-          embeddedModel || (instrument?.modelId ? instrumentModelService.getById(instrument.modelId).catch(() => null) : null),
-          instrument?.locationId ? warehouseLocationService.getById(instrument.locationId).catch(() => embeddedLocation) : embeddedLocation,
+          embeddedModel ||
+            (instrument?.modelId
+              ? instrumentModelService.getById(instrument.modelId).catch(() => null)
+              : null),
+          instrument?.locationId
+            ? warehouseLocationService.getById(instrument.locationId).catch(() => embeddedLocation)
+            : embeddedLocation,
         ]);
-        const maker = model?.brand || (model?.brandId
-          ? await brandService.getById(model.brandId).catch(() => null)
-          : null);
+        const maker =
+          model?.brand ||
+          (model?.brandId ? await brandService.getById(model.brandId).catch(() => null) : null);
         enrichedDetail = {
           ...detail,
-          modelName: detail.modelName || instrument?.modelName || embeddedModel?.modelName || model?.modelName || null,
-          makerName: detail.makerName || instrument?.makerName || instrument?.brandName || embeddedModel?.brand?.brandName || maker?.brandName || null,
+          modelName:
+            detail.modelName ||
+            instrument?.modelName ||
+            embeddedModel?.modelName ||
+            model?.modelName ||
+            null,
+          makerName:
+            detail.makerName ||
+            instrument?.makerName ||
+            instrument?.brandName ||
+            embeddedModel?.brand?.brandName ||
+            maker?.brandName ||
+            null,
           storageLocation: {
             ...(orderLocation.zone || orderLocation.aisle || orderLocation.rack
               ? orderLocation
-              : location || embeddedLocation || {
+              : location ||
+                embeddedLocation || {
                   locationCode: instrument?.locationCode || orderLocation.locationCode,
                   locationName: instrument?.locationName || orderLocation.locationName,
                 }),
@@ -631,11 +819,11 @@ export default function RepairTaskStaff() {
           },
         };
       } catch (instrumentError) {
-        console.warn("Không thể tải thông tin Model, Maker và vị trí nhạc cụ:", instrumentError);
+        console.warn('Không thể tải thông tin Model, Maker và vị trí nhạc cụ:', instrumentError);
       }
-      setTaskDetails(prev => ({ ...prev, [id]: enrichedDetail }));
-      setTaskParts(prev => ({ ...prev, [id]: Array.isArray(parts) ? parts : null }));
-      setTaskMaterials(prev => ({ ...prev, [id]: Array.isArray(materials) ? materials : [] }));
+      setTaskDetails((prev) => ({ ...prev, [id]: enrichedDetail }));
+      setTaskParts((prev) => ({ ...prev, [id]: Array.isArray(parts) ? parts : null }));
+      setTaskMaterials((prev) => ({ ...prev, [id]: Array.isArray(materials) ? materials : [] }));
     } catch (err) {
       console.error(err);
     }
@@ -648,29 +836,50 @@ export default function RepairTaskStaff() {
     }
   }, [selectedTaskId]);
 
-  const selectedTask = tasks.find(t => t.repairOrderId === selectedTaskId);
+  const selectedTask = tasks.find((t) => t.repairOrderId === selectedTaskId);
   const cachedDetail = taskDetails[selectedTaskId];
-  const details = useMemo(() => selectedTask && (cachedDetail
-    ? { ...cachedDetail, deadline: selectedTask.deadline, overdueReason: selectedTask.overdueReason,
-      overdueRequestedAt: selectedTask.overdueRequestedAt, repairAssignmentId: selectedTask.repairAssignmentId }
-    : selectedTask), [cachedDetail, selectedTask]);
+  const details = useMemo(
+    () =>
+      selectedTask &&
+      (cachedDetail
+        ? {
+            ...cachedDetail,
+            deadline: selectedTask.deadline,
+            overdueReason: selectedTask.overdueReason,
+            overdueRequestedAt: selectedTask.overdueRequestedAt,
+            repairAssignmentId: selectedTask.repairAssignmentId,
+          }
+        : selectedTask),
+    [cachedDetail, selectedTask],
+  );
   const now = useRepairClock();
   const overdue = isRepairOverdue(details, now);
   useEffect(() => {
-    if (!overdue || !selectedTaskId) return;
+    if (!overdue || !selectedTaskId) {
+      return;
+    }
     let active = true;
     const timer = setInterval(async () => {
       try {
         const latest = await repairService.getOrderById(selectedTaskId);
-        if (active && (latest.deadline !== details.deadline || latest.status !== details.status ||
-          latest.overdueRequestedAt !== details.overdueRequestedAt)) {
+        if (
+          active &&
+          (latest.deadline !== details.deadline ||
+            latest.status !== details.status ||
+            latest.overdueRequestedAt !== details.overdueRequestedAt)
+        ) {
           await Promise.all([loadTasks(), loadTaskDetails(selectedTaskId, true)]);
         }
       } catch (cause) {
-        if (active && [403, 404].includes(cause.response?.status)) await loadTasks();
+        if (active && [403, 404].includes(cause.response?.status)) {
+          await loadTasks();
+        }
       }
     }, 15000);
-    return () => { active = false; clearInterval(timer); };
+    return () => {
+      active = false;
+      clearInterval(timer);
+    };
   }, [overdue, selectedTaskId, details?.deadline, details?.status, details?.overdueRequestedAt]);
   const canReportUnrepairable = !hasReworkRequest(details);
   const storageLocation = details?.storageLocation || orderStorageLocation(details);
@@ -679,56 +888,89 @@ export default function RepairTaskStaff() {
 
   // Báo cáo kiểm định của đợt hiện tại
   const activeDetail = useMemo(() => {
-    if (!details?.details || details.details.length === 0) return null;
+    if (!details?.details || details.details.length === 0) {
+      return null;
+    }
     const newestFirst = [...details.details].sort((a, b) => b.repairDetailId - a.repairDetailId);
-    if (newestFirst[0].repairType === 'REPAIRABLE' || details.status === 'PENDING_REVIEW') return newestFirst[0];
-    return newestFirst.find(d => ['PENDING', 'INSPECTING'].includes(d.status)) || newestFirst[0];
+    if (newestFirst[0].repairType === 'REPAIRABLE' || details.status === 'PENDING_REVIEW') {
+      return newestFirst[0];
+    }
+    return newestFirst.find((d) => ['PENDING', 'INSPECTING'].includes(d.status)) || newestFirst[0];
   }, [details]);
-  const canContinueSubmittedReport = details?.status === 'PENDING_REVIEW'
-    && activeDetail?.repairType === 'Báo cáo kiểm định' && activeDetail.status === 'PENDING_REVIEW';
+  const canContinueSubmittedReport =
+    details?.status === 'PENDING_REVIEW' &&
+    activeDetail?.repairType === 'Báo cáo kiểm định' &&
+    activeDetail.status === 'PENDING_REVIEW';
 
-  const hasUnfinalizedMaterialUsage = currentTaskMaterials.some(material => material.usedQuantity == null);
+  const hasUnfinalizedMaterialUsage = currentTaskMaterials.some(
+    (material) => material.usedQuantity == null,
+  );
 
   // Phụ tùng thuộc về đợt kiểm định hiện tại
   const activeParts = useMemo(() => {
     const all = taskParts[details?.repairOrderId] || [];
-    if (!activeDetail) return all;
-    return all.filter(p => p.repairDetailId === activeDetail.repairDetailId);
+    if (!activeDetail) {
+      return all;
+    }
+    return all.filter((p) => p.repairDetailId === activeDetail.repairDetailId);
   }, [taskParts, details?.repairOrderId, activeDetail]);
-  const isPreparingReportMaterials = Boolean(details && getRepairDisplayStatus(details) === 'REPORT_SUBMITTED'
-    && !details.isMaterialsIssued);
-  const reportPartsReady = Array.isArray(taskParts[details?.repairOrderId]) && Boolean(activeDetail);
-  const requestedStockParts = useMemo(() => activeParts.filter(part => part.sparePartId != null && Number(part.quantity) > 0),
-    [activeParts]);
+  const isPreparingReportMaterials = Boolean(
+    details && getRepairDisplayStatus(details) === 'REPORT_SUBMITTED' && !details.isMaterialsIssued,
+  );
+  const reportPartsReady =
+    Array.isArray(taskParts[details?.repairOrderId]) && Boolean(activeDetail);
+  const requestedStockParts = useMemo(
+    () => activeParts.filter((part) => part.sparePartId != null && Number(part.quantity) > 0),
+    [activeParts],
+  );
   const needsMaterialSelection = isPreparingReportMaterials && requestedStockParts.length > 0;
   const pickingLocations = materialLocations || warehouseLocations;
 
   // Danh sách phiếu xuất kho đầy đủ theo tất cả các đợt kiểm định
   const allPickingSlips = useMemo(() => {
-    if (!details) return [];
+    if (!details) {
+      return [];
+    }
 
     const unapprovedStatuses = ['PENDING', 'INSPECTING', 'PENDING_REVIEW', 'REJECTED'];
     const allMaterials = taskMaterials[details.repairOrderId] || [];
 
-    if (unapprovedStatuses.includes(details.status) && !details.isMaterialsIssued && allMaterials.length === 0) {
+    if (
+      unapprovedStatuses.includes(details.status) &&
+      !details.isMaterialsIssued &&
+      allMaterials.length === 0
+    ) {
       return [];
     }
 
     // Danh sách các đợt kiểm định sắp xếp theo thứ tự thời gian
-    const rawDetails = details.details && details.details.length > 0
-      ? [...details.details].sort((a, b) => a.repairDetailId - b.repairDetailId)
-      : [{ repairDetailId: activeDetail?.repairDetailId || 1, roundNumber: 1, status: details.status }];
+    const rawDetails =
+      details.details && details.details.length > 0
+        ? [...details.details].sort((a, b) => a.repairDetailId - b.repairDetailId)
+        : [
+            {
+              repairDetailId: activeDetail?.repairDetailId || 1,
+              roundNumber: 1,
+              status: details.status,
+            },
+          ];
 
     const totalRounds = rawDetails.length;
-    const allOutboundOrders = repairOutboundService.getAllByRepairOrderId(details.repairOrderId, details);
+    const allOutboundOrders = repairOutboundService.getAllByRepairOrderId(
+      details.repairOrderId,
+      details,
+    );
 
     const slips = rawDetails.map((d, idx) => {
       const roundNum = idx + 1;
       const detailId = d.repairDetailId;
-      const isCurrentActive = activeDetail && Number(detailId) === Number(activeDetail.repairDetailId);
-      if (isCurrentActive && isPreparingReportMaterials) return null;
+      const isCurrentActive =
+        activeDetail && Number(detailId) === Number(activeDetail.repairDetailId);
+      if (isCurrentActive && isPreparingReportMaterials) {
+        return null;
+      }
       const isDetailUnapproved = d.status && unapprovedStatuses.includes(d.status);
-      const roundMats = allMaterials.filter(m => Number(m.repairDetailId) === Number(detailId));
+      const roundMats = allMaterials.filter((m) => Number(m.repairDetailId) === Number(detailId));
 
       if (isDetailUnapproved && roundMats.length === 0 && !details.isMaterialsIssued) {
         return null;
@@ -739,7 +981,7 @@ export default function RepairTaskStaff() {
 
       // Nếu serverPickingSlip không có, lấy từ materials của đợt này
       if (!slipItems.length && roundMats.length > 0) {
-        slipItems = roundMats.map(m => ({
+        slipItems = roundMats.map((m) => ({
           partName: m.partName,
           partCode: m.partCode || '',
           quantity: m.quantity,
@@ -754,16 +996,22 @@ export default function RepairTaskStaff() {
           repairPartId: m.repairPartId,
           sparePartLotId: m.sparePartLotId,
           repairDetailId: detailId,
-          note: m.returnedQuantity > 0 ? `Đã hoàn trả ${m.returnedQuantity} cái` : (m.usedQuantity != null ? 'Đã sử dụng' : 'Lấy từ kho')
+          note:
+            m.returnedQuantity > 0
+              ? `Đã hoàn trả ${m.returnedQuantity} cái`
+              : m.usedQuantity != null
+                ? 'Đã sử dụng'
+                : 'Lấy từ kho',
         }));
       }
 
       // Nếu vẫn chưa có, đọc từ repairOutboundService
       if (!slipItems.length && !isDetailUnapproved) {
-        const outRecord = allOutboundOrders.find(o => Number(o.repairDetailId) === Number(detailId))
-          || (roundNum === 1 ? allOutboundOrders.find(o => !o.repairDetailId) : null);
+        const outRecord =
+          allOutboundOrders.find((o) => Number(o.repairDetailId) === Number(detailId)) ||
+          (roundNum === 1 ? allOutboundOrders.find((o) => !o.repairDetailId) : null);
         if (outRecord && outRecord.items?.length > 0) {
-          slipItems = outRecord.items.map(i => ({
+          slipItems = outRecord.items.map((i) => ({
             partName: i.partName,
             partCode: i.partCode || '',
             quantity: i.quantity,
@@ -778,19 +1026,26 @@ export default function RepairTaskStaff() {
             sparePartLotId: i.sparePartLotId,
             repairDetailId: detailId,
             isDepleted: i.isDepleted,
-            note: i.note || 'Lấy từ kho'
+            note: i.note || 'Lấy từ kho',
           }));
         }
       }
 
       // Nếu là đợt hiện tại, chưa xuất kho và có autoAllocateContainers
-      if (!slipItems.length && isCurrentActive && !details.isMaterialsIssued && !isDetailUnapproved) {
+      if (
+        !slipItems.length &&
+        isCurrentActive &&
+        !details.isMaterialsIssued &&
+        !isDetailUnapproved
+      ) {
         if (details.status === 'APPROVED' && activeParts.length > 0) {
           const alloc = autoAllocateContainers(activeParts, sparePartsDb, pickingLocations);
-          slipItems = alloc.flatMap(p => p.allocations);
+          slipItems = alloc.flatMap((p) => p.allocations);
         } else {
           const parsed = parsePickingSlip(details);
-          if (parsed?.items?.length) slipItems = parsed.items;
+          if (parsed?.items?.length) {
+            slipItems = parsed.items;
+          }
         }
       }
 
@@ -801,7 +1056,7 @@ export default function RepairTaskStaff() {
       // Đồng bộ thông tin used / returned từ allMaterials vào slipItems
       if (roundMats.length > 0 && slipItems.length > 0) {
         const usedAllocIds = new Set();
-        slipItems = slipItems.map(item => {
+        slipItems = slipItems.map((item) => {
           const mat = findMatchingMaterial(item, roundMats, usedAllocIds);
           if (mat) {
             return {
@@ -809,7 +1064,7 @@ export default function RepairTaskStaff() {
               partCode: item.partCode || mat.partCode || '',
               usedQuantity: mat.usedQuantity,
               returnedQuantity: mat.returnedQuantity,
-              unitCost: mat.unitCost != null ? Number(mat.unitCost) : item.unitCost
+              unitCost: mat.unitCost != null ? Number(mat.unitCost) : item.unitCost,
             };
           }
           return item;
@@ -817,18 +1072,30 @@ export default function RepairTaskStaff() {
       }
 
       // Trạng thái nhận hàng của đợt này
-      const outRecord = allOutboundOrders.find(o => Number(o.repairDetailId) === Number(detailId));
+      const outRecord = allOutboundOrders.find(
+        (o) => Number(o.repairDetailId) === Number(detailId),
+      );
       const isPicked = !isCurrentActive
         ? true
-        : (details.isMaterialsIssued || ['IN_PROGRESS', 'PENDING_QA', 'COMPLETED'].includes(details.status) || outRecord?.status === 'TECHNICIAN_PICKED');
+        : details.isMaterialsIssued ||
+          ['IN_PROGRESS', 'PENDING_QA', 'COMPLETED'].includes(details.status) ||
+          outRecord?.status === 'TECHNICIAN_PICKED';
 
-      const slipCode = totalRounds > 1
-        ? `XK-LK-${details.repairOrderId} (Đợt ${roundNum})`
-        : `XK-LK-${details.repairOrderId}`;
+      const slipCode =
+        totalRounds > 1
+          ? `XK-LK-${details.repairOrderId} (Đợt ${roundNum})`
+          : `XK-LK-${details.repairOrderId}`;
 
       const totalQty = slipItems.reduce((s, i) => s + (Number(i.pickedQty ?? i.quantity) || 0), 0);
       const totalReturned = slipItems.reduce((s, i) => s + (Number(i.returnedQuantity) || 0), 0);
-      const totalUsed = slipItems.reduce((s, i) => s + (i.usedQuantity != null ? Number(i.usedQuantity) : (Number(i.pickedQty ?? i.quantity) || 0)), 0);
+      const totalUsed = slipItems.reduce(
+        (s, i) =>
+          s +
+          (i.usedQuantity != null
+            ? Number(i.usedQuantity)
+            : Number(i.pickedQty ?? i.quantity) || 0),
+        0,
+      );
 
       return {
         repairDetailId: detailId,
@@ -840,21 +1107,35 @@ export default function RepairTaskStaff() {
         items: slipItems,
         totalQty,
         totalReturned,
-        totalUsed
+        totalUsed,
       };
     });
 
     return slips.filter(Boolean);
-  }, [details, activeDetail, activeParts, sparePartsDb, pickingLocations, taskMaterials, isPreparingReportMaterials]);
+  }, [
+    details,
+    activeDetail,
+    activeParts,
+    sparePartsDb,
+    pickingLocations,
+    taskMaterials,
+    isPreparingReportMaterials,
+  ]);
 
   const currentPickingSlip = useMemo(() => {
-    if (!allPickingSlips.length) return null;
-    return allPickingSlips.find(s => s.isCurrentActive) || allPickingSlips[allPickingSlips.length - 1];
+    if (!allPickingSlips.length) {
+      return null;
+    }
+    return (
+      allPickingSlips.find((s) => s.isCurrentActive) || allPickingSlips[allPickingSlips.length - 1]
+    );
   }, [allPickingSlips]);
 
   const visiblePickingSlips = useMemo(() => {
-    if (selectedRoundFilter === 'ALL') return allPickingSlips;
-    return allPickingSlips.filter(s => Number(s.repairDetailId) === Number(selectedRoundFilter));
+    if (selectedRoundFilter === 'ALL') {
+      return allPickingSlips;
+    }
+    return allPickingSlips.filter((s) => Number(s.repairDetailId) === Number(selectedRoundFilter));
   }, [allPickingSlips, selectedRoundFilter]);
 
   const refreshMaterialStock = async () => {
@@ -863,50 +1144,75 @@ export default function RepairTaskStaff() {
       warehouseLocationService.getAll({ locationType: 'SPARE_PART' }),
       sparePartPurchaseService.getLots().catch(() => []),
     ]);
-    const partList = Array.isArray(parts) ? parts : (parts?.items || []);
-    const lotList = Array.isArray(lots) ? lots : (lots?.items || []);
-    setSparePartsDb(partList.map(part => ({
-      ...part,
-      lots: lotList.filter(lot => String(lot.sparePartId) === String(part.sparePartId)),
-    })));
-    setMaterialLocations(Array.isArray(locations) ? locations : (locations?.items || []));
+    const partList = Array.isArray(parts) ? parts : parts?.items || [];
+    const lotList = Array.isArray(lots) ? lots : lots?.items || [];
+    setSparePartsDb(
+      partList.map((part) => ({
+        ...part,
+        lots: lotList.filter((lot) => String(lot.sparePartId) === String(part.sparePartId)),
+      })),
+    );
+    setMaterialLocations(Array.isArray(locations) ? locations : locations?.items || []);
   };
 
   const handleUpdateStatus = async (newStatus, picks, overrideReason) => {
-    if (!selectedTaskId || submitting) return;
-    if (newStatus === "IN_PROGRESS" && isPreparingReportMaterials
-      && (!reportPartsReady || (needsMaterialSelection && !picks?.length))) return;
+    if (!selectedTaskId || submitting) {
+      return;
+    }
+    if (
+      newStatus === 'IN_PROGRESS' &&
+      isPreparingReportMaterials &&
+      (!reportPartsReady || (needsMaterialSelection && !picks?.length))
+    ) {
+      return;
+    }
     setSubmitting(true);
     try {
-      if (newStatus === "IN_PROGRESS") {
-        if (canContinueSubmittedReport) await repairService.submitRepairableReport(selectedTaskId, null);
-        const activeSlip = activeDetail && Number(currentPickingSlip?.repairDetailId) !== Number(activeDetail.repairDetailId)
-          ? null : currentPickingSlip;
+      if (newStatus === 'IN_PROGRESS') {
+        if (canContinueSubmittedReport) {
+          await repairService.submitRepairableReport(selectedTaskId, null);
+        }
+        const activeSlip =
+          activeDetail &&
+          Number(currentPickingSlip?.repairDetailId) !== Number(activeDetail.repairDetailId)
+            ? null
+            : currentPickingSlip;
         if (!details?.isMaterialsIssued) {
-          await businessPost(`business-inventory/repairs/${selectedTaskId}/issue-materials`,
-            picks ? { picks, overrideReason } : issueMaterialsPayload(activeSlip));
+          await businessPost(
+            `business-inventory/repairs/${selectedTaskId}/issue-materials`,
+            picks ? { picks, overrideReason } : issueMaterialsPayload(activeSlip),
+          );
         }
         repairOutboundService.markTechnicianPicked(selectedTaskId, activeDetail?.repairDetailId);
       }
 
-      if (newStatus === "PENDING_QA") {
+      if (newStatus === 'PENDING_QA') {
         // Đảm bảo vật tư đã được xuất kho / bàn giao cho KTV nếu chưa bàn giao
         if (!details?.isMaterialsIssued && currentPickingSlip?.items?.length > 0) {
           try {
-            await businessPost(`business-inventory/repairs/${selectedTaskId}/issue-materials`, issueMaterialsPayload(currentPickingSlip));
-            repairOutboundService.markTechnicianPicked(selectedTaskId, activeDetail?.repairDetailId);
+            await businessPost(
+              `business-inventory/repairs/${selectedTaskId}/issue-materials`,
+              issueMaterialsPayload(currentPickingSlip),
+            );
+            repairOutboundService.markTechnicianPicked(
+              selectedTaskId,
+              activeDetail?.repairDetailId,
+            );
           } catch (issueErr) {
-            console.warn("Could not auto-issue materials before QA report", issueErr);
+            console.warn('Could not auto-issue materials before QA report', issueErr);
           }
         }
 
-        const mats = await businessGet('business-inventory/repair-materials', { repairOrderId: selectedTaskId });
-        const pendingUsage = Array.isArray(mats) && mats.some(material => material.usedQuantity == null);
+        const mats = await businessGet('business-inventory/repair-materials', {
+          repairOrderId: selectedTaskId,
+        });
+        const pendingUsage =
+          Array.isArray(mats) && mats.some((material) => material.usedQuantity == null);
         if (pendingUsage) {
           await modal.alert(
-            "Vui lòng nhập và chốt số lượng thực dùng cho tất cả linh kiện trước khi gửi báo cáo QC.",
-            "Chưa chốt linh kiện thực dùng",
-            { variant: "warning" }
+            'Vui lòng nhập và chốt số lượng thực dùng cho tất cả linh kiện trước khi gửi báo cáo QC.',
+            'Chưa chốt linh kiện thực dùng',
+            { variant: 'warning' },
           );
           return;
         }
@@ -915,8 +1221,10 @@ export default function RepairTaskStaff() {
       try {
         const currentUser = getCurrentUser();
         const staffDisplayName = currentUser?.fullName || currentUser?.username || 'Kỹ thuật viên';
-        const instSerial = details.serialNumber || details.inventoryNumber || `#${details.instrumentId}`;
-        const instName = [details.brandName, details.modelName].filter(Boolean).join(' ') || 'Đàn piano';
+        const instSerial =
+          details.serialNumber || details.inventoryNumber || `#${details.instrumentId}`;
+        const instName =
+          [details.brandName, details.modelName].filter(Boolean).join(' ') || 'Đàn piano';
         if (newStatus === 'INSPECTING') {
           notificationService.add({
             type: 'REPAIR_ORDER_INSPECTING',
@@ -924,7 +1232,11 @@ export default function RepairTaskStaff() {
             title: 'Bắt đầu kiểm định đơn sửa chữa',
             desc: `Kỹ thuật viên ${staffDisplayName} đã bắt đầu kiểm định cho đơn sửa chữa #${selectedTaskId} (${instName} - Serial: ${instSerial}).`,
             time: 'Vừa xong',
-            data: { repairOrderId: selectedTaskId, instrumentId: details.instrumentId, serialNumber: instSerial },
+            data: {
+              repairOrderId: selectedTaskId,
+              instrumentId: details.instrumentId,
+              serialNumber: instSerial,
+            },
           });
         } else if (newStatus === 'COMPLETED') {
           notificationService.add({
@@ -933,57 +1245,81 @@ export default function RepairTaskStaff() {
             title: 'Đơn sửa chữa hoàn thành chờ nghiệm thu',
             desc: `Kỹ thuật viên ${staffDisplayName} đã hoàn tất sửa chữa cho đơn #${selectedTaskId} (${instName} - Serial: ${instSerial}). Vui lòng nghiệm thu chất lượng.`,
             time: 'Vừa xong',
-            data: { repairOrderId: selectedTaskId, instrumentId: details.instrumentId, serialNumber: instSerial },
+            data: {
+              repairOrderId: selectedTaskId,
+              instrumentId: details.instrumentId,
+              serialNumber: instSerial,
+            },
           });
         }
       } catch (notifErr) {
         console.warn('Lỗi gửi thông báo trạng thái sửa chữa:', notifErr);
       }
 
-      if (newStatus === "COMPLETED") {
+      if (newStatus === 'COMPLETED') {
         await repairService.updateOrder(selectedTaskId, {
           technicianId: details.technicianId,
-          status: "PENDING_REVIEW",
-          notes: details.notes
+          status: 'PENDING_REVIEW',
+          notes: details.notes,
         });
       } else {
         await repairService.updateOrder(selectedTaskId, {
           technicianId: details.technicianId,
           status: newStatus,
-          notes: details.notes
+          notes: details.notes,
         });
       }
-      
-      await loadTasks(); 
+
+      await loadTasks();
       await loadTaskDetails(selectedTaskId, true);
       await refreshMaterialStock();
     } catch (err) {
-      if (newStatus === "IN_PROGRESS") await Promise.allSettled([
-        loadTasks(), loadTaskDetails(selectedTaskId, true), refreshMaterialStock(),
-      ]);
-      await modal.alert(apiErrorMessage(err, "Không thể cập nhật trạng thái."), "Lỗi", { variant: "danger" });
+      if (newStatus === 'IN_PROGRESS') {
+        await Promise.allSettled([
+          loadTasks(),
+          loadTaskDetails(selectedTaskId, true),
+          refreshMaterialStock(),
+        ]);
+      }
+      await modal.alert(apiErrorMessage(err, 'Không thể cập nhật trạng thái.'), 'Lỗi', {
+        variant: 'danger',
+      });
     } finally {
       setSubmitting(false);
     }
   };
 
   const handleReportNoRepairNeeded = async (task) => {
-    if (!task?.repairOrderId || task.status !== 'PENDING' || task.isSourceCancelled || submitting
-      || !['repaired', 'đã sửa chữa'].includes(String(task.instrumentCondition || '').trim().toLowerCase())) return;
+    if (
+      !task?.repairOrderId ||
+      task.status !== 'PENDING' ||
+      task.isSourceCancelled ||
+      submitting ||
+      !['repaired', 'đã sửa chữa'].includes(
+        String(task.instrumentCondition || '')
+          .trim()
+          .toLowerCase(),
+      )
+    ) {
+      return;
+    }
     const confirmed = await modal.confirm({
       title: 'Báo cáo không cần sửa chữa lại',
       message: `Xác nhận đàn ${task.serialNumber || task.inventoryNumber || `#${task.instrumentId}`} đã sửa chữa và không cần sửa chữa lại? Báo cáo sẽ được gửi Owner xem xét.`,
       variant: 'primary',
       confirmText: 'Gửi báo cáo',
     });
-    if (!confirmed) return;
+    if (!confirmed) {
+      return;
+    }
 
     setSubmitting(true);
     try {
       const reportText = 'Đàn đã sửa chữa, kiểm định đạt và không cần sửa chữa lại.';
       const currentOrder = await repairService.getOrderById(task.repairOrderId);
-      const alreadyReported = (currentOrder?.details || []).some((detail) =>
-        String(detail.repairType || '').toUpperCase() === 'INSPECTION_PASS');
+      const alreadyReported = (currentOrder?.details || []).some(
+        (detail) => String(detail.repairType || '').toUpperCase() === 'INSPECTION_PASS',
+      );
       if (!alreadyReported) {
         await repairService.createDetail({
           repairOrderId: task.repairOrderId,
@@ -1007,25 +1343,42 @@ export default function RepairTaskStaff() {
         data: { repairOrderId: task.repairOrderId, outboundOrderId: task.sourceOutboundOrderId },
       });
       await loadTasks();
-      if (selectedTaskId === task.repairOrderId) await loadTaskDetails(task.repairOrderId, true);
-      await modal.alert('Đã gửi báo cáo không cần sửa chữa lại lên Owner.', 'Thành công', { variant: 'success' });
+      if (selectedTaskId === task.repairOrderId) {
+        await loadTaskDetails(task.repairOrderId, true);
+      }
+      await modal.alert('Đã gửi báo cáo không cần sửa chữa lại lên Owner.', 'Thành công', {
+        variant: 'success',
+      });
     } catch (err) {
-      await modal.alert(apiErrorMessage(err, 'Không thể gửi báo cáo không cần sửa chữa lại.'), 'Lỗi', { variant: 'danger' });
+      await modal.alert(
+        apiErrorMessage(err, 'Không thể gửi báo cáo không cần sửa chữa lại.'),
+        'Lỗi',
+        { variant: 'danger' },
+      );
     } finally {
       setSubmitting(false);
     }
   };
 
   const handleAddReportPart = () => {
-    setReportParts([...reportParts, { sparePartId: "", quantity: 1, partName: "", unitCost: 0, stockQuantity: 0 }]);
+    setReportParts([
+      ...reportParts,
+      { sparePartId: '', quantity: 1, partName: '', unitCost: 0, stockQuantity: 0 },
+    ]);
   };
 
   const handleReportPartChange = (index, field, value) => {
     const newParts = [...reportParts];
-    if (field === "sparePartId") {
-      const dbPart = sparePartsDb.find(p => p.sparePartId.toString() === value.toString());
+    if (field === 'sparePartId') {
+      const dbPart = sparePartsDb.find((p) => p.sparePartId.toString() === value.toString());
       if (dbPart) {
-        newParts[index] = { ...newParts[index], sparePartId: value, partName: dbPart.partName, unitCost: dbPart.unitPrice, stockQuantity: dbPart.stockQuantity };
+        newParts[index] = {
+          ...newParts[index],
+          sparePartId: value,
+          partName: dbPart.partName,
+          unitCost: dbPart.unitPrice,
+          stockQuantity: dbPart.stockQuantity,
+        };
       } else {
         newParts[index] = { ...newParts[index], sparePartId: value };
       }
@@ -1036,93 +1389,120 @@ export default function RepairTaskStaff() {
   };
 
   const isUnrepairableTask = useMemo(() => {
-    if (!details) return false;
+    if (!details) {
+      return false;
+    }
     const hasUnrepairableDetail = details.details?.some(
       (d) =>
-        (d.repairType && d.repairType.toLowerCase().includes("không thể sửa")) ||
-        (d.description && d.description.toLowerCase().includes("không thể sửa"))
+        (d.repairType && d.repairType.toLowerCase().includes('không thể sửa')) ||
+        (d.description && d.description.toLowerCase().includes('không thể sửa')),
     );
     const hasUnrepairableNote =
-      details.notes?.includes("KHÔNG THỂ SỬA CHỮA") ||
-      details.notes?.toLowerCase().includes("không thể sửa chữa");
+      details.notes?.includes('KHÔNG THỂ SỬA CHỮA') ||
+      details.notes?.toLowerCase().includes('không thể sửa chữa');
     return Boolean(hasUnrepairableDetail || hasUnrepairableNote);
   }, [details]);
 
   // Làm sạch ghi chú, loại bỏ các khối phiếu xuất kho hoặc JSON kỹ thuật tự sinh
   const cleanStaffNotes = useMemo(() => {
-    if (!details?.notes) return "";
+    if (!details?.notes) {
+      return '';
+    }
     return details.notes
-      .replace(/\[PHIẾU XUẤT KHO LINH KIỆN[\s\S]*?(?:<!--PICKING_SLIP_JSON:[\s\S]*?-->|$)/gi, "")
-      .replace(/<!--PICKING_SLIP_JSON:[\s\S]*?-->/gi, "")
-      .replace(/\[REPAIR_(?:SOURCE_CANCELLED|CONTINUE_AFTER_CANCELLATION)\]/g, "")
+      .replace(/\[PHIẾU XUẤT KHO LINH KIỆN[\s\S]*?(?:<!--PICKING_SLIP_JSON:[\s\S]*?-->|$)/gi, '')
+      .replace(/<!--PICKING_SLIP_JSON:[\s\S]*?-->/gi, '')
+      .replace(/\[REPAIR_(?:SOURCE_CANCELLED|CONTINUE_AFTER_CANCELLATION)\]/g, '')
       .trim();
   }, [details?.notes]);
 
   const inspectionRequestHistory = useMemo(() => {
-    const notes = cleanStaffNotes || "";
-    const rejectionReasons = [...notes.matchAll(/\[Owner từ chối báo cáo không thể sửa\]:\s*([^\r\n]+)/gi)]
+    const notes = cleanStaffNotes || '';
+    const rejectionReasons = [
+      ...notes.matchAll(/\[Owner từ chối báo cáo không thể sửa\]:\s*([^\r\n]+)/gi),
+    ]
       .map((match) => match[1]?.trim())
       .filter(Boolean);
-    const followUpRequests = [...notes.matchAll(/\[(?:Owner từ chối báo cáo không thể sửa|Yêu cầu sửa lại)\]:\s*([^\r\n]+)/gi)]
+    const followUpRequests = [
+      ...notes.matchAll(
+        /\[(?:Owner từ chối báo cáo không thể sửa|Yêu cầu sửa lại)\]:\s*([^\r\n]+)/gi,
+      ),
+    ]
       .map((match) => match[1]?.trim())
       .filter(Boolean);
-    const firstSystemMarker = notes.search(/\[(?:KẾT LUẬN KIỂM ĐỊNH|Owner từ chối|Owner đã duyệt|Yêu cầu sửa lại|Lý do hủy đơn|Hủy khi|Hủy đơn)/i);
-    const initialRequest = (firstSystemMarker >= 0 ? notes.slice(0, firstSystemMarker) : notes).trim();
+    const firstSystemMarker = notes.search(
+      /\[(?:KẾT LUẬN KIỂM ĐỊNH|Owner từ chối|Owner đã duyệt|Yêu cầu sửa lại|Lý do hủy đơn|Hủy khi|Hủy đơn)/i,
+    );
+    const initialRequest = (
+      firstSystemMarker >= 0 ? notes.slice(0, firstSystemMarker) : notes
+    ).trim();
     return { initialRequest, rejectionReasons, followUpRequests };
   }, [cleanStaffNotes]);
 
-  const currentInspectionRequest = inspectionRequestHistory.followUpRequests.at(-1)
-    || inspectionRequestHistory.initialRequest;
+  const currentInspectionRequest =
+    inspectionRequestHistory.followUpRequests.at(-1) || inspectionRequestHistory.initialRequest;
 
   const getInspectionRequestForDetail = (detail, index) => {
-    const requestFromHistory = index === 0
-      ? inspectionRequestHistory.initialRequest
-      : inspectionRequestHistory.followUpRequests[index - 1];
-    if (requestFromHistory) return requestFromHistory;
+    const requestFromHistory =
+      index === 0
+        ? inspectionRequestHistory.initialRequest
+        : inspectionRequestHistory.followUpRequests[index - 1];
+    if (requestFromHistory) {
+      return requestFromHistory;
+    }
 
-    const storedNote = String(detail?.notes || "").trim();
+    const storedNote = String(detail?.notes || '').trim();
     if (storedNote) {
       // Older records appended the Owner's request for the next inspection to
       // the previous report. Only the content before that marker belongs to
       // the current report round.
       const ownRoundNote = storedNote
-        .split(/\s*\[Owner từ chối(?: báo cáo không thể sửa)?(?:\s*-\s*Yêu cầu kiểm định lại)?\]\s*:/i)[0]
+        .split(
+          /\s*\[Owner từ chối(?: báo cáo không thể sửa)?(?:\s*-\s*Yêu cầu kiểm định lại)?\]\s*:/i,
+        )[0]
         .trim();
-      if (ownRoundNote) return ownRoundNote;
+      if (ownRoundNote) {
+        return ownRoundNote;
+      }
     }
 
-    return "";
+    return '';
   };
 
   const submitReport = async () => {
-    if (submitting) return;
-    if (reportType === "UNREPAIRABLE" && !canReportUnrepairable) {
-      await modal.alert("Không thể chọn kết luận 'Không thể sửa chữa' cho đơn đã được yêu cầu sửa lại.", "Thông báo", { variant: "warning" });
+    if (submitting) {
+      return;
+    }
+    if (reportType === 'UNREPAIRABLE' && !canReportUnrepairable) {
+      await modal.alert(
+        "Không thể chọn kết luận 'Không thể sửa chữa' cho đơn đã được yêu cầu sửa lại.",
+        'Thông báo',
+        { variant: 'warning' },
+      );
       return;
     }
     if (!reportNote.trim()) {
       await modal.alert(
-        reportType === "UNREPAIRABLE"
-          ? "Vui lòng nhập lý do đàn không thể sửa chữa."
-          : "Vui lòng nhập nội dung báo cáo.",
-        "Thông báo",
-        { variant: "warning" }
+        reportType === 'UNREPAIRABLE'
+          ? 'Vui lòng nhập lý do đàn không thể sửa chữa.'
+          : 'Vui lòng nhập nội dung báo cáo.',
+        'Thông báo',
+        { variant: 'warning' },
       );
       return;
     }
     setSubmitting(true);
     try {
       let submittedOrder = null;
-      if (reportType === "UNREPAIRABLE") {
+      if (reportType === 'UNREPAIRABLE') {
         await repairService.createDetail({
           repairOrderId: selectedTaskId,
-          repairType: "Báo cáo không thể sửa chữa",
+          repairType: 'Báo cáo không thể sửa chữa',
           description: reportNote.trim(),
           notes: currentInspectionRequest ? currentInspectionRequest.slice(0, 1000) : null,
         });
 
         try {
-          await businessPost("business-inventory/assessments", {
+          await businessPost('business-inventory/assessments', {
             instrumentId: details.instrumentId,
             repairOrderId: selectedTaskId,
             isUnrepairable: true,
@@ -1130,10 +1510,10 @@ export default function RepairTaskStaff() {
             reason: reportNote.trim(),
           });
         } catch (err) {
-          console.warn("Lỗi đồng bộ assessment:", err);
+          console.warn('Lỗi đồng bộ assessment:', err);
         }
 
-        const noteHeader = "[KẾT LUẬN KIỂM ĐỊNH: KHÔNG THỂ SỬA CHỮA]";
+        const noteHeader = '[KẾT LUẬN KIỂM ĐỊNH: KHÔNG THỂ SỬA CHỮA]';
         const baseNotes = (details.notes || '')
           .replace(/\[PHIẾU XUẤT KHO LINH KIỆN[\s\S]*?(?:<!--PICKING_SLIP_JSON:.*?-->|$)/gi, '')
           .replace(/<!--PICKING_SLIP_JSON:.*?-->/gi, '')
@@ -1145,45 +1525,59 @@ export default function RepairTaskStaff() {
 
         submittedOrder = await repairService.updateOrder(selectedTaskId, {
           technicianId: details.technicianId,
-          status: "PENDING_REVIEW",
+          status: 'PENDING_REVIEW',
           notes: newNotes,
         });
 
-        await modal.alert("Đã gửi báo cáo không thể sửa chữa lên Owner xem xét thành công!", "Thành công", { variant: "success" });
-      } else if (reportType === "NO_REPAIR_NEEDED") {
+        await modal.alert(
+          'Đã gửi báo cáo không thể sửa chữa lên Owner xem xét thành công!',
+          'Thành công',
+          { variant: 'success' },
+        );
+      } else if (reportType === 'NO_REPAIR_NEEDED') {
         await repairService.createDetail({
           repairOrderId: selectedTaskId,
-          repairType: "INSPECTION_PASS",
+          repairType: 'INSPECTION_PASS',
           description: reportNote.trim(),
-          notes: "Kết luận kiểm định: Đàn ổn định, không cần sửa chữa hoặc tân trang.",
+          notes: 'Kết luận kiểm định: Đàn ổn định, không cần sửa chữa hoặc tân trang.',
         });
 
         const conclusion = `[KẾT LUẬN KIỂM ĐỊNH: KHÔNG CẦN SỬA CHỮA HOẶC TÂN TRANG]\n${reportNote.trim()}`;
         submittedOrder = await repairService.updateOrder(selectedTaskId, {
           technicianId: details.technicianId,
-          status: "PENDING_REVIEW",
+          status: 'PENDING_REVIEW',
           notes: details.notes ? `${details.notes}\n\n${conclusion}` : conclusion,
         });
 
-        await modal.alert("Đã gửi kết luận không cần sửa chữa hoặc tân trang lên Owner xem xét!", "Thành công", { variant: "success" });
+        await modal.alert(
+          'Đã gửi kết luận không cần sửa chữa hoặc tân trang lên Owner xem xét!',
+          'Thành công',
+          { variant: 'success' },
+        );
       } else {
         submittedOrder = await repairService.submitRepairableReport(selectedTaskId, {
           description: reportNote.trim(),
           notes: currentInspectionRequest ? currentInspectionRequest.slice(0, 1000) : null,
-          items: reportParts.filter(p => p.sparePartId).map(p => ({
-            sparePartId: Number(p.sparePartId),
-            quantity: Number(p.quantity),
-          })),
+          items: reportParts
+            .filter((p) => p.sparePartId)
+            .map((p) => ({
+              sparePartId: Number(p.sparePartId),
+              quantity: Number(p.quantity),
+            })),
         });
 
-        await modal.alert("Đã lưu báo cáo và chuyển đơn sang bước sửa chữa.", "Thành công", { variant: "success" });
+        await modal.alert('Đã lưu báo cáo và chuyển đơn sang bước sửa chữa.', 'Thành công', {
+          variant: 'success',
+        });
       }
 
       try {
         const currentUser = getCurrentUser();
         const staffDisplayName = currentUser?.fullName || currentUser?.username || 'Kỹ thuật viên';
-        const instSerial = details.serialNumber || details.inventoryNumber || `#${details.instrumentId}`;
-        const instName = [details.brandName, details.modelName].filter(Boolean).join(' ') || 'Đàn piano';
+        const instSerial =
+          details.serialNumber || details.inventoryNumber || `#${details.instrumentId}`;
+        const instName =
+          [details.brandName, details.modelName].filter(Boolean).join(' ') || 'Đàn piano';
         notificationService.add({
           dedupKey: `repair_order_submitted_${selectedTaskId}_${submittedOrder?.updatedAt || new Date().toISOString()}`,
           type: 'REPAIR_ORDER_SUBMITTED',
@@ -1191,22 +1585,30 @@ export default function RepairTaskStaff() {
           title: 'Báo cáo kiểm định đơn sửa chữa mới',
           desc: `Kỹ thuật viên ${staffDisplayName} đã gửi báo cáo kiểm định cho đơn #${selectedTaskId} (${instName} - Serial: ${instSerial}). ${reportType === 'REPAIRABLE' ? 'Báo cáo đã được ghi nhận để theo dõi tiến độ.' : 'Vui lòng xem xét duyệt.'}`,
           time: 'Vừa xong',
-          data: { repairOrderId: selectedTaskId, instrumentId: details.instrumentId, serialNumber: instSerial },
+          data: {
+            repairOrderId: selectedTaskId,
+            instrumentId: details.instrumentId,
+            serialNumber: instSerial,
+          },
         });
       } catch (e) {
         console.warn('Lỗi gửi thông báo báo cáo kiểm định:', e);
       }
 
       setShowReportModal(false);
-      setReportNote("");
+      setReportNote('');
       setReportParts([]);
-      setReportType("REPAIRABLE");
+      setReportType('REPAIRABLE');
 
       await loadTasks();
       await loadTaskDetails(selectedTaskId, true);
-      if (reportType === "REPAIRABLE") await refreshMaterialStock().catch(console.error);
+      if (reportType === 'REPAIRABLE') {
+        await refreshMaterialStock().catch(console.error);
+      }
     } catch (err) {
-      await modal.alert(apiErrorMessage(err, "Không thể gửi báo cáo."), "Lỗi", { variant: "danger" });
+      await modal.alert(apiErrorMessage(err, 'Không thể gửi báo cáo.'), 'Lỗi', {
+        variant: 'danger',
+      });
     } finally {
       setSubmitting(false);
     }
@@ -1214,33 +1616,31 @@ export default function RepairTaskStaff() {
 
   const handleApproveUnrepairable = async () => {
     const confirmed = await modal.confirm({
-      title: "Xác nhận kết luận không thể sửa chữa",
-      message: "Xác nhận duyệt báo cáo không thể sửa chữa?\nĐàn này sẽ được chuyển Condition sang 'Không thể sửa chữa' và Status sang 'Chờ thanh lý'.",
-      variant: "warning",
-      confirmText: "Xác nhận duyệt",
+      title: 'Xác nhận kết luận không thể sửa chữa',
+      message:
+        "Xác nhận duyệt báo cáo không thể sửa chữa?\nĐàn này sẽ được chuyển Condition sang 'Không thể sửa chữa' và Status sang 'Chờ thanh lý'.",
+      variant: 'warning',
+      confirmText: 'Xác nhận duyệt',
     });
     if (!confirmed) {
       return;
     }
     setSubmitting(true);
     try {
-      await businessPost(
-        `business-inventory/repair-orders/${selectedTaskId}/review-unrepairable`,
-        {
-          approve: true,
-          notes: "Owner đã duyệt kết luận không thể sửa chữa.",
-        }
-      );
+      await businessPost(`business-inventory/repair-orders/${selectedTaskId}/review-unrepairable`, {
+        approve: true,
+        notes: 'Owner đã duyệt kết luận không thể sửa chữa.',
+      });
       await modal.alert(
         "Đã duyệt báo cáo thành công! Nhạc cụ đã được chuyển Condition 'Không thể sửa chữa' và Status 'Chờ thanh lý'.",
-        "Thành công",
-        { variant: "success" }
+        'Thành công',
+        { variant: 'success' },
       );
       await loadTasks();
       const updated = await repairService.getOrderById(selectedTaskId);
       setTaskDetails((prev) => ({ ...prev, [selectedTaskId]: updated }));
     } catch (err) {
-      await modal.alert(businessError(err), "Lỗi", { variant: "danger" });
+      await modal.alert(businessError(err), 'Lỗi', { variant: 'danger' });
     } finally {
       setSubmitting(false);
     }
@@ -1248,58 +1648,75 @@ export default function RepairTaskStaff() {
 
   const handleRejectUnrepairable = async () => {
     const reason = await modal.prompt({
-      title: "Yêu cầu kiểm định lại",
-      message: "Nhập lý do từ chối (yêu cầu KTV kiểm định lại):",
-      placeholder: "Lý do từ chối...",
+      title: 'Yêu cầu kiểm định lại',
+      message: 'Nhập lý do từ chối (yêu cầu KTV kiểm định lại):',
+      placeholder: 'Lý do từ chối...',
       required: true,
-      variant: "warning",
-      confirmText: "Gửi yêu cầu",
+      variant: 'warning',
+      confirmText: 'Gửi yêu cầu',
     });
-    if (reason === null) return;
+    if (reason === null) {
+      return;
+    }
     setSubmitting(true);
     try {
-      await businessPost(
-        `business-inventory/repair-orders/${selectedTaskId}/review-unrepairable`,
-        {
-          approve: false,
-          notes: reason.trim() || "Yêu cầu kỹ thuật viên kiểm định lại.",
-        }
-      );
-      await modal.alert("Đã gửi yêu cầu kiểm định lại tới kỹ thuật viên.", "Thành công", { variant: "success" });
+      await businessPost(`business-inventory/repair-orders/${selectedTaskId}/review-unrepairable`, {
+        approve: false,
+        notes: reason.trim() || 'Yêu cầu kỹ thuật viên kiểm định lại.',
+      });
+      await modal.alert('Đã gửi yêu cầu kiểm định lại tới kỹ thuật viên.', 'Thành công', {
+        variant: 'success',
+      });
       await loadTasks();
       const updated = await repairService.getOrderById(selectedTaskId);
       setTaskDetails((prev) => ({ ...prev, [selectedTaskId]: updated }));
     } catch (err) {
-      await modal.alert(businessError(err), "Lỗi", { variant: "danger" });
+      await modal.alert(businessError(err), 'Lỗi', { variant: 'danger' });
     } finally {
       setSubmitting(false);
     }
   };
 
   const onSitePendingCount = useMemo(() => {
-    return onSiteTasks.filter(t => t.parsedRepair?.status === 'Assigned').length;
+    return onSiteTasks.filter((t) => t.parsedRepair?.status === 'Assigned').length;
   }, [onSiteTasks]);
 
   const filteredOnSiteTasks = useMemo(() => {
     const term = search.toLowerCase().trim();
-    return onSiteTasks.filter(t => {
-      const matchSearch = !term ||
-        String(t.dispatchCode || '').toLowerCase().includes(term) ||
-        String(t.orderCode || '').toLowerCase().includes(term) ||
-        String(t.handoverInfo?.customerName || '').toLowerCase().includes(term) ||
-        String(t.handoverInfo?.customerPhone || '').toLowerCase().includes(term) ||
-        t.items?.some(i => `${i.serialNumber || ''} ${i.modelName || ''}`.toLowerCase().includes(term));
+    return onSiteTasks.filter((t) => {
+      const matchSearch =
+        !term ||
+        String(t.dispatchCode || '')
+          .toLowerCase()
+          .includes(term) ||
+        String(t.orderCode || '')
+          .toLowerCase()
+          .includes(term) ||
+        String(t.handoverInfo?.customerName || '')
+          .toLowerCase()
+          .includes(term) ||
+        String(t.handoverInfo?.customerPhone || '')
+          .toLowerCase()
+          .includes(term) ||
+        t.items?.some((i) =>
+          `${i.serialNumber || ''} ${i.modelName || ''}`.toLowerCase().includes(term),
+        );
 
       const repairStatus = t.parsedRepair?.status || 'Assigned';
-      const matchStatus = onSiteStatusFilter === "ALL" || repairStatus === onSiteStatusFilter;
+      const matchStatus = onSiteStatusFilter === 'ALL' || repairStatus === onSiteStatusFilter;
       return matchSearch && matchStatus;
     });
   }, [onSiteTasks, search, onSiteStatusFilter]);
 
   const selectedOnSiteTask = useMemo(() => {
-    if (!onSiteTasks.length) return null;
-    return onSiteTasks.find(t => t.onSiteTaskKey === selectedOnSiteId)
-      || onSiteTasks.find(t => t.dispatchOrderId === selectedOnSiteId && !t.isHistorical) || onSiteTasks[0];
+    if (!onSiteTasks.length) {
+      return null;
+    }
+    return (
+      onSiteTasks.find((t) => t.onSiteTaskKey === selectedOnSiteId) ||
+      onSiteTasks.find((t) => t.dispatchOrderId === selectedOnSiteId && !t.isHistorical) ||
+      onSiteTasks[0]
+    );
   }, [onSiteTasks, selectedOnSiteId]);
 
   useEffect(() => {
@@ -1308,35 +1725,61 @@ export default function RepairTaskStaff() {
   }, [selectedOnSiteTask?.onSiteTaskKey]);
 
   const selectedReturnTask = useMemo(() => {
-    if (!returnInspectionTasks.length) return null;
-    return returnInspectionTasks.find(t => t.dispatchOrderId === selectedReturnTaskId) || returnInspectionTasks[0];
+    if (!returnInspectionTasks.length) {
+      return null;
+    }
+    return (
+      returnInspectionTasks.find((t) => t.dispatchOrderId === selectedReturnTaskId) ||
+      returnInspectionTasks[0]
+    );
   }, [returnInspectionTasks, selectedReturnTaskId]);
 
   const filteredReturnInspectionTasks = useMemo(() => {
     const term = search.toLowerCase().trim();
-    return returnInspectionTasks.filter(t => {
-      const matchSearch = !term ||
-        String(t.orderCode || '').toLowerCase().includes(term) ||
-        String(t.handoverInfo?.customerName || '').toLowerCase().includes(term) ||
-        String(t.handoverInfo?.customerPhone || '').toLowerCase().includes(term) ||
+    return returnInspectionTasks.filter((t) => {
+      const matchSearch =
+        !term ||
+        String(t.orderCode || '')
+          .toLowerCase()
+          .includes(term) ||
+        String(t.handoverInfo?.customerName || '')
+          .toLowerCase()
+          .includes(term) ||
+        String(t.handoverInfo?.customerPhone || '')
+          .toLowerCase()
+          .includes(term) ||
         String(t.dispatchOrderId).includes(term) ||
-        t.items?.some(i => `${i.serialNumber || ''} ${i.modelName || ''} ${i.brandName || ''}`.toLowerCase().includes(term));
+        t.items?.some((i) =>
+          `${i.serialNumber || ''} ${i.modelName || ''} ${i.brandName || ''}`
+            .toLowerCase()
+            .includes(term),
+        );
       return matchSearch;
     });
   }, [returnInspectionTasks, search]);
 
-  const pendingReturnCount = useMemo(() =>
-    returnInspectionTasks.filter(t => t.parsedReturn?.status === 'InspectionAssigned').length,
-    [returnInspectionTasks]
+  const pendingReturnCount = useMemo(
+    () =>
+      returnInspectionTasks.filter((t) => t.parsedReturn?.status === 'InspectionAssigned').length,
+    [returnInspectionTasks],
   );
 
-  const filteredTasks = tasks.filter(t => {
+  const filteredTasks = tasks.filter((t) => {
     const term = search.trim().toLowerCase().replace(/^#/, '');
-    const matchSearch = [t.serialNumber, t.inventoryNumber, t.repairOrderId,
+    const matchSearch = [
+      t.serialNumber,
+      t.inventoryNumber,
+      t.repairOrderId,
       t.repairAssignmentId ? `SC-${t.repairAssignmentId}` : '',
-      t.sourceHandoverCode, t.sourceOutboundOrderCode, t.sourceOutboundOrderId]
-      .some(value => String(value ?? '').toLowerCase().includes(term));
-    const matchStatus = statusFilter === "ALL" || getRepairDisplayStatus(t) === statusFilter;
+      t.sourceHandoverCode,
+      t.sourceOutboundOrderCode,
+      t.sourceOutboundOrderId,
+    ].some((value) =>
+      String(value ?? '')
+        .toLowerCase()
+        .includes(term),
+    );
+    const matchStatus = statusFilter === 'ALL' || getRepairDisplayStatus(t) === statusFilter;
     return matchSearch && matchStatus;
   });
 
@@ -1344,8 +1787,11 @@ export default function RepairTaskStaff() {
     const groups = new Map();
     filteredTasks.forEach((task) => {
       const sourceId = task.sourceOutboundOrderId;
-      const key = task.repairAssignmentId ? `assignment-${task.repairAssignmentId}`
-        : sourceId ? `outbound-${sourceId}` : `repair-${task.repairOrderId}`;
+      const key = task.repairAssignmentId
+        ? `assignment-${task.repairAssignmentId}`
+        : sourceId
+          ? `outbound-${sourceId}`
+          : `repair-${task.repairOrderId}`;
       if (!groups.has(key)) {
         groups.set(key, {
           key,
@@ -1361,22 +1807,34 @@ export default function RepairTaskStaff() {
     return [...groups.values()];
   }, [filteredTasks]);
 
-  const eligibleReturns = ['ALL', 'RETURN_INSPECTION'].includes(statusFilter) ? filteredReturnInspectionTasks : [];
+  const eligibleReturns = ['ALL', 'RETURN_INSPECTION'].includes(statusFilter)
+    ? filteredReturnInspectionTasks
+    : [];
   const eligibleGroups = statusFilter !== 'RETURN_INSPECTION' ? groupedWorkshopTasks : [];
-  const listCount = taskCategory === 'ONSITE' ? filteredOnSiteTasks.length : eligibleReturns.length + eligibleGroups.length;
+  const listCount =
+    taskCategory === 'ONSITE'
+      ? filteredOnSiteTasks.length
+      : eligibleReturns.length + eligibleGroups.length;
   const pageSize = 10;
   const listPages = Math.max(1, Math.ceil(listCount / pageSize));
   const activePage = Math.min(taskPage, listPages);
   const pageStart = (activePage - 1) * pageSize;
   const pageReturns = eligibleReturns.slice(pageStart, pageStart + pageSize);
-  const pageGroups = eligibleGroups.slice(Math.max(0, pageStart - eligibleReturns.length), Math.max(0, pageStart + pageSize - eligibleReturns.length));
+  const pageGroups = eligibleGroups.slice(
+    Math.max(0, pageStart - eligibleReturns.length),
+    Math.max(0, pageStart + pageSize - eligibleReturns.length),
+  );
   const pageOnSite = filteredOnSiteTasks.slice(pageStart, pageStart + pageSize);
-  useEffect(() => { setTaskPage(1); }, [search, statusFilter, onSiteStatusFilter, taskCategory]);
+  useEffect(() => {
+    setTaskPage(1);
+  }, [search, statusFilter, onSiteStatusFilter, taskCategory]);
 
   const getTaskStatusBadge = (task) => {
     const displayStatus = getRepairDisplayStatus(task);
-    const showContinuation = task.isSourceCancelled && task.canContinueAfterCancellation
-      && !['COMPLETED', 'UNREPAIRABLE', 'REWORK_REQUESTED'].includes(displayStatus);
+    const showContinuation =
+      task.isSourceCancelled &&
+      task.canContinueAfterCancellation &&
+      !['COMPLETED', 'UNREPAIRABLE', 'REWORK_REQUESTED'].includes(displayStatus);
     return (
       <span style={{ display: 'inline-flex', gap: 6, flexWrap: 'wrap' }}>
         {(task.isSourceCancelled || task.status === 'CANCELLED') && getStatusBadge('CANCELLED')}
@@ -1386,50 +1844,82 @@ export default function RepairTaskStaff() {
       </span>
     );
   };
- 
+
   const getStatusBadge = (status) => {
     switch (status) {
-      case "PENDING":
-        return <span className="repair-status-badge pending"><Clock3 size={12} /> Chờ kiểm định</span>;
-      case "NOT_FOUND":
-        return <span className="repair-status-badge rejected"><AlertTriangle size={12} /> Không tìm thấy</span>;
-      case "INSPECTING":
-        return <span className="repair-status-badge inspecting"><Search size={12} /> Đang kiểm định</span>;
-      case "REWORK_REQUESTED":
-        return <span className="repair-status-badge inspecting"><RotateCcw size={12} /> Yêu cầu sửa lại</span>;
-      case "PENDING_REVIEW":
-        return <span className="repair-status-badge pending_review"><AlertTriangle size={12} /> Chờ xem xét</span>;
-      case "REPORT_SUBMITTED":
-        return <span className="repair-status-badge approved"><FileText size={12} /> Đã gửi báo cáo</span>;
-      case "REJECTED":
-        return <span className="repair-status-badge rejected"><X size={12} /> Từ chối</span>;
-      case "APPROVED":
-        return <span className="repair-status-badge approved"><Package size={12} /> Đã duyệt (Chờ LK)</span>;
-      case "IN_PROGRESS":
-        return <span className="repair-status-badge in_progress"><Wrench size={12} /> Đang sửa chữa</span>;
-      case "PENDING_QA":
-        return <span className="repair-status-badge pending_qa"><CheckCircle2 size={12} /> Chờ QC</span>;
-      case "COMPLETED":
-        return <span className="repair-status-badge completed"><CheckCircle2 size={12} /> Hoàn thành</span>;
-      case "UNREPAIRABLE":
-        return <span className="repair-status-badge rejected"><X size={12} /> Không thể sửa chữa</span>;
-      case "CANCELLED":
-        return <span className="repair-status-badge cancelled"><X size={12} /> Đã hủy</span>;
+      case 'PENDING':
+        return (
+          <span className="repair-status-badge pending"><Clock3 size={12} /> Chờ kiểm định</span>
+        );
+      case 'NOT_FOUND':
+        return (
+          <span className="repair-status-badge rejected"><AlertTriangle size={12} /> Không tìm thấy</span>
+        );
+      case 'INSPECTING':
+        return (
+          <span className="repair-status-badge inspecting"><Search size={12} /> Đang kiểm định</span>
+        );
+      case 'REWORK_REQUESTED':
+        return (
+          <span className="repair-status-badge inspecting"><RotateCcw size={12} /> Yêu cầu sửa lại</span>
+        );
+      case 'PENDING_REVIEW':
+        return (
+          <span className="repair-status-badge pending_review"><AlertTriangle size={12} /> Chờ xem xét</span>
+        );
+      case 'REPORT_SUBMITTED':
+        return (
+          <span className="repair-status-badge approved"><FileText size={12} /> Đã gửi báo cáo</span>
+        );
+      case 'REJECTED':
+        return (
+          <span className="repair-status-badge rejected"><X size={12} /> Từ chối</span>
+        );
+      case 'APPROVED':
+        return (
+          <span className="repair-status-badge approved"><Package size={12} /> Đã duyệt (Chờ LK)</span>
+        );
+      case 'IN_PROGRESS':
+        return (
+          <span className="repair-status-badge in_progress"><Wrench size={12} /> Đang sửa chữa</span>
+        );
+      case 'PENDING_QA':
+        return (
+          <span className="repair-status-badge pending_qa"><CheckCircle2 size={12} /> Chờ QC</span>
+        );
+      case 'COMPLETED':
+        return (
+          <span className="repair-status-badge completed"><CheckCircle2 size={12} /> Hoàn thành</span>
+        );
+      case 'UNREPAIRABLE':
+        return (
+          <span className="repair-status-badge rejected"><X size={12} /> Không thể sửa chữa</span>
+        );
+      case 'CANCELLED':
+        return (
+          <span className="repair-status-badge cancelled"><X size={12} /> Đã hủy</span>
+        );
       default:
-        return <span className="repair-status-badge">{status}</span>;
+        return (
+          <span className="repair-status-badge">{status}</span>
+        );
     }
   };
 
   const renderReturnInspectionWorkspace = () => {
-    if (!selectedReturnTask) return null;
+    if (!selectedReturnTask) {
+      return null;
+    }
     const task = selectedReturnTask;
     const ret = task.parsedReturn || {};
     const item = task.items?.[0] || {};
-    const inspectionLocation = warehouseLocations.find(location =>
-      String(location.locationId) === String(ret.inspectionLocationId));
+    const inspectionLocation = warehouseLocations.find(
+      (location) => String(location.locationId) === String(ret.inspectionLocationId),
+    );
     const inspectionLocationLabel = inspectionLocation
       ? formatInstrumentLocation(inspectionLocation)
-      : ret.inspectionLocationName || (ret.inspectionLocationId ? `Vị trí #${ret.inspectionLocationId}` : 'Chưa xác định vị trí');
+      : ret.inspectionLocationName ||
+        (ret.inspectionLocationId ? `Vị trí #${ret.inspectionLocationId}` : 'Chưa xác định vị trí');
     const purchasePrice = Number(item.purchasePrice || 0);
     const priorRepairCost = Number(item.priorRepairCost || 0);
 
@@ -1581,29 +2071,44 @@ export default function RepairTaskStaff() {
   };
 
   const ON_SITE_STATUS_FILTERS = [
-    { value: "ALL", label: "Tất cả" },
-    { value: "Assigned", label: "Chờ xuất LK" },
-    { value: "MaterialsIssued", label: "Đã xuất LK" },
-    { value: "Approved", label: "Đã duyệt kết quả" }
+    { value: 'ALL', label: 'Tất cả' },
+    { value: 'Assigned', label: 'Chờ xuất LK' },
+    { value: 'MaterialsIssued', label: 'Đã xuất LK' },
+    { value: 'Approved', label: 'Đã duyệt kết quả' },
   ];
 
   const chooseWorkshopStatus = (value) => {
     setStatusFilter(value);
-    if (value === 'RETURN_INSPECTION' && returnInspectionTasks.length > 0 && !selectedReturnTaskId) {
+    if (
+      value === 'RETURN_INSPECTION' &&
+      returnInspectionTasks.length > 0 &&
+      !selectedReturnTaskId
+    ) {
       setSelectedReturnTaskId(returnInspectionTasks[0].dispatchOrderId);
       setSelectedTaskId(null);
     }
   };
-  const mobileStatusOptions = taskCategory === 'WORKSHOP'
-    ? STATUS_FILTERS.map(filter => {
-      const count = filter.value === 'ALL' ? tasks.length + returnInspectionTasks.length
-        : filter.value === 'RETURN_INSPECTION' ? returnInspectionTasks.length
-          : tasks.filter(task => getRepairDisplayStatus(task) === filter.value).length;
-      return { value: filter.value, label: `${filter.label} (${count})` };
-    })
-    : ON_SITE_STATUS_FILTERS.map(filter => ({ value: filter.value,
-      label: `${filter.label} (${filter.value === 'ALL' ? onSiteTasks.length
-        : onSiteTasks.filter(task => (task.parsedRepair?.status || 'Assigned') === filter.value).length})` }));
+  const mobileStatusOptions =
+    taskCategory === 'WORKSHOP'
+      ? STATUS_FILTERS.map((filter) => {
+          const count =
+            filter.value === 'ALL'
+              ? tasks.length + returnInspectionTasks.length
+              : filter.value === 'RETURN_INSPECTION'
+                ? returnInspectionTasks.length
+                : tasks.filter((task) => getRepairDisplayStatus(task) === filter.value).length;
+          return { value: filter.value, label: `${filter.label} (${count})` };
+        })
+      : ON_SITE_STATUS_FILTERS.map((filter) => ({
+          value: filter.value,
+          label: `${filter.label} (${
+            filter.value === 'ALL'
+              ? onSiteTasks.length
+              : onSiteTasks.filter(
+                  (task) => (task.parsedRepair?.status || 'Assigned') === filter.value,
+                ).length
+          })`,
+        }));
 
   if (currentRole && !isRepairTechnician) {
     return null;
@@ -1772,7 +2277,7 @@ export default function RepairTaskStaff() {
               <div className="repair-task-list-container" id="technician-task-list"
                 onClick={event => {
                   const card = event.target.closest('.repair-task-item-card');
-                  if (card && card.getAttribute('aria-disabled') !== 'true' && !event.target.closest('button')) openMobileWorkspace();
+                  if (card && card.getAttribute('aria-disabled') !== 'true' && !event.target.closest('button')) { openMobileWorkspace(); }
                 }}>
                 {taskCategory === 'WORKSHOP' ? (
                   <>
@@ -1878,7 +2383,7 @@ export default function RepairTaskStaff() {
                                   role="button"
                                   tabIndex={disabled ? -1 : 0}
                                   onClick={() => {
-                                    if (disabled) return;
+                                    if (disabled) { return; }
                                     setSelectedTaskId(task.repairOrderId);
                                     setSelectedReturnTaskId(null);
                                   }}

@@ -17,8 +17,11 @@ public sealed class CompleteRepairCommandHandler
     private readonly IRepairDetailRepository _repairDetailRepository;
     private readonly IOutboundOrderRepository _outboundOrderRepository;
 
-    public CompleteRepairCommandHandler(IRepairOrderRepository repairOrderRepository, IInstrumentRepository instrumentRepository,
-        IRepairDetailRepository repairDetailRepository, IOutboundOrderRepository outboundOrderRepository,
+    public CompleteRepairCommandHandler(
+        IRepairOrderRepository repairOrderRepository,
+        IInstrumentRepository instrumentRepository,
+        IRepairDetailRepository repairDetailRepository,
+            IOutboundOrderRepository outboundOrderRepository,
         IOrderHandoverRepository? orderHandoverRepository = null)
     {
         _repairOrderRepository = repairOrderRepository;
@@ -75,11 +78,18 @@ public sealed class CompleteRepairCommandHandler
         repairOrder.CompletionDate = completionDate;
         var cancellationMarkers = new[] { RepairCancellation.CancelledMarker, RepairCancellation.ContinueMarker }
             .Where(marker => repairOrder.Notes?.Contains(marker, StringComparison.Ordinal) == true)
-            .Concat(System.Text.RegularExpressions.Regex.Matches(repairOrder.Notes ?? "", @"\[AFTER_SALES_RETURN:\d+\]").Select(match => match.Value)).ToList();
+            .Concat(System.Text.RegularExpressions.Regex
+                .Matches(repairOrder.Notes ?? "", @"\[AFTER_SALES_RETURN:\d+\]")
+                .Select(match => match.Value))
+                .ToList();
         repairOrder.Notes = request.Dto.Notes?.Trim() ?? repairOrder.Notes;
         foreach (var marker in cancellationMarkers)
+        {
             if (repairOrder.Notes?.Contains(marker, StringComparison.Ordinal) != true)
+            {
                 repairOrder.Notes = $"{repairOrder.Notes}\n{marker}";
+            }
+        }
 
         await _repairOrderRepository.UpdateAndRecalculateCostAsync(
             repairOrder,
@@ -118,8 +128,10 @@ public sealed class CompleteRepairCommandHandler
             var outbound = await _outboundOrderRepository.GetByIdAsync(linkedSummary.OutboundOrderId, cancellationToken);
             if (outbound != null)
             {
-                var activeInstrumentItems = outbound.Items.Where(item => !item.ReplacedByItemId.HasValue
-                    && item.Notes?.Contains("[REMOVED_FROM_HANDOVER]", StringComparison.Ordinal) != true).ToList();
+                var activeInstrumentItems = outbound.Items
+                    .Where(item => !item.ReplacedByItemId.HasValue
+                    && item.Notes?.Contains("[REMOVED_FROM_HANDOVER]", StringComparison.Ordinal) != true)
+                        .ToList();
                 // Hoàn tất sửa chữa chỉ xác nhận tình trạng kỹ thuật của đàn. Đây không phải
                 // kết quả nhặt/kiểm hàng của kho, vì vậy luôn để nhân viên kho tự xác nhận lại.
                 var completedRepairItem = activeInstrumentItems.FirstOrDefault(item =>

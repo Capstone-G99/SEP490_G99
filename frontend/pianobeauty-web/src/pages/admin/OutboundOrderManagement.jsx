@@ -48,23 +48,27 @@ import OutboundOrderDetailModal from './OutboundOrderDetailModal';
 import DispatchOrders from '../business/DispatchOrders';
 import './OutboundOrderManagement.css';
 
-
 const MOBILE_VIEWPORT = '(max-width: 768px)';
 const STATUS_FILTER_ID = 'outbound-status-filter';
 const FROM_DATE_FILTER_ID = 'outbound-date-from';
 const TO_DATE_FILTER_ID = 'outbound-date-to';
 
 const isFinalInspectionStatus = (status) => {
-  const value = String(status || '').trim().toLowerCase();
+  const value = String(status || '')
+    .trim()
+    .toLowerCase();
   return ['pass', 'unrepairable', 'missing', 'lost', 'damaged', 'scratched'].includes(value);
 };
 
 const hasFinalAccessoryInspection = (notes) =>
   /^\[OUTBOUND_PICKING:status=(pass|missing);available=\d+\]/i.test(String(notes || '').trim());
 
-export const isNewInstrumentCondition = condition => [
-  'new', 'mới', 'đàn mới', 'new piano',
-].includes(String(condition || '').trim().toLowerCase());
+export const isNewInstrumentCondition = (condition) =>
+  ['new', 'mới', 'đàn mới', 'new piano'].includes(
+    String(condition || '')
+      .trim()
+      .toLowerCase(),
+  );
 
 const STATUS_MAP = {
   Draft: { label: 'Bản nháp', class: 'draft' },
@@ -83,17 +87,28 @@ const STATUS_MAP = {
 };
 
 const ORDER_STATUS_LIST = [
-  'Draft', 'PendingReview', 'Assigned', 'Picking', 'Inspected', 'PendingDispatch', 'Dispatched',
-  'Completed', 'Returning', 'PartiallyReturned', 'Returned', 'Failed', 'Cancelled',
+  'Draft',
+  'PendingReview',
+  'Assigned',
+  'Picking',
+  'Inspected',
+  'PendingDispatch',
+  'Dispatched',
+  'Completed',
+  'Returning',
+  'PartiallyReturned',
+  'Returned',
+  'Failed',
+  'Cancelled',
 ].map((value) => ({ value, label: STATUS_MAP[value].label }));
 
-const effectiveOrderStatus = order => order?.returnStatus || order?.status;
+const effectiveOrderStatus = (order) => order?.returnStatus || order?.status;
 
 const PART_STATUS_LIST = [
   { value: 'WAITING_TECHNICIAN_PICKUP', label: 'Chờ repair technician nhận hàng' },
   { value: 'TECHNICIAN_PICKED', label: 'Kỹ thuật viên đã lấy hàng' },
   { value: 'CANCELLED_PART_WASTED', label: 'Hủy sửa chữa và hao hụt linh kiện' },
-  { value: 'CANCELLED_PART_RETURNED', label: 'Hủy đơn sửa chữa và hoàn hàng' }
+  { value: 'CANCELLED_PART_RETURNED', label: 'Hủy đơn sửa chữa và hoàn hàng' },
 ];
 
 const HANDOVER_STATUS_LIST = [
@@ -112,7 +127,7 @@ const HANDOVER_STATUS_LIST = [
   { value: 'PARTIALLY_RETURNED', label: 'Đã hoàn một phần' },
   { value: 'RETURNED', label: 'Hoàn hàng' },
   { value: 'FAILED', label: 'Không thành công' },
-  { value: 'CANCELLED', label: 'Đã hủy' }
+  { value: 'CANCELLED', label: 'Đã hủy' },
 ];
 
 const HANDOVER_STATUS_MAP = {
@@ -140,21 +155,32 @@ export default function OutboundOrderManagement() {
   const user = getCurrentUser();
   const currentRole = (user?.role || user?.roleCode || '').trim().toUpperCase();
   const isOwner = currentRole === 'OWNER' || currentRole === 'BUSINESS_OWNER';
-  const isStaff = currentRole === 'STAFF' || currentRole === 'WAREHOUSE_STAFF' || currentRole === 'REPAIR_TECHNICIAN';
+  const isStaff =
+    currentRole === 'STAFF' ||
+    currentRole === 'WAREHOUSE_STAFF' ||
+    currentRole === 'REPAIR_TECHNICIAN';
   const isSaleStaff = currentRole === 'SALE_STAFF' || currentRole === 'SALE';
   const isWarehouseStaff = currentRole === 'STAFF' || currentRole === 'WAREHOUSE_STAFF';
   const isRepairTechnician = currentRole === 'REPAIR_TECHNICIAN' || currentRole === 'TECHNICIAN';
   const isTaskStaff = isWarehouseStaff || isRepairTechnician;
-  const isOwnerOrAdmin = ['ADMIN', 'OWNER', 'BUSINESS_OWNER', 'MANAGER', 'WAREHOUSE_MANAGER'].includes(currentRole);
+  const isOwnerOrAdmin = [
+    'ADMIN',
+    'OWNER',
+    'BUSINESS_OWNER',
+    'MANAGER',
+    'WAREHOUSE_MANAGER',
+  ].includes(currentRole);
 
-  const defaultTab = isSaleStaff ? 'handovers' : (isOwner ? 'orders' : 'tasks');
+  const defaultTab = isSaleStaff ? 'handovers' : isOwner ? 'orders' : 'tasks';
   const activeTab = useMemo(() => {
     // if (rawTab === 'dispatch' && ['BUSINESS_OWNER', 'OWNER', 'ADMIN'].includes(currentRole)) return 'dispatch';
     if (isSaleStaff) {
       return rawTab === 'dispatch' ? 'dispatch' : 'handovers';
     }
     if (isOwner) {
-      if (rawTab === 'parts') return 'parts';
+      if (rawTab === 'parts') {
+        return 'parts';
+      }
       return 'orders';
     }
     if (isTaskStaff) {
@@ -177,7 +203,9 @@ export default function OutboundOrderManagement() {
   useEffect(() => {
     if (rawHandoverId && handovers.length > 0 && !selectedHandover) {
       const match = handovers.find((h) => String(h.orderHandoverId) === String(rawHandoverId));
-      if (match) setSelectedHandover(match);
+      if (match) {
+        setSelectedHandover(match);
+      }
     }
   }, [rawHandoverId, handovers, selectedHandover]);
 
@@ -224,19 +252,30 @@ export default function OutboundOrderManagement() {
       .then((data) => {
         if (active && Array.isArray(data)) {
           const filtered = partDetail.repairDetailId
-            ? data.filter(m => Number(m.repairDetailId) === Number(partDetail.repairDetailId))
+            ? data.filter((m) => Number(m.repairDetailId) === Number(partDetail.repairDetailId))
             : data;
           setPartDetailMaterials(filtered);
         }
       })
       .catch(() => {
-        if (active) setPartDetailMaterials([]);
+        if (active) {
+          setPartDetailMaterials([]);
+        }
       });
-    return () => { active = false; };
-  }, [partDetail?.repairOrderId, partDetail?.repairDetailId, partDetail?.isDispatchRepair, partDetail?.isWarrantyRepair]);
+    return () => {
+      active = false;
+    };
+  }, [
+    partDetail?.repairOrderId,
+    partDetail?.repairDetailId,
+    partDetail?.isDispatchRepair,
+    partDetail?.isWarrantyRepair,
+  ]);
 
   const totalPartsReturned = useMemo(() => {
-    if (!partDetail) return 0;
+    if (!partDetail) {
+      return 0;
+    }
     if (partDetail.status === 'CANCELLED_PART_RETURNED') {
       return (partDetail.items || []).reduce((s, p) => s + (Number(p.quantity) || 0), 0);
     }
@@ -253,13 +292,16 @@ export default function OutboundOrderManagement() {
         businessGet('business-inventory/spare-part-issues'),
         businessGet('business-inventory/on-site-repair-materials'),
       ]);
-      const records = [...(issues || []), ...(onSiteIssues || [])]
-        .sort((a, b) => new Date(b.outboundDate) - new Date(a.outboundDate));
+      const records = [...(issues || []), ...(onSiteIssues || [])].sort(
+        (a, b) => new Date(b.outboundDate) - new Date(a.outboundDate),
+      );
       setAllRepairMaterials(materials || []);
       setPartOrders(records);
-      setPartDetail(current => current
-        ? records.find(record => record.outboundOrderId === current.outboundOrderId) || null
-        : null);
+      setPartDetail((current) =>
+        current
+          ? records.find((record) => record.outboundOrderId === current.outboundOrderId) || null
+          : null,
+      );
     } catch (error) {
       console.error('Error loading part orders:', error);
     }
@@ -285,17 +327,37 @@ export default function OutboundOrderManagement() {
         Cancelled: 'CANCELLED',
       };
       // Older API versions may omit the inspection summary.
-      const summaries = await Promise.all((Array.isArray(outboundOrders) ? outboundOrders : []).map(async (order) => {
-        if (typeof order.allInstrumentsMissing === 'boolean' || !['Picking', 'Inspected'].includes(order.status)) return order;
-        try {
-          const detail = await outboundOrderService.getById(order.outboundOrderId);
-          const items = (detail?.items || []).filter((item) => !item.replacedByItemId && !item.removedFromHandover);
-          return { ...order, allInstrumentsMissing: items.length > 0 && items.every((item) => ['missing', 'lost'].includes(String(item.status || '').trim().toLowerCase())) };
-        } catch (error) {
-          console.error('Could not load outbound inspection details:', error);
-          return { ...order, allInstrumentsMissing: null };
-        }
-      }));
+      const summaries = await Promise.all(
+        (Array.isArray(outboundOrders) ? outboundOrders : []).map(async (order) => {
+          if (
+            typeof order.allInstrumentsMissing === 'boolean' ||
+            !['Picking', 'Inspected'].includes(order.status)
+          ) {
+            return order;
+          }
+          try {
+            const detail = await outboundOrderService.getById(order.outboundOrderId);
+            const items = (detail?.items || []).filter(
+              (item) => !item.replacedByItemId && !item.removedFromHandover,
+            );
+            return {
+              ...order,
+              allInstrumentsMissing:
+                items.length > 0 &&
+                items.every((item) =>
+                  ['missing', 'lost'].includes(
+                    String(item.status || '')
+                      .trim()
+                      .toLowerCase(),
+                  ),
+                ),
+            };
+          } catch (error) {
+            console.error('Could not load outbound inspection details:', error);
+            return { ...order, allInstrumentsMissing: null };
+          }
+        }),
+      );
       const normalized = summaries.map((order) => ({
         orderHandoverId: order.outboundOrderId,
         handoverCode: order.orderCode,
@@ -346,26 +408,41 @@ export default function OutboundOrderManagement() {
 
   useEffect(() => {
     loadOrders();
-    if (activeTab !== 'handovers') loadHandovers();
+    if (activeTab !== 'handovers') {
+      loadHandovers();
+    }
   }, [activeTab, loadOrders, loadHandovers]);
 
   useEffect(() => {
-    if (activeTab !== 'parts') return undefined;
+    if (activeTab !== 'parts') {
+      return undefined;
+    }
     let active = true;
-    repairService.getOrders()
+    repairService
+      .getOrders()
       .then((repairs) => {
-        if (!active) return;
-        setTechnicianNamesByRepair(new Map((Array.isArray(repairs) ? repairs : []).map((repair) => [
-          Number(repair.repairOrderId),
-          repair.technicianName?.trim() || repair.technicianUsername?.trim(),
-        ])));
+        if (!active) {
+          return;
+        }
+        setTechnicianNamesByRepair(
+          new Map(
+            (Array.isArray(repairs) ? repairs : []).map((repair) => [
+              Number(repair.repairOrderId),
+              repair.technicianName?.trim() || repair.technicianUsername?.trim(),
+            ]),
+          ),
+        );
       })
       .catch((cause) => console.error('Error loading repair technician names:', cause));
-    return () => { active = false; };
+    return () => {
+      active = false;
+    };
   }, [activeTab]);
 
   useEffect(() => {
-    if (activeTab !== 'parts') return undefined;
+    if (activeTab !== 'parts') {
+      return undefined;
+    }
     const refresh = () => loadPartOrders();
     const intervalId = window.setInterval(refresh, 10000);
     window.addEventListener('focus', refresh);
@@ -376,11 +453,17 @@ export default function OutboundOrderManagement() {
   }, [activeTab, loadPartOrders]);
 
   const setTab = (tab) => {
-    if (tab === 'tasks') setSearchParams({ tab: 'tasks' });
-    else if (tab === 'parts') setSearchParams({ tab: 'parts' });
-    else if (tab === 'handovers') setSearchParams({ tab: 'handovers' });
-    else if (tab === 'dispatch') setSearchParams({ tab: 'dispatch' });
-    else setSearchParams({});
+    if (tab === 'tasks') {
+      setSearchParams({ tab: 'tasks' });
+    } else if (tab === 'parts') {
+      setSearchParams({ tab: 'parts' });
+    } else if (tab === 'handovers') {
+      setSearchParams({ tab: 'handovers' });
+    } else if (tab === 'dispatch') {
+      setSearchParams({ tab: 'dispatch' });
+    } else {
+      setSearchParams({});
+    }
   };
 
   const openDetail = async (orderId) => {
@@ -391,15 +474,25 @@ export default function OutboundOrderManagement() {
       let normalized = data;
       if (['Picking', 'Inspected'].includes(data?.status)) {
         const handovers = await outboundOrderService.getOrders().catch(() => []);
-        const handover = (Array.isArray(handovers) ? handovers : [])
-          .find((item) => Number(item.outboundOrderId) === Number(orderId));
+        const handover = (Array.isArray(handovers) ? handovers : []).find(
+          (item) => Number(item.outboundOrderId) === Number(orderId),
+        );
         const handoverDetail = handover?.orderHandoverId
           ? await outboundOrderService.getById(handover.outboundOrderId).catch(() => null)
           : null;
-        const instrumentsComplete = (data.items || []).every((item) => isFinalInspectionStatus(item.status));
-        const accessoryItems = (handoverDetail?.items || []).filter((item) => item.itemType === 'ACCESSORY' || item.accessoryId);
-        const accessoriesComplete = accessoryItems.every((item) => hasFinalAccessoryInspection(item.notes));
-        normalized = { ...data, status: instrumentsComplete && accessoriesComplete ? 'Inspected' : 'Picking' };
+        const instrumentsComplete = (data.items || []).every((item) =>
+          isFinalInspectionStatus(item.status),
+        );
+        const accessoryItems = (handoverDetail?.items || []).filter(
+          (item) => item.itemType === 'ACCESSORY' || item.accessoryId,
+        );
+        const accessoriesComplete = accessoryItems.every((item) =>
+          hasFinalAccessoryInspection(item.notes),
+        );
+        normalized = {
+          ...data,
+          status: instrumentsComplete && accessoriesComplete ? 'Inspected' : 'Picking',
+        };
       }
       setDetail(normalized);
     } catch (cause) {
@@ -419,7 +512,7 @@ export default function OutboundOrderManagement() {
       });
       await loadOrders();
       if (detail && detail.outboundOrderId === order.outboundOrderId) {
-        setDetail((prev) => prev ? { ...prev, status: newStatus } : null);
+        setDetail((prev) => (prev ? { ...prev, status: newStatus } : null));
       }
     } catch (cause) {
       setError(apiErrorMessage(cause, 'Không thể cập nhật trạng thái phiếu xuất kho.'));
@@ -429,27 +522,36 @@ export default function OutboundOrderManagement() {
   };
 
   const handleConfirmRestock = async (order) => {
-    if (restockingId != null) return;
+    if (restockingId != null) {
+      return;
+    }
     const confirmed = await modal.confirm({
       title: 'Xác nhận xếp lại kho',
       message: `Xác nhận đã xếp lại các sản phẩm chờ trả kho của đơn ${order.orderCode} vào vị trí cũ?`,
       confirmText: 'Xác nhận xếp lại kho',
       variant: 'primary',
     });
-    if (!confirmed) return;
+    if (!confirmed) {
+      return;
+    }
     setRestockingId(order.outboundOrderId);
     setError('');
     try {
       await outboundOrderService.confirmRestock(order.outboundOrderId);
       notificationService.add({
-        type: 'OUTBOUND_RESTOCK_COMPLETED', role: 'OWNER',
+        type: 'OUTBOUND_RESTOCK_COMPLETED',
+        role: 'OWNER',
         title: 'Đã xếp lại đàn vào kho',
         desc: `Warehouse Staff đã xác nhận xếp lại các sản phẩm đã soạn của phiếu ${order.orderCode} về vị trí cũ.`,
         data: { outboundOrderId: order.outboundOrderId },
       });
       await loadOrders();
     } catch (cause) {
-      await modal.alert(apiErrorMessage(cause, 'Không thể xác nhận xếp lại kho.'), 'Không thể xác nhận', { variant: 'danger' });
+      await modal.alert(
+        apiErrorMessage(cause, 'Không thể xác nhận xếp lại kho.'),
+        'Không thể xác nhận',
+        { variant: 'danger' },
+      );
     } finally {
       setRestockingId(null);
     }
@@ -475,27 +577,45 @@ export default function OutboundOrderManagement() {
       const notification = isSaleStaff
         ? buildHandoverCancelledForOwnerNotification(cancelled, saleDisplayName)
         : buildHandoverCancelledNotification(cancelled);
-      if (notification) notificationService.add(notification);
+      if (notification) {
+        notificationService.add(notification);
+      }
       if (assignedOutbound?.assignedTo) {
         notificationService.add({
           dedupKey: `handover_cancelled_assignee_${handoverId}_${assignedOutbound.assignedTo}`,
-          type: 'OUTBOUND_ORDER_CANCELLED', role: 'WAREHOUSE_STAFF',
+          type: 'OUTBOUND_ORDER_CANCELLED',
+          role: 'WAREHOUSE_STAFF',
           targetUserId: assignedOutbound.assignedTo,
           targetUsername: assignedOutbound.assignedStaffName,
           title: 'Đơn xuất hàng đã bị hủy',
           desc: `Sale Staff đã hủy đơn ${beforeCancel?.handoverCode || `#${handoverId}`}. Vui lòng xử lý hàng đã soạn theo nhiệm vụ được hiển thị.`,
-          data: { outboundOrderId: assignedOutbound.outboundOrderId, handoverId: assignedOutbound.outboundOrderId },
+          data: {
+            outboundOrderId: assignedOutbound.outboundOrderId,
+            handoverId: assignedOutbound.outboundOrderId,
+          },
         });
       }
-      const technicianIds = [...new Set((assignedOutbound?.items || [])
-        .map((item) => Number(item.repairTechnicianId)).filter((id) => id > 0))];
-      technicianIds.forEach((technicianId) => notificationService.add({
-        dedupKey: `handover_cancelled_technician_${handoverId}_${technicianId}`,
-        type: 'OUTBOUND_ORDER_CANCELLED', role: 'REPAIR_TECHNICIAN', targetUserId: technicianId,
-        title: 'Đơn xuất hàng đã bị hủy',
-        desc: `Sale Staff đã hủy đơn ${beforeCancel?.handoverCode || `#${handoverId}`}. Chỉ tiếp tục các Đơn sửa đã có báo cáo kiểm định; các Đơn sửa còn lại đã được hủy.`,
-        data: { outboundOrderId: assignedOutbound?.outboundOrderId, handoverId: assignedOutbound?.outboundOrderId },
-      }));
+      const technicianIds = [
+        ...new Set(
+          (assignedOutbound?.items || [])
+            .map((item) => Number(item.repairTechnicianId))
+            .filter((id) => id > 0),
+        ),
+      ];
+      technicianIds.forEach((technicianId) =>
+        notificationService.add({
+          dedupKey: `handover_cancelled_technician_${handoverId}_${technicianId}`,
+          type: 'OUTBOUND_ORDER_CANCELLED',
+          role: 'REPAIR_TECHNICIAN',
+          targetUserId: technicianId,
+          title: 'Đơn xuất hàng đã bị hủy',
+          desc: `Sale Staff đã hủy đơn ${beforeCancel?.handoverCode || `#${handoverId}`}. Chỉ tiếp tục các Đơn sửa đã có báo cáo kiểm định; các Đơn sửa còn lại đã được hủy.`,
+          data: {
+            outboundOrderId: assignedOutbound?.outboundOrderId,
+            handoverId: assignedOutbound?.outboundOrderId,
+          },
+        }),
+      );
       await Promise.all([loadHandovers(), loadOrders()]);
     } catch (cause) {
       setError(apiErrorMessage(cause, 'Không thể hủy đơn xuất hàng.'));
@@ -505,104 +625,164 @@ export default function OutboundOrderManagement() {
   const keyword = search.trim().toLowerCase();
 
   const currentUserId = Number(user?.userId || user?.id || 0);
-  const currentUsername = String(user?.username || '').trim().toLowerCase();
+  const currentUsername = String(user?.username || '')
+    .trim()
+    .toLowerCase();
   const additionalWarehouseOrderIds = new Set(
-    notificationService.getAll()
-      .filter((notification) =>
-        notification.type === 'OUTBOUND_ORDER_ASSIGNED'
-        && notification.data?.assignmentScope === 'WAREHOUSE_PICKING'
-        && (
-          (currentUserId > 0 && Number(notification.targetUserId) === currentUserId)
-          || (currentUsername && String(notification.targetUsername || '').trim().toLowerCase() === currentUsername)
-        )
+    notificationService
+      .getAll()
+      .filter(
+        (notification) =>
+          notification.type === 'OUTBOUND_ORDER_ASSIGNED' &&
+          notification.data?.assignmentScope === 'WAREHOUSE_PICKING' &&
+          ((currentUserId > 0 && Number(notification.targetUserId) === currentUserId) ||
+            (currentUsername &&
+              String(notification.targetUsername || '')
+                .trim()
+                .toLowerCase() === currentUsername)),
       )
       .map((notification) => Number(notification.data?.outboundOrderId))
-      .filter(Number.isFinite)
+      .filter(Number.isFinite),
   );
   const taskOrders = orders.filter((item) => {
-    if (item.status === 'PendingReview') return false;
+    if (item.status === 'PendingReview') {
+      return false;
+    }
     const isPrimaryAssignee = currentUserId > 0 && Number(item.assignedTo) === currentUserId;
-    const isAdditionalWarehouseAssignee = isWarehouseStaff
-      && additionalWarehouseOrderIds.has(Number(item.outboundOrderId));
+    const isAdditionalWarehouseAssignee =
+      isWarehouseStaff && additionalWarehouseOrderIds.has(Number(item.outboundOrderId));
     return isPrimaryAssignee || isAdditionalWarehouseAssignee;
   });
   const visibleOrderItems = activeTab === 'tasks' ? taskOrders : orders;
 
   const filteredOrderItems = visibleOrderItems.filter((item) => {
-    const matchesKeyword = !keyword || String(item.orderCode || '').toLowerCase().includes(keyword)
-      || String(item.assignedStaffName || '').toLowerCase().includes(keyword)
-      || (item.repairTechnicianNames || []).some((name) => String(name).toLowerCase().includes(keyword));
+    const matchesKeyword =
+      !keyword ||
+      String(item.orderCode || '')
+        .toLowerCase()
+        .includes(keyword) ||
+      String(item.assignedStaffName || '')
+        .toLowerCase()
+        .includes(keyword) ||
+      (item.repairTechnicianNames || []).some((name) =>
+        String(name).toLowerCase().includes(keyword),
+      );
     const matchesStatus = !statusFilter || effectiveOrderStatus(item) === statusFilter;
     const outboundTime = item.issuedAt ? new Date(item.issuedAt).getTime() : null;
     const fromTime = dateFrom ? new Date(`${dateFrom}T00:00:00`).getTime() : null;
     const toTime = dateTo ? new Date(`${dateTo}T23:59:59.999`).getTime() : null;
-    return matchesKeyword && matchesStatus
-      && (fromTime === null || (outboundTime !== null && outboundTime >= fromTime))
-      && (toTime === null || (outboundTime !== null && outboundTime <= toTime));
+    return (
+      matchesKeyword &&
+      matchesStatus &&
+      (fromTime === null || (outboundTime !== null && outboundTime >= fromTime)) &&
+      (toTime === null || (outboundTime !== null && outboundTime <= toTime))
+    );
   });
 
-  const getPartTechnicianName = (item) => technicianNamesByRepair.get(Number(item.repairOrderId))
-    || item.technicianName;
+  const getPartTechnicianName = (item) =>
+    technicianNamesByRepair.get(Number(item.repairOrderId)) || item.technicianName;
 
   const filteredPartItems = partOrders.filter((item) => {
-    const matchesKeyword = !keyword
-      || String(item.orderCode || '').toLowerCase().includes(keyword)
-      || String(getPartTechnicianName(item) || '').toLowerCase().includes(keyword)
-      || String(item.technicianName || '').toLowerCase().includes(keyword)
-      || String(item.instrumentSerial || '').toLowerCase().includes(keyword)
-      || (item.items || []).some((p) => p.partName?.toLowerCase().includes(keyword));
+    const matchesKeyword =
+      !keyword ||
+      String(item.orderCode || '')
+        .toLowerCase()
+        .includes(keyword) ||
+      String(getPartTechnicianName(item) || '')
+        .toLowerCase()
+        .includes(keyword) ||
+      String(item.technicianName || '')
+        .toLowerCase()
+        .includes(keyword) ||
+      String(item.instrumentSerial || '')
+        .toLowerCase()
+        .includes(keyword) ||
+      (item.items || []).some((p) => p.partName?.toLowerCase().includes(keyword));
     const matchesStatus = !statusFilter || item.status === statusFilter;
     const outboundTime = new Date(item.outboundDate).getTime();
     const fromTime = dateFrom ? new Date(`${dateFrom}T00:00:00`).getTime() : null;
     const toTime = dateTo ? new Date(`${dateTo}T23:59:59.999`).getTime() : null;
-    return matchesKeyword && matchesStatus
-      && (fromTime === null || outboundTime >= fromTime)
-      && (toTime === null || outboundTime <= toTime);
+    return (
+      matchesKeyword &&
+      matchesStatus &&
+      (fromTime === null || outboundTime >= fromTime) &&
+      (toTime === null || outboundTime <= toTime)
+    );
   });
 
   const filteredHandoverItems = handovers.filter((item) => {
-    const matchesKeyword = !keyword
-      || String(item.handoverCode || '').toLowerCase().includes(keyword)
-      || String(item.customerName || '').toLowerCase().includes(keyword)
-      || String(item.customerPhone || '').toLowerCase().includes(keyword)
-      || String(item.saleStaffName || '').toLowerCase().includes(keyword);
-    const matchesStatus = !statusFilter
-      || (statusFilter === 'WAITING_PICKING'
-          ? (item.status === 'WAITING_PICKING' || item.status === 'OUTBOUND_CREATED')
-          : item.status === statusFilter);
+    const matchesKeyword =
+      !keyword ||
+      String(item.handoverCode || '')
+        .toLowerCase()
+        .includes(keyword) ||
+      String(item.customerName || '')
+        .toLowerCase()
+        .includes(keyword) ||
+      String(item.customerPhone || '')
+        .toLowerCase()
+        .includes(keyword) ||
+      String(item.saleStaffName || '')
+        .toLowerCase()
+        .includes(keyword);
+    const matchesStatus =
+      !statusFilter ||
+      (statusFilter === 'WAITING_PICKING'
+        ? item.status === 'WAITING_PICKING' || item.status === 'OUTBOUND_CREATED'
+        : item.status === statusFilter);
     const itemTime = new Date(item.createdAt).getTime();
     const fromTime = dateFrom ? new Date(`${dateFrom}T00:00:00`).getTime() : null;
     const toTime = dateTo ? new Date(`${dateTo}T23:59:59.999`).getTime() : null;
-    return matchesKeyword && matchesStatus
-      && (fromTime === null || itemTime >= fromTime)
-      && (toTime === null || itemTime <= toTime);
+    return (
+      matchesKeyword &&
+      matchesStatus &&
+      (fromTime === null || itemTime >= fromTime) &&
+      (toTime === null || itemTime <= toTime)
+    );
   });
 
-  const filteredItems = activeTab === 'parts'
-    ? filteredPartItems
-    : (activeTab === 'handovers' ? filteredHandoverItems : filteredOrderItems);
+  const filteredItems =
+    activeTab === 'parts'
+      ? filteredPartItems
+      : activeTab === 'handovers'
+        ? filteredHandoverItems
+        : filteredOrderItems;
 
   const totalPages = Math.max(1, Math.ceil(filteredItems.length / PAGE_SIZE));
   const items = filteredItems.slice((page - 1) * PAGE_SIZE, page * PAGE_SIZE);
 
   const outboundQuantityLabel = (order) => {
-    const handover = handovers.find((item) =>
-      String(item.outboundOrderId) === String(order.outboundOrderId)
+    const handover = handovers.find(
+      (item) => String(item.outboundOrderId) === String(order.outboundOrderId),
     );
-    if (!handover) return `${order.itemCount || 0} đàn`;
+    if (!handover) {
+      return `${order.itemCount || 0} đàn`;
+    }
 
     const instrumentCount = Number(handover.instrumentCount || 0);
     const accessoryCount = Number(handover.accessoryCount || 0);
     const parts = [`${instrumentCount} đàn`];
-    if (accessoryCount > 0) parts.push(`${accessoryCount} phụ kiện`);
+    if (accessoryCount > 0) {
+      parts.push(`${accessoryCount} phụ kiện`);
+    }
     return parts.join(' · ');
   };
 
-  useEffect(() => { setPage(1); }, [search, statusFilter, dateFrom, dateTo, activeTab]);
-  useEffect(() => { if (page > totalPages) setPage(totalPages); }, [page, totalPages]);
+  useEffect(() => {
+    setPage(1);
+  }, [search, statusFilter, dateFrom, dateTo, activeTab]);
+  useEffect(() => {
+    if (page > totalPages) {
+      setPage(totalPages);
+    }
+  }, [page, totalPages]);
 
-  const tabStatuses = activeTab === 'parts' ? PART_STATUS_LIST
-    : activeTab === 'handovers' ? HANDOVER_STATUS_LIST : ORDER_STATUS_LIST;
+  const tabStatuses =
+    activeTab === 'parts'
+      ? PART_STATUS_LIST
+      : activeTab === 'handovers'
+        ? HANDOVER_STATUS_LIST
+        : ORDER_STATUS_LIST;
   const statusOptions = [{ value: '', label: 'Tất cả' }, ...tabStatuses];
   const fromDateLabel = activeTab === 'handovers' ? 'Từ ngày gửi' : 'Từ ngày xuất';
   const toDateLabel = activeTab === 'handovers' ? 'Đến ngày gửi' : 'Đến ngày xuất';
@@ -615,7 +795,9 @@ export default function OutboundOrderManagement() {
   };
 
   const deleteOrder = async (order) => {
-    const handover = handovers.find((item) => String(item.outboundOrderId) === String(order.outboundOrderId));
+    const handover = handovers.find(
+      (item) => String(item.outboundOrderId) === String(order.outboundOrderId),
+    );
     if (handover) {
       const reason = await modal.prompt({
         title: 'Hủy đơn',
@@ -624,7 +806,9 @@ export default function OutboundOrderManagement() {
         confirmText: 'Hủy đơn',
         variant: 'danger',
       });
-      if (reason !== null) await handleCancelHandover(handover.orderHandoverId, reason);
+      if (reason !== null) {
+        await handleCancelHandover(handover.orderHandoverId, reason);
+      }
       return;
     }
     const confirmed = await modal.confirm({
@@ -633,39 +817,62 @@ export default function OutboundOrderManagement() {
       confirmText: 'Xóa đơn',
       variant: 'danger',
     });
-    if (!confirmed) return;
+    if (!confirmed) {
+      return;
+    }
     try {
       await outboundOrderService.remove(order.outboundOrderId);
       await loadOrders();
-    } catch (cause) { setError(apiErrorMessage(cause, 'Không thể xóa đơn xuất kho.')); }
+    } catch (cause) {
+      setError(apiErrorMessage(cause, 'Không thể xóa đơn xuất kho.'));
+    }
   };
 
   const formatDate = (value) => formatDateTime(value);
 
   const formatStatus = (status) => {
     const rawStatus = String(status || '').trim();
-    const matchedKey = Object.keys(STATUS_MAP).find((key) => key.toLowerCase() === rawStatus.toLowerCase());
-    const config = STATUS_MAP[matchedKey] || { label: rawStatus || 'Chưa xác định', class: 'default' };
-    return <span className={`outbound-status ${config.class}`}>{config.label}</span>;
+    const matchedKey = Object.keys(STATUS_MAP).find(
+      (key) => key.toLowerCase() === rawStatus.toLowerCase(),
+    );
+    const config = STATUS_MAP[matchedKey] || {
+      label: rawStatus || 'Chưa xác định',
+      class: 'default',
+    };
+    return (
+      <span className={`outbound-status ${config.class}`}>{config.label}</span>
+    );
   };
 
   const formatPartStatus = (status) => {
     switch (status) {
       case 'WAITING_TECHNICIAN_PICKUP':
-        return <span className="outbound-status waiting_technician_pickup">Chờ repair technician nhận hàng</span>;
+        return (
+          <span className="outbound-status waiting_technician_pickup">Chờ repair technician nhận hàng</span>
+        );
       case 'TECHNICIAN_PICKED':
-        return <span className="outbound-status technician_picked">Kỹ thuật viên đã lấy hàng</span>;
+        return (
+          <span className="outbound-status technician_picked">Kỹ thuật viên đã lấy hàng</span>
+        );
       case 'CANCELLED_PART_WASTED':
-        return <span className="outbound-status cancelled_part_wasted">Hủy sửa chữa và hao hụt linh kiện</span>;
+        return (
+          <span className="outbound-status cancelled_part_wasted">Hủy sửa chữa và hao hụt linh kiện</span>
+        );
       case 'CANCELLED_PART_RETURNED':
-        return <span className="outbound-status cancelled_part_returned">Hủy đơn sửa chữa và hoàn hàng</span>;
+        return (
+          <span className="outbound-status cancelled_part_returned">Hủy đơn sửa chữa và hoàn hàng</span>
+        );
       default:
-        return <span className="outbound-status default">{status}</span>;
+        return (
+          <span className="outbound-status default">{status}</span>
+        );
     }
   };
 
   const formatHandoverStatus = (item) => {
-    const status = String(item?.status || '').trim().toUpperCase();
+    const status = String(item?.status || '')
+      .trim()
+      .toUpperCase();
     const config = HANDOVER_STATUS_MAP[status] || {
       label: status || 'Chưa xác định',
       className: 'default',
@@ -679,22 +886,38 @@ export default function OutboundOrderManagement() {
 
   const totalCount = activeTab === 'tasks' ? taskOrders.length : orders.length;
   const statusCountSource = activeTab === 'tasks' ? taskOrders : orders;
-  const assignedCount = statusCountSource.filter((o) => ['Draft', 'PendingReview'].includes(o.status)).length;
-  const pickingCount = statusCountSource.filter((o) => ['Assigned', 'Picking'].includes(o.status)).length;
+  const assignedCount = statusCountSource.filter((o) =>
+    ['Draft', 'PendingReview'].includes(o.status),
+  ).length;
+  const pickingCount = statusCountSource.filter((o) =>
+    ['Assigned', 'Picking'].includes(o.status),
+  ).length;
   const inspectedCount = statusCountSource.filter((o) => o.status === 'Inspected').length;
-  const completedCount = statusCountSource.filter((o) => ['Completed', 'PendingDispatch', 'Dispatched'].includes(o.status)).length;
+  const completedCount = statusCountSource.filter((o) =>
+    ['Completed', 'PendingDispatch', 'Dispatched'].includes(o.status),
+  ).length;
 
-  const waitingPickupCount = partOrders.filter((p) => p.status === 'WAITING_TECHNICIAN_PICKUP').length;
+  const waitingPickupCount = partOrders.filter(
+    (p) => p.status === 'WAITING_TECHNICIAN_PICKUP',
+  ).length;
   const pickedCount = partOrders.filter((p) => p.status === 'TECHNICIAN_PICKED').length;
   const cancelledCount = partOrders.filter((p) => p.status?.startsWith('CANCELLED')).length;
 
   const pendingHandoverCount = handovers.filter((h) => h.status === 'PENDING').length;
-  const createdHandoverCount = handovers.filter((h) => h.status === 'WAITING_PICKING' || h.status === 'OUTBOUND_CREATED').length;
+  const createdHandoverCount = handovers.filter(
+    (h) => h.status === 'WAITING_PICKING' || h.status === 'OUTBOUND_CREATED',
+  ).length;
   const inspectedHandoverCount = handovers.filter((h) => h.status === 'INSPECTED').length;
-  const pendingDispatchHandoverCount = handovers.filter((h) => h.status === 'PENDING_DISPATCH').length;
-  const dispatchedHandoverCount = handovers.filter((h) => ['DISPATCHED', 'DELIVERING'].includes(h.status)).length;
+  const pendingDispatchHandoverCount = handovers.filter(
+    (h) => h.status === 'PENDING_DISPATCH',
+  ).length;
+  const dispatchedHandoverCount = handovers.filter((h) =>
+    ['DISPATCHED', 'DELIVERING'].includes(h.status),
+  ).length;
   const completedHandoverCount = handovers.filter((h) => h.status === 'COMPLETED').length;
-  const cancelledHandoverCount = handovers.filter((h) => h.status === 'CANCELLED' || h.status === 'RETURNED').length;
+  const cancelledHandoverCount = handovers.filter(
+    (h) => h.status === 'CANCELLED' || h.status === 'RETURNED',
+  ).length;
 
   return (
     <div className="personnel-layout">
@@ -1144,7 +1367,7 @@ export default function OutboundOrderManagement() {
                             <button type="button" className="danger" title="Hủy đơn có tất cả đàn không tìm thấy" aria-label={`Hủy đơn xuất hàng ${item.handoverCode}`}
                               disabled={deletingMissingOrderId != null} onClick={async () => {
                                 const reason = await modal.prompt({ title: 'Hủy đơn xuất hàng', message: `Tất cả đàn trong đơn ${item.handoverCode} đã được báo không tìm thấy. Nhập lý do hủy đơn và hoàn phụ kiện còn lại về kho.`, placeholder: 'Lý do hủy đơn xuất hàng...', required: true, confirmText: 'Hủy đơn', variant: 'danger' });
-                                if (reason === null) return;
+                                if (reason === null) { return; }
                                 setDeletingMissingOrderId(item.orderHandoverId);
                                 try {
                                   await outboundOrderService.cancelMissing(item.outboundOrderId, reason);

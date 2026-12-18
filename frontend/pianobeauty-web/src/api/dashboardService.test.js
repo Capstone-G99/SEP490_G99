@@ -3,7 +3,8 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import vm from 'node:vm';
 
-const source = fs.readFileSync(new URL('./dashboardService.js', import.meta.url), 'utf8')
+const source = fs
+  .readFileSync(new URL('./dashboardService.js', import.meta.url), 'utf8')
   .replace(/^import .*;\r?\n/gm, '')
   .replace('export default dashboardService;', 'dashboardService;');
 
@@ -32,7 +33,11 @@ test('statistics combine both receipt totals, including purchases beyond the lis
 
 test('a failed outbound request does not hide the core statistics', async () => {
   const result = await createService({
-    outboundOrderService: { getOrders: async () => { throw new Error('Outbound API unavailable'); } },
+    outboundOrderService: {
+      getOrders: async () => {
+        throw new Error('Outbound API unavailable');
+      },
+    },
   }).getStatistics();
 
   assert.equal(result.instruments.length, 2);
@@ -44,8 +49,20 @@ test('a failed outbound request does not hide the core statistics', async () => 
 test('a failed receipt counter does not hide inventory or silently become zero', async () => {
   const failure = new Error('Receipt API unavailable');
   for (const override of [
-    { receivingService: { getAll: async () => { throw failure; } } },
-    { sparePartPurchaseService: { getCount: async () => { throw failure; } } },
+    {
+      receivingService: {
+        getAll: async () => {
+          throw failure;
+        },
+      },
+    },
+    {
+      sparePartPurchaseService: {
+        getCount: async () => {
+          throw failure;
+        },
+      },
+    },
   ]) {
     const result = await createService(override).getStatistics();
     assert.equal(result.instruments.length, 2);
@@ -55,20 +72,40 @@ test('a failed receipt counter does not hide inventory or silently become zero',
 });
 
 test('empty data is successful and failed reference data falls back to empty collections', async () => {
-  const empty = await createService({ instrumentService: { getEveryItem: async () => [] },
+  const empty = await createService({
+    instrumentService: { getEveryItem: async () => [] },
     receivingService: { getAll: async () => ({ items: [], total: 0 }) },
-    sparePartPurchaseService: { getCount: async () => 0 } }).getStatistics();
+    sparePartPurchaseService: { getCount: async () => 0 },
+  }).getStatistics();
   assert.equal(empty.instruments.length, 0);
   assert.equal(empty.receivingTotal, 0);
   for (const name of ['brandService', 'instrumentModelService', 'instrumentTypeService']) {
-    const result = await createService({ [name]: { getAll: async () => { throw new Error(name); } } }).getStatistics();
-    const property = { brandService: 'brands', instrumentModelService: 'models', instrumentTypeService: 'types' }[name];
+    const result = await createService({
+      [name]: {
+        getAll: async () => {
+          throw new Error(name);
+        },
+      },
+    }).getStatistics();
+    const property = {
+      brandService: 'brands',
+      instrumentModelService: 'models',
+      instrumentTypeService: 'types',
+    }[name];
     assert.equal(result.instruments.length, 2);
     assert.equal(result[property].length, 0);
   }
 });
 
 test('inventory failure remains a page-level error', async () => {
-  await assert.rejects(createService({ instrumentService: { getEveryItem: async () => { throw new Error('Inventory unavailable'); } } }).getStatistics(),
-    { message: 'Inventory unavailable' });
+  await assert.rejects(
+    createService({
+      instrumentService: {
+        getEveryItem: async () => {
+          throw new Error('Inventory unavailable');
+        },
+      },
+    }).getStatistics(),
+    { message: 'Inventory unavailable' },
+  );
 });

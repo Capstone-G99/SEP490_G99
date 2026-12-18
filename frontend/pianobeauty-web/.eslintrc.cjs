@@ -5,11 +5,7 @@ module.exports = {
     es2022: true,
     node: true,
   },
-  extends: [
-    'eslint:recommended',
-    'plugin:react/recommended',
-    'plugin:react-hooks/recommended',
-  ],
+  extends: ['eslint:recommended', 'plugin:react/recommended', 'plugin:react-hooks/recommended'],
   ignorePatterns: ['dist/', 'node_modules/'],
   parserOptions: {
     ecmaVersion: 'latest',
@@ -36,4 +32,4 @@ module.exports = {
     'react/no-unescaped-entities': 'off',
     'react-hooks/exhaustive-deps': 'off',
   },
-}
+};

@@ -10,7 +10,9 @@ public sealed record SaveWarehouseFloorPlanCommand(WarehouseFloorPlanDocument Do
 public sealed class SaveWarehouseFloorPlanCommandHandler(IWarehouseFloorPlanRepository repository)
     : IRequestHandler<SaveWarehouseFloorPlanCommand, OperationOutcome>
 {
-    public Task<OperationOutcome> Handle(SaveWarehouseFloorPlanCommand request, CancellationToken cancellationToken)
+    public Task<OperationOutcome> Handle(
+        SaveWarehouseFloorPlanCommand request,
+        CancellationToken cancellationToken)
     {
         return repository.SaveAsync(request.Document, cancellationToken);
     }

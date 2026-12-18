@@ -7,8 +7,10 @@ export function getRepairDisplayStatus(order) {
   if (status === 'INSPECTING' && hasReworkRequest(order)) {
     return 'REWORK_REQUESTED';
   }
-  if ((status === 'APPROVED' && latestRepairType === 'REPAIRABLE')
-    || (status === 'PENDING_REVIEW' && latestRepairType === 'Báo cáo kiểm định')) {
+  if (
+    (status === 'APPROVED' && latestRepairType === 'REPAIRABLE') ||
+    (status === 'PENDING_REVIEW' && latestRepairType === 'Báo cáo kiểm định')
+  ) {
     return 'REPORT_SUBMITTED';
   }
   return status;

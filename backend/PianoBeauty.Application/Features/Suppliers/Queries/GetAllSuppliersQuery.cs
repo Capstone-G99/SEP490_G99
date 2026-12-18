@@ -16,7 +16,9 @@ public class GetAllSuppliersQueryHandler : IRequestHandler<GetAllSuppliersQuery,
         _repository = repository;
     }
 
-    public async Task<Result<IReadOnlyList<SupplierDto>>> Handle(GetAllSuppliersQuery request, CancellationToken cancellationToken = default)
+    public async Task<Result<IReadOnlyList<SupplierDto>>> Handle(
+        GetAllSuppliersQuery request,
+        CancellationToken cancellationToken = default)
     {
         IReadOnlyList<Domain.Entities.Supplier> suppliers;
 
@@ -32,16 +34,19 @@ public class GetAllSuppliersQueryHandler : IRequestHandler<GetAllSuppliersQuery,
         if (!string.IsNullOrWhiteSpace(request.Search))
         {
             var search = request.Search.Trim();
-            suppliers = suppliers.Where(s =>
+            suppliers = suppliers
+                .Where(s =>
                 (s.SupplierName != null && s.SupplierName.Contains(search, StringComparison.OrdinalIgnoreCase)) ||
                 (s.SupplierCode != null && s.SupplierCode.Contains(search, StringComparison.OrdinalIgnoreCase)) ||
                 (s.Phone != null && s.Phone.Contains(search, StringComparison.OrdinalIgnoreCase)) ||
                 (s.Email != null && s.Email.Contains(search, StringComparison.OrdinalIgnoreCase)) ||
                 (s.Address != null && s.Address.Contains(search, StringComparison.OrdinalIgnoreCase))
-            ).ToList();
+            )
+                .ToList();
         }
 
-        var dtos = suppliers.Select(s => new SupplierDto
+        var dtos = suppliers
+            .Select(s => new SupplierDto
         {
             SupplierId = s.SupplierId,
             SupplierCode = s.SupplierCode,
@@ -52,7 +57,8 @@ public class GetAllSuppliersQueryHandler : IRequestHandler<GetAllSuppliersQuery,
             Status = s.Status,
             CreatedAt = s.CreatedAt,
             UpdatedAt = s.UpdatedAt
-        }).ToList();
+        })
+            .ToList();
 
         return Result<IReadOnlyList<SupplierDto>>.Success(dtos);
     }

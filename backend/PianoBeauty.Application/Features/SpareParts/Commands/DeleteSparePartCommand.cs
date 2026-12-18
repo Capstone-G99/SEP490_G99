@@ -21,7 +21,9 @@ public sealed class DeleteSparePartCommandHandler
         CancellationToken cancellationToken)
     {
         if (!await _repository.ExistsAsync(request.Id, cancellationToken))
+        {
             return Result<bool>.Failure("Không tìm thấy linh kiện", 404);
+        }
 
         var deleted = await _repository.DeleteAsync(request.Id, cancellationToken);
         return deleted

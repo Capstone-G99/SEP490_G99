@@ -1,8 +1,12 @@
-const TOKEN_KEY = "token";
-const USER_KEY = "user";
-export const AUTH_USER_CHANGED_EVENT = "auth-user-changed";
+const TOKEN_KEY = 'token';
+const USER_KEY = 'user';
+export const AUTH_USER_CHANGED_EVENT = 'auth-user-changed';
 
-export function saveSession(accessToken, user, remember = localStorage.getItem(TOKEN_KEY) !== null) {
+export function saveSession(
+  accessToken,
+  user,
+  remember = localStorage.getItem(TOKEN_KEY) !== null,
+) {
   const storage = remember ? localStorage : sessionStorage;
   localStorage.removeItem(TOKEN_KEY);
   localStorage.removeItem(USER_KEY);
@@ -27,7 +31,7 @@ export function getAccessToken() {
 
 export function getCurrentUser() {
   try {
-    return JSON.parse(localStorage.getItem(USER_KEY) || sessionStorage.getItem(USER_KEY) || "null");
+    return JSON.parse(localStorage.getItem(USER_KEY) || sessionStorage.getItem(USER_KEY) || 'null');
   } catch {
     clearSession();
     return null;

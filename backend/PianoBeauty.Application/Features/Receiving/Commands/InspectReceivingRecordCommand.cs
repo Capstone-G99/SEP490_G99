@@ -77,7 +77,9 @@ public class InspectReceivingRecordCommandHandler
         }
 
         if (request.Dto.SkipMaterialisation)
+        {
             return Result<ReceivingRecordDto>.Failure("Luồng giao việc xếp kho đã dừng.", 409);
+        }
 
         if (!await _uow.ReceivingInspections.UserExistsAsync(
                 _currentUser.UserId.Value, cancellationToken))
@@ -215,10 +217,15 @@ public class InspectReceivingRecordCommandHandler
             if (occupiedLocationIds.Count > 0)
             {
                 var locationsById = activeLocations?.ToDictionary(location => location.LocationId);
-                var conflicts = occupiedLocationIds.OrderBy(id => id).Select(id =>
+                var conflicts = occupiedLocationIds
+                    .OrderBy(id => id)
+                    .Select(id =>
                 {
                     var location = locationsById?.GetValueOrDefault(id);
-                    if (location is null) return $"Vị trí #{id}";
+                    if (location is null)
+                    {
+                        return $"Vị trí #{id}";
+                    }
 
                     var rack = location.Rack?.Trim();
                     var slot = string.IsNullOrEmpty(rack)
@@ -261,7 +268,9 @@ public class InspectReceivingRecordCommandHandler
             }
 
             if (!request.InvoiceCompletion)
+            {
                 await ReceivingSparePartStock.ApplyAsync(_uow, record, ct);
+            }
 
             var hasFailure = lines.Any(l => l.InspectionResult == "Failed");
             inspection = new ReceivingInspection
@@ -318,7 +327,8 @@ public class InspectReceivingRecordCommandHandler
             ReceivedDate = r.ReceivedDate,
             CreatedAt = r.CreatedAt,
             UpdatedAt = r.UpdatedAt,
-            Instruments = lines.Select(i => new ReceivingInstrumentDto
+            Instruments = lines
+                .Select(i => new ReceivingInstrumentDto
             {
                 ReceivingInstrumentId = i.ReceivingInstrumentId,
                 ReceivingRecordId = i.ReceivingRecordId,
@@ -340,7 +350,8 @@ public class InspectReceivingRecordCommandHandler
                 IsRepairable = i.IsRepairable,
                 CreatedAt = i.CreatedAt,
                 UpdatedAt = i.UpdatedAt
-            }).ToList(),
+            })
+                .ToList(),
             QuantityComparisons = PianoBeauty.Application.Features.Receiving.Queries.GetReceivingRecordByIdQueryHandler.BuildQuantityComparisons(r),
             LatestInspection = latestInspection is null ? null : new ReceivingInspectionDto
             {

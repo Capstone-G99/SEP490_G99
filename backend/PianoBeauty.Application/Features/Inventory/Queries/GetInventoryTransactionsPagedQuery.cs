@@ -66,36 +66,46 @@ public class GetInventoryTransactionsPagedQueryHandler
             new PagedResult<InventoryTransactionDto>(dtos, total, page, pageSize));
     }
 
-    private static InventoryTransactionDto Map(InventoryTransaction transaction) => new()
+    private static InventoryTransactionDto Map(InventoryTransaction transaction)
     {
-        InventoryTransactionId = transaction.InventoryTransactionId,
-        InstrumentId = transaction.InstrumentId,
-        InventoryNumber = transaction.Instrument?.InventoryNumber ?? string.Empty,
-        TransactionType = transaction.TransactionType,
-        FromLocationId = transaction.FromLocationId,
-        FromLocationCode = transaction.FromLocation?.LocationCode,
-        FromLocationLabel = FormatLocationLabel(transaction.FromLocation),
-        ToLocationId = transaction.ToLocationId,
-        ToLocationCode = transaction.ToLocation?.LocationCode,
-        ToLocationLabel = FormatLocationLabel(transaction.ToLocation),
-        ReferenceType = transaction.ReferenceType,
-        ReferenceId = transaction.ReferenceId,
-        PerformedBy = transaction.PerformedBy,
-        PerformedByUsername = transaction.PerformedByUser?.Username,
-        PerformedByFullName = transaction.PerformedByUser?.FullName,
-        TransactionDate = transaction.TransactionDate,
-        Notes = transaction.Notes
-    };
+        return new()
+        {
+            InventoryTransactionId = transaction.InventoryTransactionId,
+            InstrumentId = transaction.InstrumentId,
+            InventoryNumber = transaction.Instrument?.InventoryNumber ?? string.Empty,
+            TransactionType = transaction.TransactionType,
+            FromLocationId = transaction.FromLocationId,
+            FromLocationCode = transaction.FromLocation?.LocationCode,
+            FromLocationLabel = FormatLocationLabel(transaction.FromLocation),
+            ToLocationId = transaction.ToLocationId,
+            ToLocationCode = transaction.ToLocation?.LocationCode,
+            ToLocationLabel = FormatLocationLabel(transaction.ToLocation),
+            ReferenceType = transaction.ReferenceType,
+            ReferenceId = transaction.ReferenceId,
+            PerformedBy = transaction.PerformedBy,
+            PerformedByUsername = transaction.PerformedByUser?.Username,
+            PerformedByFullName = transaction.PerformedByUser?.FullName,
+            TransactionDate = transaction.TransactionDate,
+            Notes = transaction.Notes
+        };
+    }
 
     private static string? FormatLocationLabel(WarehouseLocation? location)
     {
-        if (location is null) return null;
+        if (location is null)
+        {
+            return null;
+        }
+
         var rack = location.Rack?.Trim();
         if (!string.IsNullOrEmpty(rack) && !rack.StartsWith("Ô", StringComparison.OrdinalIgnoreCase)
             && string.Equals(location.LocationType, "INSTRUMENT", StringComparison.OrdinalIgnoreCase))
+        {
             rack = $"Ô {rack}";
+        }
+
         var label = string.Join(" › ", new[] { location.Zone?.Trim(), location.Aisle?.Trim(), rack }
-            .Where(value => !string.IsNullOrWhiteSpace(value)));
+                    .Where(value => !string.IsNullOrWhiteSpace(value)));
         return label.Length > 0 ? label : location.LocationName ?? location.LocationCode;
     }
 }

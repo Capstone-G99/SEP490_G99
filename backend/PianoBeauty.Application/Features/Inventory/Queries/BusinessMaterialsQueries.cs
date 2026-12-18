@@ -10,8 +10,10 @@ public sealed record GetRepairMaterialRequestsQuery() : IRequest<Result<Business
 public sealed class GetRepairMaterialRequestsQueryHandler(IBusinessInventoryRepository repository)
     : IRequestHandler<GetRepairMaterialRequestsQuery, Result<BusinessInventoryResponseDto>>
 {
-    public Task<Result<BusinessInventoryResponseDto>> Handle(GetRepairMaterialRequestsQuery request, CancellationToken ct) =>
-        repository.GetRepairMaterialRequestsAsync(ct);
+    public Task<Result<BusinessInventoryResponseDto>> Handle(GetRepairMaterialRequestsQuery request, CancellationToken ct)
+    {
+        return repository.GetRepairMaterialRequestsAsync(ct);
+    }
 }
 
 public sealed record GetRepairReviewQuery(long Id) : IRequest<Result<BusinessInventoryResponseDto>>;
@@ -19,8 +21,10 @@ public sealed record GetRepairReviewQuery(long Id) : IRequest<Result<BusinessInv
 public sealed class GetRepairReviewQueryHandler(IBusinessInventoryRepository repository)
     : IRequestHandler<GetRepairReviewQuery, Result<BusinessInventoryResponseDto>>
 {
-    public Task<Result<BusinessInventoryResponseDto>> Handle(GetRepairReviewQuery request, CancellationToken ct) =>
-        repository.GetRepairReviewAsync(request.Id, ct);
+    public Task<Result<BusinessInventoryResponseDto>> Handle(GetRepairReviewQuery request, CancellationToken ct)
+    {
+        return repository.GetRepairReviewAsync(request.Id, ct);
+    }
 }
 
 public sealed record GetRepairMaterialsQuery(long? RepairOrderId, bool IsTechnician) : IRequest<Result<BusinessInventoryResponseDto>>;
@@ -28,8 +32,10 @@ public sealed record GetRepairMaterialsQuery(long? RepairOrderId, bool IsTechnic
 public sealed class GetRepairMaterialsQueryHandler(IBusinessInventoryRepository repository)
     : IRequestHandler<GetRepairMaterialsQuery, Result<BusinessInventoryResponseDto>>
 {
-    public Task<Result<BusinessInventoryResponseDto>> Handle(GetRepairMaterialsQuery request, CancellationToken ct) =>
-        repository.GetRepairMaterialsAsync(request.RepairOrderId, request.IsTechnician, ct);
+    public Task<Result<BusinessInventoryResponseDto>> Handle(GetRepairMaterialsQuery request, CancellationToken ct)
+    {
+        return repository.GetRepairMaterialsAsync(request.RepairOrderId, request.IsTechnician, ct);
+    }
 }
 
 public sealed record GetOnSiteRepairMaterialsQuery(bool IsTechnician) : IRequest<Result<BusinessInventoryResponseDto>>;
@@ -37,8 +43,10 @@ public sealed record GetOnSiteRepairMaterialsQuery(bool IsTechnician) : IRequest
 public sealed class GetOnSiteRepairMaterialsQueryHandler(IBusinessInventoryRepository repository)
     : IRequestHandler<GetOnSiteRepairMaterialsQuery, Result<BusinessInventoryResponseDto>>
 {
-    public Task<Result<BusinessInventoryResponseDto>> Handle(GetOnSiteRepairMaterialsQuery request, CancellationToken ct) =>
-        repository.GetOnSiteRepairMaterialsAsync(request.IsTechnician, ct);
+    public Task<Result<BusinessInventoryResponseDto>> Handle(GetOnSiteRepairMaterialsQuery request, CancellationToken ct)
+    {
+        return repository.GetOnSiteRepairMaterialsAsync(request.IsTechnician, ct);
+    }
 }
 
 public sealed record GetSparePartIssuesQuery(bool IsTechnician) : IRequest<Result<BusinessInventoryResponseDto>>;
@@ -46,6 +54,8 @@ public sealed record GetSparePartIssuesQuery(bool IsTechnician) : IRequest<Resul
 public sealed class GetSparePartIssuesQueryHandler(IBusinessInventoryRepository repository)
     : IRequestHandler<GetSparePartIssuesQuery, Result<BusinessInventoryResponseDto>>
 {
-    public Task<Result<BusinessInventoryResponseDto>> Handle(GetSparePartIssuesQuery request, CancellationToken ct) =>
-        repository.GetSparePartIssuesAsync(request.IsTechnician, ct);
+    public Task<Result<BusinessInventoryResponseDto>> Handle(GetSparePartIssuesQuery request, CancellationToken ct)
+    {
+        return repository.GetSparePartIssuesAsync(request.IsTechnician, ct);
+    }
 }

@@ -28,11 +28,20 @@ public sealed class AuthController : ControllerBase
     public async Task<IActionResult> GetMe(CancellationToken cancellationToken)
     {
         if (!_currentUser.IsAuthenticated || _currentUser.UserId is null)
+        {
             return Unauthorized();
+        }
 
         var user = await _mediator.Send(new GetCurrentProfileQuery(_currentUser.UserId.Value), cancellationToken);
         return user is null
-            ? NotFound(new { error = new { code = "AUTH_ERROR", message = "Không tìm thấy người dùng" } })
+            ? NotFound(new
+            {
+                error = new
+                {
+                    code = "AUTH_ERROR",
+                    message = "Không tìm thấy người dùng"
+                }
+            })
             : Ok(user);
     }
 
@@ -45,7 +54,14 @@ public sealed class AuthController : ControllerBase
         var result = await _mediator.Send(new UpdateOwnProfileCommand(dto), cancellationToken);
         return result.IsSuccess
             ? Ok(result.Data)
-            : StatusCode(result.StatusCode, new { error = new { code = "PROFILE_ERROR", message = result.Error } });
+            : StatusCode(result.StatusCode, new
+            {
+                error = new
+                {
+                    code = "PROFILE_ERROR",
+                    message = result.Error
+                }
+            });
     }
 
     [HttpPost("change-password")]
@@ -55,8 +71,18 @@ public sealed class AuthController : ControllerBase
     {
         var result = await _mediator.Send(new ChangeOwnPasswordCommand(dto), cancellationToken);
         return result.IsSuccess
-            ? Ok(new { message = "Đổi mật khẩu thành công" })
-            : StatusCode(result.StatusCode, new { error = new { code = "PASSWORD_ERROR", message = result.Error } });
+            ? Ok(new
+            {
+                message = "Đổi mật khẩu thành công"
+            })
+            : StatusCode(result.StatusCode, new
+            {
+                error = new
+                {
+                    code = "PASSWORD_ERROR",
+                    message = result.Error
+                }
+            });
     }
 
     [AllowAnonymous]
@@ -83,7 +109,9 @@ public sealed class AuthController : ControllerBase
     }
     [AllowAnonymous]
     [HttpPost("forgot-password")]
-    public async Task<IActionResult> ForgotPassword([FromBody] ForgotPasswordRequestDto dto, CancellationToken cancellationToken)
+    public async Task<IActionResult> ForgotPassword(
+        [FromBody] ForgotPasswordRequestDto dto,
+        CancellationToken cancellationToken)
     {
         var result = await _mediator.Send(new RequestPasswordResetCommand(dto.Email), cancellationToken);
         return result.IsSuccess ? Ok(result.Data) : StatusCode(result.StatusCode, result.Error);
@@ -95,7 +123,17 @@ public sealed class AuthController : ControllerBase
     {
         var result = await _mediator.Send(new ResetPasswordWithTokenCommand(dto), cancellationToken);
         return result.IsSuccess
-            ? Ok(new { message = "Đặt lại mật khẩu thành công" })
-            : StatusCode(result.StatusCode, new { error = new { code = "RESET_PASSWORD_ERROR", message = result.Error } });
+            ? Ok(new
+            {
+                message = "Đặt lại mật khẩu thành công"
+            })
+            : StatusCode(result.StatusCode, new
+            {
+                error = new
+                {
+                    code = "RESET_PASSWORD_ERROR",
+                    message = result.Error
+                }
+            });
     }
 }

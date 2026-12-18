@@ -13,4 +13,3 @@ public class InstrumentStatsDto
     public int Lost { get; set; }
     public IReadOnlyList<string> Statuses { get; set; } = Array.Empty<string>();
 }
-

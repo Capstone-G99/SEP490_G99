@@ -4,7 +4,10 @@ import { deleteReadNotifications, readDeletedNotificationKeys } from './deletedN
 
 function storage() {
   const values = new Map();
-  return { getItem: key => values.get(key) ?? null, setItem: (key, value) => values.set(key, value) };
+  return {
+    getItem: (key) => values.get(key) ?? null,
+    setItem: (key, value) => values.set(key, value),
+  };
 }
 
 test('only deletes read notifications and keeps deletions specific to each account', () => {

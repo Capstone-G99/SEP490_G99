@@ -19,7 +19,10 @@ public sealed class InboundDocumentWorkflowTests
         await using var db = new PianoBeautyDbContext(options);
         db.Instruments.Add(new Instrument
         {
-            InventoryNumber = "INV-PIANO", SerialNumber = "JALMO2192", Condition = "Used", Status = "Available"
+            InventoryNumber = "INV-PIANO",
+            SerialNumber = "JALMO2192",
+            Condition = "Used",
+            Status = "Available"
         });
         await db.SaveChangesAsync();
 
@@ -32,7 +35,8 @@ public sealed class InboundDocumentWorkflowTests
             conflicts.Select(conflict => conflict.Code));
         var contract = new SalesContractDto
         {
-            ContractNo = "SC-CONFLICT", SellerName = "Supplier A",
+            ContractNo = "SC-CONFLICT",
+            SellerName = "Supplier A",
             ItemsJson = """[{"modelNo":"U3","serialNo":" jalmo2192 "},{"serialNo":"0002"},{"serialNo":"0002"}]"""
         };
         var rejected = Assert.IsType<ContractSerialConflictResult>(await save.Handle(new(contract), default));
@@ -51,7 +55,9 @@ public sealed class InboundDocumentWorkflowTests
 
         var invoice = await new SaveCommercialInvoiceCommandHandler(documents).Handle(new(new CommercialInvoiceDto
         {
-            InvoiceNo = "INV-VALID", ContractNo = contract.ContractNo, ContractId = created.Data!.ContractId
+            InvoiceNo = "INV-VALID",
+            ContractNo = contract.ContractNo,
+            ContractId = created.Data!.ContractId
         }), default);
         Assert.Equal(201, invoice.StatusCode);
         Assert.Single(await db.Instruments.ToListAsync());
@@ -81,7 +87,9 @@ public sealed class InboundDocumentWorkflowTests
         var import = new SaveCommercialInvoiceCommandHandler(documents);
         var invoice = await import.Handle(new(new CommercialInvoiceDto
         {
-            InvoiceNo = "INV-1", ContractNo = contract.ContractNo, ContractId = created.Data.ContractId
+            InvoiceNo = "INV-1",
+            ContractNo = contract.ContractNo,
+            ContractId = created.Data.ContractId
         }), ct);
         Assert.Equal(201, invoice.StatusCode);
         var open = await new UpdateInvoiceStatusHandler(documents).Handle(new("INV-1", "AwaitingReceiving", null), ct);

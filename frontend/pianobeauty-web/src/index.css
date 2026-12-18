@@ -109,7 +109,9 @@ option {
 }
 
 @media (prefers-reduced-motion: reduce) {
-  :where(button) { transition: none; }
+  :where(button) {
+    transition: none;
+  }
 }
 
 /* Export actions: muted colors distinguish file types without competing with primary actions. */
@@ -137,7 +139,9 @@ button.export-file-button.export-file-blue:hover:not(:disabled) {
   border-color: #a5b4fc !important;
 }
 
-button.export-file-button > svg { flex-shrink: 0; }
+button.export-file-button > svg {
+  flex-shrink: 0;
+}
 
 .back-action-button {
   display: inline-flex;
@@ -158,7 +162,9 @@ button.export-file-button > svg { flex-shrink: 0; }
   color: #1e293b !important;
 }
 
-.back-action-button > svg { flex-shrink: 0; }
+.back-action-button > svg {
+  flex-shrink: 0;
+}
 
 @media (max-width: 768px) {
   /* Keep two adjacent actions together on phones, with the back action first. */
@@ -189,8 +195,13 @@ button.export-file-button > svg { flex-shrink: 0; }
   }
 
   :is(div, footer, section):has(> button.back-action-button):has(> button:nth-child(1)):has(> button:nth-child(2)):not(:has(> :nth-child(3))) > .back-action-button,
-  .sc-document-header-actions > .back-action-button { order: -1; }
+  .sc-document-header-actions > .back-action-button {
+    order: -1;
+  }
 
-  .sc-document-header-actions > .sc-doc-export-menu > button { width: 100%; justify-content: center; }
+  .sc-document-header-actions > .sc-doc-export-menu > button {
+    width: 100%;
+    justify-content: center;
+  }
 }
 

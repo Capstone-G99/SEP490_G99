@@ -28,22 +28,30 @@ public sealed class AddReceivingQuantityEntryCommandHandler
         CancellationToken cancellationToken)
     {
         if (!_currentUser.IsAuthenticated || _currentUser.UserId is null)
+        {
             return Result<ReceivingRecordDto>.Failure("Chưa đăng nhập", 401);
+        }
 
         var record = await _uow.ReceivingRecords.GetByIdWithDetailsAsync(
             request.ReceivingRecordId, cancellationToken);
         if (record is null)
+        {
             return Result<ReceivingRecordDto>.Failure("Không tìm thấy phiếu nhập", 404);
+        }
 
         if (record.Status is not ("Draft" or "Inspecting"))
+        {
             return Result<ReceivingRecordDto>.Failure("Phiếu nhập không còn ở trạng thái kiểm hàng", 409);
+        }
 
         WarehouseLocation? location = null;
         if (request.Dto.LocationId.HasValue)
         {
             location = await _uow.WarehouseLocations.GetByIdAsync(request.Dto.LocationId.Value);
             if (location is null || !location.IsActive)
+            {
                 return Result<ReceivingRecordDto>.Failure("Vị trí lưu kho không hợp lệ", 400);
+            }
         }
 
         BatchItem? batchItem = null;
@@ -59,7 +67,9 @@ public sealed class AddReceivingQuantityEntryCommandHandler
             batchItem = record.Batch?.BatchItems.FirstOrDefault(
                 item => item.BatchItemId == request.Dto.BatchItemId.Value);
             if (batchItem is null)
+            {
                 return Result<ReceivingRecordDto>.Failure("Sản phẩm không thuộc PO của phiếu nhập này", 404);
+            }
 
             instrumentTypeId = batchItem.InstrumentTypeId;
             modelId = batchItem.ModelId;
@@ -88,17 +98,28 @@ public sealed class AddReceivingQuantityEntryCommandHandler
             var instName = request.Dto.InstrumentName?.Trim();
 
             if (string.IsNullOrWhiteSpace(instName))
+            {
                 instName = modelName;
+            }
 
             InstrumentType? type = null;
             if (request.Dto.InstrumentTypeId.GetValueOrDefault() > 0)
+            {
                 type = await _uow.InstrumentTypes.GetByIdAsync(request.Dto.InstrumentTypeId!.Value);
+            }
+
             if (type is null && !string.IsNullOrWhiteSpace(typeName))
+            {
                 type = await _uow.InstrumentTypes.GetByNameAsync(typeName);
+            }
+
             if (type is null)
             {
                 if (string.IsNullOrWhiteSpace(typeName))
+                {
                     return Result<ReceivingRecordDto>.Failure("Vui lòng nhập Loại đàn cho sản phẩm ngoài PO", 400);
+                }
+
                 type = await _uow.InstrumentTypes.AddAsync(new InstrumentType
                 {
                     TypeName = typeName,
@@ -109,7 +130,10 @@ public sealed class AddReceivingQuantityEntryCommandHandler
 
             InstrumentModel? model = null;
             if (request.Dto.ModelId.GetValueOrDefault() > 0)
+            {
                 model = await _uow.InstrumentModels.GetByIdAsync(request.Dto.ModelId!.Value);
+            }
+
             if (model is null && !string.IsNullOrWhiteSpace(modelName))
             {
                 var existingModels = await _uow.InstrumentModels.GetByTypeIdAsync(type.InstrumentTypeId);
@@ -118,7 +142,10 @@ public sealed class AddReceivingQuantityEntryCommandHandler
             if (model is null)
             {
                 if (string.IsNullOrWhiteSpace(modelName))
+                {
                     return Result<ReceivingRecordDto>.Failure("Vui lòng nhập Model cho sản phẩm ngoài PO", 400);
+                }
+
                 var defaultBrand = (await _uow.Brands.GetAllAsync()).FirstOrDefault();
                 model = await _uow.InstrumentModels.AddAsync(new InstrumentModel
                 {
@@ -131,7 +158,9 @@ public sealed class AddReceivingQuantityEntryCommandHandler
             }
 
             if (string.IsNullOrWhiteSpace(instName))
+            {
                 instName = model.ModelName;
+            }
 
             instrumentTypeId = type.InstrumentTypeId;
             modelId = model.ModelId;
@@ -235,8 +264,8 @@ public sealed class AddReceivingQuantityEntryCommandHandler
             {
                 for (var index = 0; index < request.Dto.Quantity; index++)
                 {
-                    var itemDetail = request.Dto.Items != null && request.Dto.Items.Count > index 
-                        ? request.Dto.Items[index] 
+                    var itemDetail = request.Dto.Items != null && request.Dto.Items.Count > index
+                        ? request.Dto.Items[index]
                         : null;
 
                     var notes = new[]

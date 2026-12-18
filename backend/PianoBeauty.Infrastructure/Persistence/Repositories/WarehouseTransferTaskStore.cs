@@ -17,9 +17,13 @@ public sealed class WarehouseTransferTaskStore(PianoBeautyDbContext db, IWebHost
     private readonly string legacyPath = Path.Combine(environment.ContentRootPath, "App_Data", "warehouse-transfer-tasks.json");
     private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web);
 
-    public async Task<T> ReadAsync<T>(Func<List<WarehouseTransferTask>, Task<T>> action, CancellationToken ct = default)
+    public async Task<T> ReadAsync<T>(
+        Func<List<WarehouseTransferTask>, Task<T>> action,
+        CancellationToken ct = default)
     {
-        var record = await db.OperationalStates.AsNoTracking().SingleOrDefaultAsync(x => x.StateKey == StateKey, ct);
+        var record = await db.OperationalStates
+            .AsNoTracking()
+            .SingleOrDefaultAsync(x => x.StateKey == StateKey, ct);
         var tasks = record is not null
             ? JsonSerializer.Deserialize<List<WarehouseTransferTask>>(record.PayloadJson, Json) ?? []
             : File.Exists(legacyPath)
@@ -28,28 +32,40 @@ public sealed class WarehouseTransferTaskStore(PianoBeautyDbContext db, IWebHost
         return await action(tasks);
     }
 
-    public async Task<T> Access<T>(Func<List<WarehouseTransferTask>, Task<T>> action, bool save = false,
-        bool atomic = false, CancellationToken ct = default)
+    public async Task<T> Access<T>(
+        Func<List<WarehouseTransferTask>, Task<T>> action,
+        bool save = false,
+        bool atomic = false,
+            CancellationToken ct = default)
     {
         await Gate.WaitAsync(ct);
         try
         {
-            if (!atomic || !db.Database.IsRelational()) return await AccessCore(action, save, ct);
-            return await db.Database.CreateExecutionStrategy().ExecuteAsync(async () =>
+            if (!atomic || !db.Database.IsRelational())
             {
-                db.ChangeTracker.Clear();
-                await using var transaction = await db.Database.BeginTransactionAsync(IsolationLevel.ReadCommitted, ct);
-                var result = await AccessCore(action, save, ct);
-                await transaction.CommitAsync(ct);
-                return result;
-            });
+                return await AccessCore(action, save, ct);
+            }
+
+            return await db.Database.CreateExecutionStrategy().ExecuteAsync(async () =>
+                        {
+                            db.ChangeTracker.Clear();
+                            await using var transaction = await db.Database.BeginTransactionAsync(IsolationLevel.ReadCommitted, ct);
+                            var result = await AccessCore(action, save, ct);
+                            await transaction.CommitAsync(ct);
+                            return result;
+                        });
         }
         finally { Gate.Release(); }
     }
 
-    private async Task<T> AccessCore<T>(Func<List<WarehouseTransferTask>, Task<T>> action, bool save, CancellationToken ct)
+    private async Task<T> AccessCore<T>(
+        Func<List<WarehouseTransferTask>, Task<T>> action,
+        bool save,
+        CancellationToken ct)
     {
-        var record = await db.OperationalStates.AsTracking().SingleOrDefaultAsync(x => x.StateKey == StateKey, ct);
+        var record = await db.OperationalStates
+            .AsTracking()
+            .SingleOrDefaultAsync(x => x.StateKey == StateKey, ct);
         var tasks = record is not null
             ? JsonSerializer.Deserialize<List<WarehouseTransferTask>>(record.PayloadJson, Json) ?? []
             : File.Exists(legacyPath)
@@ -78,35 +94,83 @@ public sealed class WarehouseTransferTask
     public string TaskId { get; set; } = "";
     public string Type { get; set; } = "LIQUIDATION_TRANSFER";
     public string TypeLabel { get; set; } = "Điều chuyển thanh lý";
-    public long InstrumentId { get; set; }
+    public long InstrumentId
+    {
+        get; set;
+    }
     public string InventoryNumber { get; set; } = "";
     public string SerialNumber { get; set; } = "";
     public string InstrumentName { get; set; } = "";
-    public long? FromLocationId { get; set; }
+    public long? FromLocationId
+    {
+        get; set;
+    }
     public string FromLocationLabel { get; set; } = "";
-    public long ToLocationId { get; set; }
+    public long ToLocationId
+    {
+        get; set;
+    }
     public string ToLocationLabel { get; set; } = "";
     public string ToLocationCode { get; set; } = "";
-    public long AssignedStaffId { get; set; }
+    public long AssignedStaffId
+    {
+        get; set;
+    }
     public string AssignedStaffName { get; set; } = "";
     public string AssignedStaffUsername { get; set; } = "";
-    public long AssignedById { get; set; }
+    public long AssignedById
+    {
+        get; set;
+    }
     public string AssignedBy { get; set; } = "";
-    public DateTime AssignedAt { get; set; }
-    public DateTimeOffset? Deadline { get; set; }
-    public string? ArrangementMode { get; set; }
-    public string? RequestId { get; set; }
+    public DateTime AssignedAt
+    {
+        get; set;
+    }
+    public DateTimeOffset? Deadline
+    {
+        get; set;
+    }
+    public string? ArrangementMode
+    {
+        get; set;
+    }
+    public string? RequestId
+    {
+        get; set;
+    }
     public List<WarehouseArrangementMove> Moves { get; set; } = [];
     public string Status { get; set; } = "Pending";
     public string Notes { get; set; } = "";
     public string PreviousStatus { get; set; } = "";
     public string PreviousCondition { get; set; } = "";
-    public long? PreviousLocationId { get; set; }
-    public DateTime? CompletedAt { get; set; }
-    public long? CompletedByStaffId { get; set; }
-    public string? CompletedBy { get; set; }
-    public string? CompletionNotes { get; set; }
-    public DateTime? CancelledAt { get; set; }
-    public string? CancelledBy { get; set; }
+    public long? PreviousLocationId
+    {
+        get; set;
+    }
+    public DateTime? CompletedAt
+    {
+        get; set;
+    }
+    public long? CompletedByStaffId
+    {
+        get; set;
+    }
+    public string? CompletedBy
+    {
+        get; set;
+    }
+    public string? CompletionNotes
+    {
+        get; set;
+    }
+    public DateTime? CancelledAt
+    {
+        get; set;
+    }
+    public string? CancelledBy
+    {
+        get; set;
+    }
     public bool ServerBacked => true;
 }

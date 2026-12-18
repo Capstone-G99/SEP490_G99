@@ -38,18 +38,39 @@ public static class DevelopmentDataSeeder
         new(PermissionCodes.MasterDataWrite, "Write master data", "Create, update and delete master data"),
         new(PermissionCodes.InventoryRead, "Read inventory", "View instruments and inventory records"),
         new(PermissionCodes.InventoryWrite, "Write inventory", "Create, update and delete inventory records"),
-        new(PermissionCodes.InventoryAdjustApprove, "Approve stock adjustments", "Approve or reject one-off stock adjustments (UC-66, UC-67)"),
+        new(
+            PermissionCodes.InventoryAdjustApprove,
+            "Approve stock adjustments",
+            "Approve or reject one-off stock adjustments (UC-66, UC-67)"),
         new(PermissionCodes.InspectionRead, "Read inspections", "View inspection records and inspection items"),
-        new(PermissionCodes.InspectionWrite, "Write inspections", "Create and update inspection records and items"),
+        new(
+            PermissionCodes.InspectionWrite,
+            "Write inspections",
+            "Create and update inspection records and items"),
         new(PermissionCodes.RepairRead, "Read repairs", "View repair orders and repair details"),
         new(PermissionCodes.RepairWrite, "Write repairs", "Create and update repair orders and repair details"),
-        new(PermissionCodes.RepairComplete, "Complete repairs", "Complete repair orders and recalculate instrument cost"),
+        new(
+            PermissionCodes.RepairComplete,
+            "Complete repairs",
+            "Complete repair orders and recalculate instrument cost"),
         new(PermissionCodes.UserManage, "Manage users", "Create, update, deactivate and assign roles to users"),
-        new(PermissionCodes.RoleManage, "Manage roles", "Create, update and delete roles and their permissions"),
+        new(
+            PermissionCodes.RoleManage,
+            "Manage roles",
+            "Create, update and delete roles and their permissions"),
         new(PermissionCodes.PermissionManage, "Manage permissions", "Create, update and delete permissions"),
-        new(PermissionCodes.SparePartNoteManage, "Manage spare-part notes", "Create, update and delete Spare Part notes"),
-        new(PermissionCodes.SalesContractRead, "Xem hợp đồng mua bán", "Xem danh sách và chi tiết Sales Contract"),
-        new(PermissionCodes.SalesContractManage, "Quản lý hợp đồng mua bán", "Tạo, cập nhật và xóa Sales Contract")
+        new(
+            PermissionCodes.SparePartNoteManage,
+            "Manage spare-part notes",
+            "Create, update and delete Spare Part notes"),
+        new(
+            PermissionCodes.SalesContractRead,
+            "Xem hợp đồng mua bán",
+            "Xem danh sách và chi tiết Sales Contract"),
+        new(
+            PermissionCodes.SalesContractManage,
+            "Quản lý hợp đồng mua bán",
+            "Tạo, cập nhật và xóa Sales Contract")
     ];
 
     private static readonly IReadOnlyDictionary<string, string[]> RolePermissionMatrix =
@@ -486,7 +507,9 @@ public static class DevelopmentDataSeeder
             var existing = brands.FirstOrDefault(item =>
                 string.Equals(item.BrandName, brandName, StringComparison.OrdinalIgnoreCase));
             if (existing is not null)
+            {
                 return existing;
+            }
 
             existing = new Brand
             {
@@ -509,7 +532,9 @@ public static class DevelopmentDataSeeder
                 item => item.BrandId == brand.BrandId && item.ModelName == modelName,
                 cancellationToken);
             if (existing is not null)
+            {
                 return existing;
+            }
 
             existing = new InstrumentModel
             {
@@ -704,7 +729,10 @@ public static class DevelopmentDataSeeder
         foreach (var seed in accessorySeeds)
         {
             if (await dbContext.Accessories.AnyAsync(item => item.AccessoryCode == seed.Code, cancellationToken))
+            {
                 continue;
+            }
+
             dbContext.Accessories.Add(new Accessory
             {
                 AccessoryCode = seed.Code,

@@ -20,14 +20,24 @@ public partial class BusinessOperationsTests
     {
         await using var db = Database();
         var id = await SeedDispatch(db, "Returned", condition);
-        var order = await db.DispatchOrders.Include(d => d.OutboundOrder).ThenInclude(o => o.Items).ThenInclude(i => i.Instrument).SingleAsync();
+        var order = await db.DispatchOrders
+            .Include(d => d.OutboundOrder)
+            .ThenInclude(o => o.Items)
+            .ThenInclude(i => i.Instrument)
+            .SingleAsync();
         order.PaymentStatus = payment;
         var item = order.OutboundOrder.Items.Single();
         item.Notes = "[CUSTOMER_RETURN_RECEIVED]";
         item.Instrument.Status = "PendingDisposal";
         item.Instrument.Condition = "Unrepairable";
-        db.Add(new CustomerReturn { OutboundOrderItemId = item.OutboundOrderItemId, RequestKey = "received",
-            Status = "Inspected", ReceivedAt = DateTime.UtcNow, CreatedBy = 1 });
+        db.Add(new CustomerReturn
+        {
+            OutboundOrderItemId = item.OutboundOrderItemId,
+            RequestKey = "received",
+            Status = "Inspected",
+            ReceivedAt = DateTime.UtcNow,
+            CreatedBy = 1
+        });
         await Save(db);
         var result = await As(DispatchControllerFactory.Create(db, new Actor(1)), "SALE_STAFF")
             .ConfirmRefundItems(id, new(order.Revision, [item.InstrumentId]), default);
@@ -40,14 +50,24 @@ public partial class BusinessOperationsTests
     {
         await using var db = Database();
         var id = await SeedDispatch(db, "Returned", "Used", "Repaired", "New");
-        var order = await db.DispatchOrders.Include(d => d.OutboundOrder).ThenInclude(o => o.Items).ThenInclude(i => i.Instrument).SingleAsync();
+        var order = await db.DispatchOrders
+            .Include(d => d.OutboundOrder)
+            .ThenInclude(o => o.Items)
+            .ThenInclude(i => i.Instrument)
+            .SingleAsync();
         order.PaymentStatus = "Paid";
         var items = order.OutboundOrder.Items.OrderBy(i => i.InstrumentId).ToList();
         var ids = items.Select(item => item.InstrumentId).ToArray();
         items[0].Notes = "[CUSTOMER_RETURN_RECEIVED]";
         items[0].Instrument.Status = "Out-for-repair";
-        db.Add(new CustomerReturn { OutboundOrderItemId = items[0].OutboundOrderItemId, RequestKey = "return-1",
-            Status = "Inspected", ReceivedAt = DateTime.UtcNow, CreatedBy = 1 });
+        db.Add(new CustomerReturn
+        {
+            OutboundOrderItemId = items[0].OutboundOrderItemId,
+            RequestKey = "return-1",
+            Status = "Inspected",
+            ReceivedAt = DateTime.UtcNow,
+            CreatedBy = 1
+        });
         await Save(db);
         async Task<IActionResult> Confirm(long instrumentId, string role = "SALE_STAFF")
         {
@@ -67,11 +87,19 @@ public partial class BusinessOperationsTests
         (await Confirm(9999)).Should().BeOfType<BadRequestObjectResult>();
         (await Confirm(ids[1], "REPAIR_TECHNICIAN")).Should().BeOfType<ForbidResult>();
 
-        var second = await db.OutboundOrderItems.Include(i => i.Instrument).SingleAsync(i => i.InstrumentId == ids[1]);
+        var second = await db.OutboundOrderItems
+            .Include(i => i.Instrument)
+            .SingleAsync(i => i.InstrumentId == ids[1]);
         second.Notes = "[CUSTOMER_RETURN_RECEIVED]";
         second.Instrument.Status = "PendingDisposal";
-        db.Add(new CustomerReturn { OutboundOrderItemId = second.OutboundOrderItemId, RequestKey = "return-2",
-            Status = "Inspected", ReceivedAt = DateTime.UtcNow, CreatedBy = 1 });
+        db.Add(new CustomerReturn
+        {
+            OutboundOrderItemId = second.OutboundOrderItemId,
+            RequestKey = "return-2",
+            Status = "Inspected",
+            ReceivedAt = DateTime.UtcNow,
+            CreatedBy = 1
+        });
         var parent = await db.OutboundOrders.SingleAsync();
         // A later round waiting for inspection must not block an earlier inspected piano.
         parent.WorkflowData += "\n[DIRECT_RETURN:{\"status\":\"InspectionAssigned\"}:DIRECT_RETURN]";
@@ -81,11 +109,19 @@ public partial class BusinessOperationsTests
         var partial = DispatchOrderCompletionPolicy.ReadSection((await db.OutboundOrders.AsNoTracking().SingleAsync()).WorkflowData, "REFUND_CONFIRMATION")!;
         partial["items"]!.AsArray().Count.Should().Be(2);
 
-        var third = await db.OutboundOrderItems.Include(i => i.Instrument).SingleAsync(i => i.InstrumentId == ids[2]);
+        var third = await db.OutboundOrderItems
+            .Include(i => i.Instrument)
+            .SingleAsync(i => i.InstrumentId == ids[2]);
         third.Notes = "[CUSTOMER_RETURN_RECEIVED]";
         third.Instrument.Status = "PendingInspection";
-        db.Add(new CustomerReturn { OutboundOrderItemId = third.OutboundOrderItemId, RequestKey = "return-3",
-            Status = "Received", ReceivedAt = DateTime.UtcNow, CreatedBy = 1 });
+        db.Add(new CustomerReturn
+        {
+            OutboundOrderItemId = third.OutboundOrderItemId,
+            RequestKey = "return-3",
+            Status = "Received",
+            ReceivedAt = DateTime.UtcNow,
+            CreatedBy = 1
+        });
         await Save(db);
         (await Confirm(ids[2])).Should().BeOfType<ConflictObjectResult>();
         var thirdReturn = await db.CustomerReturns.SingleAsync(r => r.OutboundOrderItemId == third.OutboundOrderItemId);

@@ -8,8 +8,10 @@ namespace PianoBeauty.API.Services;
 // TechnicianId was omitted from the update request.
 public sealed class OutboundInspectionTechnicianRecovery(PianoBeautyDbContext db, ILogger? logger = null)
 {
-    private static bool IsTechnician(string? roleCode) =>
-        roleCode is "REPAIR_TECHNICIAN" or "TECHNICIAN";
+    private static bool IsTechnician(string? roleCode)
+    {
+        return roleCode is "REPAIR_TECHNICIAN" or "TECHNICIAN";
+    }
 
     public async Task<int> RunAsync(CancellationToken ct = default)
     {
@@ -17,7 +19,8 @@ public sealed class OutboundInspectionTechnicianRecovery(PianoBeautyDbContext db
             .Include(order => order.Items)
             .Where(order => order.Items.Any(item => item.RepairOrderId.HasValue))
             .ToListAsync(ct);
-        var allRepairIds = orders.SelectMany(order => order.Items)
+        var allRepairIds = orders
+            .SelectMany(order => order.Items)
             .Where(item => item.RepairOrderId.HasValue)
             .Select(item => item.RepairOrderId!.Value)
             .Distinct()
@@ -32,11 +35,13 @@ public sealed class OutboundInspectionTechnicianRecovery(PianoBeautyDbContext db
 
         foreach (var order in orders)
         {
-            var repairIds = order.Items.Where(item => item.RepairOrderId.HasValue)
+            var repairIds = order.Items
+                .Where(item => item.RepairOrderId.HasValue)
                 .Select(item => item.RepairOrderId!.Value)
                 .Distinct()
                 .ToList();
-            var repairs = repairIds.Select(id => repairsById.GetValueOrDefault(id))
+            var repairs = repairIds
+                .Select(id => repairsById.GetValueOrDefault(id))
                 .OfType<PianoBeauty.Domain.Entities.RepairOrder>()
                 .ToList();
 
@@ -45,7 +50,10 @@ public sealed class OutboundInspectionTechnicianRecovery(PianoBeautyDbContext db
                 .OrderByDescending(repair => repair.CreatedAt)
                 .Select(repair => (long?)repair.TechnicianId)
                 .FirstOrDefault();
-            if (!inheritedTechnicianId.HasValue) continue;
+            if (!inheritedTechnicianId.HasValue)
+            {
+                continue;
+            }
 
             var activeRepairIds = order.Items
                 .Where(item => !item.ReplacedByItemId.HasValue
@@ -62,11 +70,16 @@ public sealed class OutboundInspectionTechnicianRecovery(PianoBeautyDbContext db
                 updated++;
                 logger?.LogInformation(
                     "Reassigned outbound inspection repair {RepairOrderId} to technician {TechnicianId}",
-                    repair.RepairOrderId, inheritedTechnicianId.Value);
+                    repair.RepairOrderId,
+                        inheritedTechnicianId.Value);
             }
         }
 
-        if (updated > 0) await db.SaveChangesAsync(ct);
+        if (updated > 0)
+        {
+            await db.SaveChangesAsync(ct);
+        }
+
         return updated;
     }
 }

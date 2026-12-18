@@ -1,6 +1,6 @@
-import { useEffect, useMemo, useState } from "react";
-import dashboardService from "../../api/dashboardService";
-import { apiErrorMessage } from "../../api/apiError";
+import { useEffect, useMemo, useState } from 'react';
+import dashboardService from '../../api/dashboardService';
+import { apiErrorMessage } from '../../api/apiError';
 import {
   Package,
   Wrench,
@@ -14,18 +14,16 @@ import {
   Warehouse,
   ArrowUpRight,
   RefreshCw,
-} from "lucide-react";
+} from 'lucide-react';
 
-import Sidebar from "../../components/sidebar/Sidebar";
-import { Header } from "../../components/header/Header.jsx";
+import Sidebar from '../../components/sidebar/Sidebar';
+import { Header } from '../../components/header/Header.jsx';
 
-import "./ManagerDashboard.css";
+import './ManagerDashboard.css';
 
 /* =========================
    INVENTORY DATA
 ========================= */
-
-
 
 /* =========================
    STOCKTAKE TASKS
@@ -45,16 +43,16 @@ const activities = [];
 
 const statusMap = {
   good: {
-    label: "Tốt",
-    className: "good",
+    label: 'Tốt',
+    className: 'good',
   },
   repair: {
-    label: "Đang sửa",
-    className: "repair",
+    label: 'Đang sửa',
+    className: 'repair',
   },
   damaged: {
-    label: "Hư hỏng",
-    className: "damaged",
+    label: 'Hư hỏng',
+    className: 'damaged',
   },
 };
 
@@ -64,16 +62,16 @@ const statusMap = {
 
 const taskStatusMap = {
   pending: {
-    label: "Chờ thực hiện",
-    className: "pending",
+    label: 'Chờ thực hiện',
+    className: 'pending',
   },
   in_progress: {
-    label: "Đang kiểm kê",
-    className: "in_progress",
+    label: 'Đang kiểm kê',
+    className: 'in_progress',
   },
   completed: {
-    label: "Hoàn thành",
-    className: "completed",
+    label: 'Hoàn thành',
+    className: 'completed',
   },
 };
 
@@ -83,47 +81,59 @@ const taskStatusMap = {
 
 export default function ManagerDashboard() {
   const [inventoryData, setInventoryData] = useState([]);
-  const [error, setError] = useState("");
+  const [error, setError] = useState('');
   const loadData = async () => {
-    setError("");
+    setError('');
     try {
       const overview = await dashboardService.getOverview();
-      setInventoryData(overview.instruments.map((item) => {
-        const model = overview.models.find((entry) => entry.modelId === item.modelId);
-        const brand = overview.brands.find((entry) => entry.brandId === model?.brandId);
-        const type = overview.types.find((entry) => entry.instrumentTypeId === item.instrumentTypeId);
-        return {
-          id: item.inventoryNumber,
-          name: [brand?.brandName, model?.modelName].filter(Boolean).join(" ") || item.inventoryNumber,
-          category: type?.typeName || "-",
-          warehouse: overview.warehouses.find((entry) => entry.warehouseId === item.warehouseId)?.warehouseName || "-",
-          shelf: overview.locations.find((entry) => entry.locationId === item.locationId)?.locationCode || "-",
-          status: item.status === "Out-for-repair" ? "repair" : item.condition === "Damaged" ? "damaged" : "good",
-          quantity: 1,
-        };
-      }));
+      setInventoryData(
+        overview.instruments.map((item) => {
+          const model = overview.models.find((entry) => entry.modelId === item.modelId);
+          const brand = overview.brands.find((entry) => entry.brandId === model?.brandId);
+          const type = overview.types.find(
+            (entry) => entry.instrumentTypeId === item.instrumentTypeId,
+          );
+          return {
+            id: item.inventoryNumber,
+            name:
+              [brand?.brandName, model?.modelName].filter(Boolean).join(' ') ||
+              item.inventoryNumber,
+            category: type?.typeName || '-',
+            warehouse:
+              overview.warehouses.find((entry) => entry.warehouseId === item.warehouseId)
+                ?.warehouseName || '-',
+            shelf:
+              overview.locations.find((entry) => entry.locationId === item.locationId)
+                ?.locationCode || '-',
+            status:
+              item.status === 'Out-for-repair'
+                ? 'repair'
+                : item.condition === 'Damaged'
+                  ? 'damaged'
+                  : 'good',
+            quantity: 1,
+          };
+        }),
+      );
     } catch (cause) {
       setError(apiErrorMessage(cause));
     }
   };
-  useEffect(() => { loadData(); }, []);
+  useEffect(() => {
+    loadData();
+  }, []);
   const stats = useMemo(() => {
-    const total = inventoryData.reduce(
-      (sum, item) => sum + item.quantity,
-      0
-    );
+    const total = inventoryData.reduce((sum, item) => sum + item.quantity, 0);
 
     const repair = inventoryData
-      .filter((item) => item.status === "repair")
+      .filter((item) => item.status === 'repair')
       .reduce((sum, item) => sum + item.quantity, 0);
 
     const damaged = inventoryData
-      .filter((item) => item.status === "damaged")
+      .filter((item) => item.status === 'damaged')
       .reduce((sum, item) => sum + item.quantity, 0);
 
-    const stocktake = stocktakeTasks.filter(
-      (task) => task.status === "in_progress"
-    ).length;
+    const stocktake = stocktakeTasks.filter((task) => task.status === 'in_progress').length;
 
     return {
       total,
@@ -133,7 +143,7 @@ export default function ManagerDashboard() {
     };
   }, [inventoryData]);
 
-  const warehouseCapacity = "—";
+  const warehouseCapacity = '—';
 
   const warehousePercentage = 0;
 
@@ -145,7 +155,14 @@ export default function ManagerDashboard() {
         <Header />
 
         <div className="dashboard-content">
-          {error && <p className="login-error" role="alert">{error}</p>}
+          {error && (
+            <p
+              className="login-error"
+              role="alert"
+            >
+              {error}
+            </p>
+          )}
 
           {/* =========================
               PAGE HEADER
@@ -153,19 +170,18 @@ export default function ManagerDashboard() {
 
           <div className="dashboard-heading">
             <div>
-              <p className="dashboard-eyebrow">
-                QUẢN LÝ KHO
-              </p>
+              <p className="dashboard-eyebrow">QUẢN LÝ KHO</p>
 
               <h1>Manager Dashboard</h1>
 
-              <p className="dashboard-subtitle">
-                Tổng quan hoạt động và tình trạng kho đàn piano.
-              </p>
+              <p className="dashboard-subtitle">Tổng quan hoạt động và tình trạng kho đàn piano.</p>
             </div>
 
             <div className="dashboard-heading-actions">
-              <button className="dashboard-refresh-btn" onClick={loadData}>
+              <button
+                className="dashboard-refresh-btn"
+                onClick={loadData}
+              >
                 <RefreshCw size={16} />
                 Làm mới
               </button>
@@ -182,7 +198,6 @@ export default function ManagerDashboard() {
           ========================= */}
 
           <section className="dashboard-stat-grid">
-
             {/* TOTAL */}
             <div className="dashboard-stat-card">
               <div className="dashboard-stat-icon brown">
@@ -254,7 +269,6 @@ export default function ManagerDashboard() {
                 </small>
               </div>
             </div>
-
           </section>
 
           {/* =========================
@@ -262,20 +276,16 @@ export default function ManagerDashboard() {
           ========================= */}
 
           <section className="dashboard-main-grid">
-
             {/* =========================
                 SINGLE WAREHOUSE
             ========================= */}
 
             <div className="dashboard-panel inventory-overview">
-
               <div className="dashboard-panel-header">
                 <div>
                   <h2>Tổng quan tồn kho</h2>
 
-                  <p>
-                    Tình trạng và sức chứa kho đàn piano.
-                  </p>
+                  <p>Tình trạng và sức chứa kho đàn piano.</p>
                 </div>
 
                 <button className="dashboard-panel-link">
@@ -285,76 +295,53 @@ export default function ManagerDashboard() {
               </div>
 
               <div className="warehouse-list">
-
                 <div className="warehouse-item">
-
                   <div className="warehouse-item-info">
-
                     <span className="warehouse-icon">
                       <Warehouse size={17} />
                     </span>
 
                     <div>
-                      <strong>
-                        Kho Piano Hà Nội
-                      </strong>
+                      <strong>Kho Piano Hà Nội</strong>
 
-                      <small>
-                        Kho đàn chính
-                      </small>
+                      <small>Kho đàn chính</small>
                     </div>
-
                   </div>
 
                   <div className="warehouse-progress">
-
                     <div className="warehouse-progress-top">
                       <span>
                         {stats.total} / {warehouseCapacity} đàn
                       </span>
 
-                      <strong>
-                        —
-                      </strong>
+                      <strong>—</strong>
                     </div>
 
                     <div className="progress-track">
-
                       <div
                         className="progress-value"
                         style={{
                           width: `${warehousePercentage}%`,
                         }}
                       />
-
                     </div>
-
                   </div>
-
                 </div>
-
               </div>
 
               {/* TOTAL CAPACITY */}
 
               <div className="inventory-total">
-
                 <div>
-                  <span>
-                    Tổng công suất kho
-                  </span>
+                  <span>Tổng công suất kho</span>
 
                   <strong>
                     {stats.total} / {warehouseCapacity} đàn
                   </strong>
                 </div>
 
-                <span className="inventory-total-badge">
-                  Chưa có dữ liệu sức chứa
-                </span>
-
+                <span className="inventory-total-badge">Chưa có dữ liệu sức chứa</span>
               </div>
-
             </div>
 
             {/* =========================
@@ -362,32 +349,23 @@ export default function ManagerDashboard() {
             ========================= */}
 
             <div className="dashboard-panel status-overview">
-
               <div className="dashboard-panel-header">
-
                 <div>
                   <h2>Trạng thái đàn</h2>
 
-                  <p>
-                    Tình trạng hiện tại của kho.
-                  </p>
+                  <p>Tình trạng hiện tại của kho.</p>
                 </div>
-
               </div>
 
               <div className="status-chart">
-
                 <div className="status-circle">
-
                   <div>
                     <strong>68%</strong>
                     <span>Tốt</span>
                   </div>
-
                 </div>
 
                 <div className="status-legend">
-
                   <div>
                     <span className="legend-dot good" />
                     <span>Tốt</span>
@@ -411,13 +389,9 @@ export default function ManagerDashboard() {
                     <span>Khác</span>
                     <strong>5%</strong>
                   </div>
-
                 </div>
-
               </div>
-
             </div>
-
           </section>
 
           {/* =========================
@@ -425,28 +399,21 @@ export default function ManagerDashboard() {
           ========================= */}
 
           <section className="dashboard-panel">
-
             <div className="dashboard-panel-header">
-
               <div>
                 <h2>Danh sách đàn gần đây</h2>
 
-                <p>
-                  Các mặt hàng mới được cập nhật trong kho.
-                </p>
+                <p>Các mặt hàng mới được cập nhật trong kho.</p>
               </div>
 
               <button className="dashboard-panel-link">
                 Xem tất cả
                 <ArrowUpRight size={15} />
               </button>
-
             </div>
 
             <div className="dashboard-table-wrap">
-
               <table className="dashboard-table">
-
                 <thead>
                   <tr>
                     <th>Mã đàn</th>
@@ -459,64 +426,40 @@ export default function ManagerDashboard() {
                 </thead>
 
                 <tbody>
-
                   {inventoryData.map((item) => {
-
-                    const status =
-                      statusMap[item.status];
+                    const status = statusMap[item.status];
 
                     return (
                       <tr key={item.id}>
-
                         <td>
-                          <strong>
-                            {item.id}
-                          </strong>
+                          <strong>{item.id}</strong>
                         </td>
 
                         <td>
-                          <strong>
-                            {item.name}
-                          </strong>
+                          <strong>{item.name}</strong>
                         </td>
 
+                        <td>{item.category}</td>
+
                         <td>
-                          {item.category}
+                          <span>{item.warehouse}</span>
+
+                          <small>{item.shelf}</small>
                         </td>
 
-                        <td>
-                          <span>
-                            {item.warehouse}
-                          </span>
-
-                          <small>
-                            {item.shelf}
-                          </small>
-                        </td>
+                        <td>{item.quantity}</td>
 
                         <td>
-                          {item.quantity}
-                        </td>
-
-                        <td>
-                          <span
-                            className={`dashboard-status-badge ${status.className}`}
-                          >
+                          <span className={`dashboard-status-badge ${status.className}`}>
                             {status.label}
                           </span>
                         </td>
-
                       </tr>
                     );
-
                   })}
-
                 </tbody>
-
               </table>
-
             </div>
-
           </section>
 
           {/* =========================
@@ -524,112 +467,75 @@ export default function ManagerDashboard() {
           ========================= */}
 
           <section className="dashboard-bottom-grid">
-
             {/* STOCKTAKE */}
 
             <div className="dashboard-panel">
-
               <div className="dashboard-panel-header">
-
                 <div>
                   <h2>Nhiệm vụ kiểm kê</h2>
 
-                  <p>
-                    Theo dõi các nhiệm vụ gần đây.
-                  </p>
+                  <p>Theo dõi các nhiệm vụ gần đây.</p>
                 </div>
 
                 <button className="dashboard-panel-link">
                   Xem tất cả
                   <ArrowUpRight size={15} />
                 </button>
-
               </div>
 
               <div className="task-list">
-
                 {stocktakeTasks.map((task) => {
-
-                  const status =
-                    taskStatusMap[task.status];
+                  const status = taskStatusMap[task.status];
 
                   return (
                     <div
                       className="task-item"
                       key={task.id}
                     >
-
                       <div className="task-icon">
                         <ClipboardCheck size={17} />
                       </div>
 
                       <div className="task-info">
+                        <strong>{task.id}</strong>
 
-                        <strong>
-                          {task.id}
-                        </strong>
+                        <span>{task.staff}</span>
 
-                        <span>
-                          {task.staff}
-                        </span>
-
-                        <small>
-                          {task.location}
-                        </small>
-
+                        <small>{task.location}</small>
                       </div>
 
                       <div className="task-right">
+                        <small>Hạn {task.deadline}</small>
 
-                        <small>
-                          Hạn {task.deadline}
-                        </small>
-
-                        <span
-                          className={`dashboard-status-badge ${status.className}`}
-                        >
+                        <span className={`dashboard-status-badge ${status.className}`}>
                           {status.label}
                         </span>
-
                       </div>
-
                     </div>
                   );
-
                 })}
-
               </div>
-
             </div>
 
             {/* ALERT */}
 
             <div className="dashboard-panel">
-
               <div className="dashboard-panel-header">
-
                 <div>
                   <h2>Cảnh báo tồn kho</h2>
 
-                  <p>
-                    Các vấn đề cần được xử lý.
-                  </p>
+                  <p>Các vấn đề cần được xử lý.</p>
                 </div>
-
               </div>
 
               <div className="alert-list">
-
                 <div className="alert-item warning">
-
                   <div className="alert-icon">
                     <AlertTriangle size={17} />
                   </div>
 
                   <div>
-                    <strong>
-                      Kho sắp đầy
-                    </strong>
+                    <strong>Kho sắp đầy</strong>
 
                     <span>
                       Công suất hiện tại đạt{" "}
@@ -638,51 +544,35 @@ export default function ManagerDashboard() {
                   </div>
 
                   <ArrowUpRight size={15} />
-
                 </div>
 
                 <div className="alert-item danger">
-
                   <div className="alert-icon">
                     <AlertTriangle size={17} />
                   </div>
 
                   <div>
-                    <strong>
-                      {stats.damaged} đàn cần xử lý
-                    </strong>
+                    <strong>{stats.damaged} đàn cần xử lý</strong>
 
-                    <span>
-                      Có đàn đang ở trạng thái hư hỏng.
-                    </span>
+                    <span>Có đàn đang ở trạng thái hư hỏng.</span>
                   </div>
 
                   <ArrowUpRight size={15} />
-
                 </div>
 
                 <div className="alert-item success">
-
                   <div className="alert-icon">
                     <CheckCircle2 size={17} />
                   </div>
 
                   <div>
-                    <strong>
-                      Kiểm kê khu vực A
-                    </strong>
+                    <strong>Kiểm kê khu vực A</strong>
 
-                    <span>
-                      Đã hoàn thành kiểm kê.
-                    </span>
+                    <span>Đã hoàn thành kiểm kê.</span>
                   </div>
-
                 </div>
-
               </div>
-
             </div>
-
           </section>
 
           {/* =========================
@@ -690,23 +580,16 @@ export default function ManagerDashboard() {
           ========================= */}
 
           <section className="dashboard-panel">
-
             <div className="dashboard-panel-header">
-
               <div>
                 <h2>Hoạt động gần đây</h2>
 
-                <p>
-                  Các thay đổi mới nhất trong hệ thống.
-                </p>
+                <p>Các thay đổi mới nhất trong hệ thống.</p>
               </div>
-
             </div>
 
             <div className="activity-list">
-
               {activities.map((activity, index) => {
-
                 const Icon = activity.icon;
 
                 return (
@@ -714,41 +597,23 @@ export default function ManagerDashboard() {
                     className="activity-item"
                     key={index}
                   >
-
-                    <div
-                      className={`activity-icon ${activity.type}`}
-                    >
+                    <div className={`activity-icon ${activity.type}`}>
                       <Icon size={17} />
                     </div>
 
                     <div className="activity-content">
+                      <strong>{activity.title}</strong>
 
-                      <strong>
-                        {activity.title}
-                      </strong>
-
-                      <span>
-                        {activity.description}
-                      </span>
-
+                      <span>{activity.description}</span>
                     </div>
 
-                    <time>
-                      {activity.time}
-                    </time>
-
+                    <time>{activity.time}</time>
                   </div>
                 );
-
               })}
-
             </div>
-
           </section>
-
         </div>
-
-
       </main>
     </div>
   );

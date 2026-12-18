@@ -20,22 +20,26 @@ namespace PianoBeauty.Infrastructure.Persistence.Configurations
             builder.HasIndex(e => e.Status);
             builder.HasIndex(e => e.CreatedAt);
 
-            builder.HasOne(e => e.Instrument)
+            builder
+                .HasOne(e => e.Instrument)
                 .WithMany()
                 .HasForeignKey(e => e.InstrumentId)
                 .OnDelete(DeleteBehavior.Restrict);
 
-            builder.HasOne(e => e.CreatedByUser)
+            builder
+                .HasOne(e => e.CreatedByUser)
                 .WithMany()
                 .HasForeignKey(e => e.CreatedBy)
                 .OnDelete(DeleteBehavior.Restrict);
 
-            builder.HasOne(e => e.ReviewedByUser)
+            builder
+                .HasOne(e => e.ReviewedByUser)
                 .WithMany()
                 .HasForeignKey(e => e.ReviewedBy)
                 .OnDelete(DeleteBehavior.Restrict);
 
-            builder.HasOne(e => e.ReferenceTransaction)
+            builder
+                .HasOne(e => e.ReferenceTransaction)
                 .WithMany()
                 .HasForeignKey(e => e.ReferenceTransactionId)
                 .OnDelete(DeleteBehavior.Restrict);

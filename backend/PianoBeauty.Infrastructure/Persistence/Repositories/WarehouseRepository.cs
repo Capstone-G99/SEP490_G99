@@ -18,23 +18,53 @@ public class WarehouseRepository : IWarehouseRepository
         UpdatedAt = DateTime.UtcNow
     };
 
-    public Task<Warehouse?> GetByIdAsync(long id) => Task.FromResult<Warehouse?>(DefaultWarehouse);
+    public Task<Warehouse?> GetByIdAsync(long id)
+    {
+        return Task.FromResult<Warehouse?>(DefaultWarehouse);
+    }
 
-    public Task<Warehouse?> GetByCodeAsync(string code) => Task.FromResult<Warehouse?>(DefaultWarehouse);
+    public Task<Warehouse?> GetByCodeAsync(string code)
+    {
+        return Task.FromResult<Warehouse?>(DefaultWarehouse);
+    }
 
-    public Task<IReadOnlyList<Warehouse>> GetAllAsync() => Task.FromResult<IReadOnlyList<Warehouse>>(new[] { DefaultWarehouse });
+    public Task<IReadOnlyList<Warehouse>> GetAllAsync()
+    {
+        return Task.FromResult<IReadOnlyList<Warehouse>>(new[] { DefaultWarehouse });
+    }
 
-    public Task<IReadOnlyList<Warehouse>> GetByStatusAsync(string status) => Task.FromResult<IReadOnlyList<Warehouse>>(new[] { DefaultWarehouse });
+    public Task<IReadOnlyList<Warehouse>> GetByStatusAsync(string status)
+    {
+        return Task.FromResult<IReadOnlyList<Warehouse>>(new[] { DefaultWarehouse });
+    }
 
-    public Task<Warehouse> AddAsync(Warehouse warehouse) => Task.FromResult(warehouse);
+    public Task<Warehouse> AddAsync(Warehouse warehouse)
+    {
+        return Task.FromResult(warehouse);
+    }
 
-    public Task UpdateAsync(Warehouse warehouse) => Task.CompletedTask;
+    public Task UpdateAsync(Warehouse warehouse)
+    {
+        return Task.CompletedTask;
+    }
 
-    public Task<bool> ExistsAsync(long id) => Task.FromResult(true);
+    public Task<bool> ExistsAsync(long id)
+    {
+        return Task.FromResult(true);
+    }
 
-    public Task<bool> ExistsByCodeAsync(string code, long? excludeId = null) => Task.FromResult(false);
+    public Task<bool> ExistsByCodeAsync(string code, long? excludeId = null)
+    {
+        return Task.FromResult(false);
+    }
 
-    public Task<bool> ExistsByNameAsync(string name, long? excludeId = null) => Task.FromResult(false);
+    public Task<bool> ExistsByNameAsync(string name, long? excludeId = null)
+    {
+        return Task.FromResult(false);
+    }
 
-    public Task<int> CountAsync() => Task.FromResult(1);
+    public Task<int> CountAsync()
+    {
+        return Task.FromResult(1);
+    }
 }

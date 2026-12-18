@@ -37,7 +37,14 @@ public class SalesContractsController : ControllerBase
     {
         var contract = await _sender.Send(new GetInboundContractQuery(id));
         return contract == null
-            ? NotFound(new { error = new { code = "NOT_FOUND", message = "Không tìm thấy hợp đồng" } })
+            ? NotFound(new
+            {
+                error = new
+                {
+                    code = "NOT_FOUND",
+                    message = "Không tìm thấy hợp đồng"
+                }
+            })
             : Ok(contract);
     }
 
@@ -49,7 +56,11 @@ public class SalesContractsController : ControllerBase
     {
         using var stream = file?.OpenReadStream();
         var result = await _sender.Send(new UploadContractOriginalCommand(id, file?.FileName ?? "", file?.ContentType, file?.Length ?? 0, stream), cancellationToken);
-        if (result.IsSuccess) return Ok(result.Data);
+        if (result.IsSuccess)
+        {
+            return Ok(result.Data);
+        }
+
         var message = result.Error switch
         {
             "NOT_FOUND" => "Không tìm thấy hợp đồng",
@@ -58,7 +69,14 @@ public class SalesContractsController : ControllerBase
             "INVALID_PDF" => "Nội dung file không phải PDF hợp lệ",
             _ => result.Error
         };
-        return StatusCode(result.StatusCode, new { error = new { code = result.Error, message } });
+        return StatusCode(result.StatusCode, new
+        {
+            error = new
+            {
+                code = result.Error,
+                message
+            }
+        });
     }
 
     [HttpGet("{id}/original-pdf")]
@@ -67,7 +85,14 @@ public class SalesContractsController : ControllerBase
         var contract = await _sender.Send(new GetInboundContractQuery(id));
         if (contract == null)
         {
-            return NotFound(new { error = new { code = "NOT_FOUND", message = "Không tìm thấy hợp đồng" } });
+            return NotFound(new
+            {
+                error = new
+                {
+                    code = "NOT_FOUND",
+                    message = "Không tìm thấy hợp đồng"
+                }
+            });
         }
 
         var stored = await _sender.Send(new GetContractOriginalPdfQuery(contract.ContractId));
@@ -80,7 +105,14 @@ public class SalesContractsController : ControllerBase
         var filePath = await _sender.Send(new FindContractPdfQuery(contract.ContractId));
         if (filePath == null)
         {
-            return NotFound(new { error = new { code = "ORIGINAL_PDF_NOT_FOUND", message = "Hợp đồng chưa có file PDF gốc" } });
+            return NotFound(new
+            {
+                error = new
+                {
+                    code = "ORIGINAL_PDF_NOT_FOUND",
+                    message = "Hợp đồng chưa có file PDF gốc"
+                }
+            });
         }
 
         return PhysicalFile(filePath, "application/pdf", $"{contract.ContractNo}.pdf", enableRangeProcessing: true);
@@ -88,35 +120,88 @@ public class SalesContractsController : ControllerBase
 
     [HttpPost("validate-serials")]
     [PermissionAuthorize(PermissionCodes.SalesContractManage)]
-    public async Task<IActionResult> ValidateSerials([FromBody] List<ContractSerialLine> lines, CancellationToken cancellationToken)
+    public async Task<IActionResult> ValidateSerials(
+        [FromBody] List<ContractSerialLine> lines,
+        CancellationToken cancellationToken)
     {
         if (lines.Any(line => line is null || line.LineNo <= 0))
-            return BadRequest(new { error = new { message = "Số dòng hợp đồng không hợp lệ." } });
+        {
+            return BadRequest(new
+            {
+                error = new
+                {
+                    message = "Số dòng hợp đồng không hợp lệ."
+                }
+            });
+        }
+
         var conflicts = await _sender.Send(new ValidateContractSerialsQuery(lines), cancellationToken);
-        return Ok(new { conflicts });
+        return Ok(new
+        {
+            conflicts
+        });
     }
 
     [HttpPost]
     [PermissionAuthorize(PermissionCodes.SalesContractManage)]
-    public async Task<IActionResult> Save([FromBody] SalesContractDto contract, CancellationToken cancellationToken = default)
+    public async Task<IActionResult> Save(
+        [FromBody] SalesContractDto contract,
+        CancellationToken cancellationToken = default)
     {
         var result = await _sender.Send(new SaveSalesContractCommand(contract), cancellationToken);
         if (result is ContractSerialConflictResult conflict)
-            return Conflict(new { error = new { code = "CONTRACT_SERIAL_CONFLICT", message = conflict.Error, conflicts = conflict.Conflicts } });
+        {
+            return Conflict(new
+            {
+                error = new
+                {
+                    code = "CONTRACT_SERIAL_CONFLICT",
+                    message = conflict.Error,
+                    conflicts = conflict.Conflicts
+                }
+            });
+        }
+
         if (!result.IsSuccess)
-            return BadRequest(new { error = new { code = "INVALID_CONTRACT_NO", message = result.Error } });
+        {
+            return BadRequest(new
+            {
+                error = new
+                {
+                    code = "INVALID_CONTRACT_NO",
+                    message = result.Error
+                }
+            });
+        }
+
         return result.StatusCode == 201
-            ? CreatedAtAction(nameof(GetById), new { id = result.Data!.ContractId }, result.Data)
-            : Ok(result.Data);
+                    ? CreatedAtAction(
+                        nameof(GetById),
+                        new
+                    {
+                        id = result.Data!.ContractId
+                    },
+                        result.Data)
+                    : Ok(result.Data);
     }
 
     [HttpPut("{id}/status")]
     [PermissionAuthorize(PermissionCodes.SalesContractManage)]
-    public async Task<IActionResult> UpdateStatus(string id, [FromBody] StatusUpdateRequest request, CancellationToken cancellationToken)
+    public async Task<IActionResult> UpdateStatus(
+        string id,
+        [FromBody] StatusUpdateRequest request,
+        CancellationToken cancellationToken)
     {
         var result = await _sender.Send(new UpdateSalesContractStatusCommand(id, request.Status,
             request.ShortageNotes, request.TotalAmount, request.TotalUnits), cancellationToken);
-        return result.IsSuccess ? Ok(result.Data) : NotFound(new { error = new { code = "NOT_FOUND", message = result.Error } });
+        return result.IsSuccess ? Ok(result.Data) : NotFound(new
+        {
+            error = new
+            {
+                code = "NOT_FOUND",
+                message = result.Error
+            }
+        });
     }
 
     /// <summary>
@@ -158,14 +243,30 @@ public class SalesContractsController : ControllerBase
     {
         return await _sender.Send(new DeleteSalesContractCommand(id))
             ? NoContent()
-            : NotFound(new { error = new { code = "NOT_FOUND", message = "Không tìm thấy hợp đồng" } });
+            : NotFound(new
+            {
+                error = new
+                {
+                    code = "NOT_FOUND",
+                    message = "Không tìm thấy hợp đồng"
+                }
+            });
     }
 }
 
 public class StatusUpdateRequest
 {
     public string Status { get; set; } = "Confirmed";
-    public string? ShortageNotes { get; set; }
-    public decimal? TotalAmount { get; set; }
-    public int? TotalUnits { get; set; }
+    public string? ShortageNotes
+    {
+        get; set;
+    }
+    public decimal? TotalAmount
+    {
+        get; set;
+    }
+    public int? TotalUnits
+    {
+        get; set;
+    }
 }

@@ -45,7 +45,8 @@ public class InboundDocumentStatusTests
         var result = await new UpdateInvoiceStatusHandler(store.Object).Handle(new("INV", "WaitingDelivery", contractStatus), default);
         result.IsSuccess.Should().BeTrue();
         invoice.Status.Should().Be("WaitingDelivery");
-        if (contract != null) contract.Status.Should().Be(contractStatus ?? "InvoiceConfirmed");
+        if (contract != null)
+            contract.Status.Should().Be(contractStatus ?? "InvoiceConfirmed");
         store.Verify(s => s.GetContractByIdAsync(It.IsAny<long>(), default), Times.Never());
         store.Verify(s => s.SaveAsync(default), Times.Once());
     }
@@ -66,7 +67,13 @@ public class InboundDocumentStatusTests
     [InlineData("", 0, 0, 100, 10, "old")]
     [InlineData("short", -1, -1, 100, 10, "short")]
     [InlineData("short", 120, 12, 120, 12, "short")]
-    public async Task ContractStatus_PreservesOmittedOrNonpositiveTotals(string? notes, int? amount, int? units, int expectedAmount, int expectedUnits, string expectedNotes)
+    public async Task ContractStatus_PreservesOmittedOrNonpositiveTotals(
+        string? notes,
+        int? amount,
+        int? units,
+        int expectedAmount,
+        int expectedUnits,
+        string expectedNotes)
     {
         var contract = new SalesContract { Status = "Draft", TotalAmount = 100, TotalUnits = 10, ShortageNotes = "old" };
         var store = new Mock<IInboundDocumentRepository>();

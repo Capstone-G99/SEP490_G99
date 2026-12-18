@@ -9,16 +9,59 @@ public class InstrumentQueryTests
     private readonly Mock<IInstrumentRepository> _repository = new();
     private readonly Instrument _first = new()
     {
-        InstrumentId = 100, InstrumentTypeId = 1, ModelId = 10, Status = "Available", Condition = "New", LocationId = 5,
-        InstrumentType = new() { InstrumentTypeId = 1, TypeName = "Piano" },
-        Model = new() { ModelId = 10, ModelName = "U3", BrandId = 1, Brand = new() { BrandId = 1, BrandName = "Yamaha" } },
-        Location = new() { LocationId = 5, LocationCode = "A01", LocationName = "Grand", Zone = "Grand", Aisle = "A-01" }
+        InstrumentId = 100,
+        InstrumentTypeId = 1,
+        ModelId = 10,
+        Status = "Available",
+        Condition = "New",
+        LocationId = 5,
+        InstrumentType = new()
+        {
+            InstrumentTypeId = 1,
+            TypeName = "Piano"
+        },
+        Model = new()
+        {
+            ModelId = 10,
+            ModelName = "U3",
+            BrandId = 1,
+            Brand = new()
+            {
+                BrandId = 1,
+                BrandName = "Yamaha"
+            }
+        },
+        Location = new()
+        {
+            LocationId = 5,
+            LocationCode = "A01",
+            LocationName = "Grand",
+            Zone = "Grand",
+            Aisle = "A-01"
+        }
     };
     private readonly Instrument _second = new()
     {
-        InstrumentId = 101, InstrumentTypeId = 2, ModelId = 11, Status = "Reserved", Condition = "Used", LocationId = 6,
-        Model = new() { BrandId = 2, Brand = new() { BrandId = 2, BrandName = "Other" } },
-        Location = new() { Zone = "Upright", Aisle = "B-01" }
+        InstrumentId = 101,
+        InstrumentTypeId = 2,
+        ModelId = 11,
+        Status = "Reserved",
+        Condition = "Used",
+        LocationId = 6,
+        Model = new()
+        {
+            BrandId = 2,
+            Brand = new()
+            {
+                BrandId = 2,
+                BrandName = "Other"
+            }
+        },
+        Location = new()
+        {
+            Zone = "Upright",
+            Aisle = "B-01"
+        }
     };
 
     public static TheoryData<GetAllInstrumentsQuery, long> Filters => new()
@@ -46,7 +89,10 @@ public class InstrumentQueryTests
     [Fact] // UT-INS-051
     public async Task List_ClampsPageAndSizeBeforeTakingItems()
     {
-        var instruments = Enumerable.Range(1, 501).Select(id => new Instrument { InstrumentId = id }).ToList();
+        var instruments = Enumerable
+            .Range(1, 501)
+            .Select(id => new Instrument { InstrumentId = id })
+            .ToList();
         _repository.Setup(r => r.GetAllAsync()).ReturnsAsync(instruments);
         var result = await new GetAllInstrumentsQueryHandler(_repository.Object).Handle(new(Page: 0, PageSize: 1000), default);
         result.Data!.Page.Should().Be(1);

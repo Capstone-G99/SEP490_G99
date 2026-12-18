@@ -277,7 +277,8 @@
   font-size: 14px;
   font-weight: 600;
   line-height: 1.4;
-  box-shadow: 0 10px 25px -5px rgba(0, 0, 0, 0.12), 0 8px 10px -6px rgba(0, 0, 0, 0.08);
+  box-shadow:
+    0 10px 25px -5px rgba(0, 0, 0, 0.12), 0 8px 10px -6px rgba(0, 0, 0, 0.08);
   animation: profile-toast-enter 0.3s ease-out;
   pointer-events: auto;
 }
@@ -304,8 +305,14 @@
 }
 
 @keyframes profile-toast-enter {
-  from { opacity: 0; transform: translateX(32px); }
-  to { opacity: 1; transform: translateX(0); }
+  from {
+    opacity: 0;
+    transform: translateX(32px);
+  }
+  to {
+    opacity: 1;
+    transform: translateX(0);
+  }
 }
 
 .profile-field {

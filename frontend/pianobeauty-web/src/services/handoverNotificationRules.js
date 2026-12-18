@@ -1,9 +1,22 @@
 export function buildHandoverCancelledNotification(handover) {
-  if (handover?.status !== 'CANCELLED' || handover.orderHandoverId == null || handover.saleStaffId == null) return null;
-  if (handover.cancelledByUserId != null
-    && String(handover.cancelledByUserId) === String(handover.saleStaffId)) return null;
+  if (
+    handover?.status !== 'CANCELLED' ||
+    handover.orderHandoverId == null ||
+    handover.saleStaffId == null
+  ) {
+    return null;
+  }
+  if (
+    handover.cancelledByUserId != null &&
+    String(handover.cancelledByUserId) === String(handover.saleStaffId)
+  ) {
+    return null;
+  }
   const id = handover.orderHandoverId;
-  const reason = String(handover.notes || '').match(/Lý do hủy:\s*([^\r\n]*)/i)?.[1]?.trim() || '';
+  const reason =
+    String(handover.notes || '')
+      .match(/Lý do hủy:\s*([^\r\n]*)/i)?.[1]
+      ?.trim() || '';
   return {
     dedupKey: `order_handover_cancelled_${id}`,
     type: 'ORDER_HANDOVER_CANCELLED',
@@ -17,9 +30,15 @@ export function buildHandoverCancelledNotification(handover) {
 }
 
 export function buildHandoverCancelledForOwnerNotification(handover, cancelledBy = 'Sale Staff') {
-  if (handover?.status !== 'CANCELLED' || handover.orderHandoverId == null) return null;
+  if (handover?.status !== 'CANCELLED' || handover.orderHandoverId == null) {
+    return null;
+  }
   const id = handover.orderHandoverId;
-  const reason = String(handover.notes || '').split('Lý do hủy:').slice(1).join('Lý do hủy:').trim();
+  const reason = String(handover.notes || '')
+    .split('Lý do hủy:')
+    .slice(1)
+    .join('Lý do hủy:')
+    .trim();
   return {
     dedupKey: `order_handover_cancelled_owner_${id}`,
     type: 'ORDER_HANDOVER_CANCELLED',
@@ -35,9 +54,15 @@ export function buildHandoverUpdatedForOwnerNotification(handover) {
   const id = handover?.orderHandoverId;
   const createdAt = new Date(handover?.createdAt || 0).getTime();
   const updatedAt = new Date(handover?.updatedAt || 0).getTime();
-  if (id == null || handover?.status !== 'WAITING_PICKING'
-    || !Number.isFinite(createdAt) || !Number.isFinite(updatedAt)
-    || updatedAt <= createdAt + 1000) return null;
+  if (
+    id == null ||
+    handover?.status !== 'WAITING_PICKING' ||
+    !Number.isFinite(createdAt) ||
+    !Number.isFinite(updatedAt) ||
+    updatedAt <= createdAt + 1000
+  ) {
+    return null;
+  }
 
   return {
     dedupKey: `order_handover_updated_${id}_${handover.updatedAt}`,
@@ -61,10 +86,14 @@ export function buildHandoverSubmittedForOwnerNotification(handover) {
   const status = String(handover?.status || '').toUpperCase();
   const createdAt = new Date(handover?.createdAt || 0).getTime();
   const updatedAt = new Date(handover?.updatedAt || 0).getTime();
-  const isNewWaitingPicking = status === 'WAITING_PICKING'
-    && Number.isFinite(createdAt) && Number.isFinite(updatedAt)
-    && updatedAt <= createdAt + 1000;
-  if (id == null || (status !== 'PENDING' && !isNewWaitingPicking)) return null;
+  const isNewWaitingPicking =
+    status === 'WAITING_PICKING' &&
+    Number.isFinite(createdAt) &&
+    Number.isFinite(updatedAt) &&
+    updatedAt <= createdAt + 1000;
+  if (id == null || (status !== 'PENDING' && !isNewWaitingPicking)) {
+    return null;
+  }
 
   return {
     dedupKey: `order_handover_submitted_${id}`,
@@ -84,8 +113,13 @@ export function buildHandoverSubmittedForOwnerNotification(handover) {
 }
 
 export function buildHandoverApprovedNotification(handover) {
-  if (!['WAITING_PICKING', 'OUTBOUND_CREATED', 'INSPECTED'].includes(handover?.status)
-    || handover.orderHandoverId == null || handover.saleStaffId == null) return null;
+  if (
+    !['WAITING_PICKING', 'OUTBOUND_CREATED', 'INSPECTED'].includes(handover?.status) ||
+    handover.orderHandoverId == null ||
+    handover.saleStaffId == null
+  ) {
+    return null;
+  }
   const id = handover.orderHandoverId;
   const outboundId = handover.outboundOrderId;
   return {
@@ -107,9 +141,16 @@ export function buildHandoverApprovedNotification(handover) {
 
 export function buildOutboundReadyForDispatchNotification(order) {
   const id = Number(order?.outboundOrderId);
-  const status = String(order?.status || '').trim().toLowerCase();
-  if (!Number.isInteger(id) || id <= 0 ||
-    !['pendingdispatch', 'dispatched', 'completed', 'returning', 'returned'].includes(status)) return null;
+  const status = String(order?.status || '')
+    .trim()
+    .toLowerCase();
+  if (
+    !Number.isInteger(id) ||
+    id <= 0 ||
+    !['pendingdispatch', 'dispatched', 'completed', 'returning', 'returned'].includes(status)
+  ) {
+    return null;
+  }
   const isWaiting = status === 'pendingdispatch';
   return {
     dedupKey: `outbound_ready_for_dispatch_owner_${id}`,

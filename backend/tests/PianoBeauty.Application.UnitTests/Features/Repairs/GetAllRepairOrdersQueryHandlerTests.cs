@@ -75,7 +75,9 @@ public sealed class GetAllRepairOrdersQueryHandlerTests
         result.Data!.Single().SourceHandoverCode.Should().BeNull();
     }
 
-    private void Arrange(IReadOnlyList<RepairOrder> repairs, IReadOnlyList<OutboundOrder> outbounds)
+    private void Arrange(
+        IReadOnlyList<RepairOrder> repairs,
+        IReadOnlyList<OutboundOrder> outbounds)
     {
         _repairs.Setup(x => x.GetAllAsync(It.IsAny<long?>(), It.IsAny<long?>(), It.IsAny<string?>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(repairs);

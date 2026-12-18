@@ -21,4 +21,3 @@ namespace PianoBeauty.Domain.Entities
         public User PerformedByUser { get; set; } = null!;
     }
 }
-

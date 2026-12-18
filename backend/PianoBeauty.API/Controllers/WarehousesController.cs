@@ -28,7 +28,14 @@ public class WarehousesController : ControllerBase
         var result = await _mediator.Send(new GetAllWarehousesQuery(status));
         return result.IsSuccess
             ? Ok(result.Data)
-            : StatusCode(result.StatusCode, new { error = new { code = "WAREHOUSE_ERROR", message = result.Error } });
+            : StatusCode(result.StatusCode, new
+            {
+                error = new
+                {
+                    code = "WAREHOUSE_ERROR",
+                    message = result.Error
+                }
+            });
     }
 
     [HttpGet("{id}")]
@@ -38,7 +45,14 @@ public class WarehousesController : ControllerBase
         var result = await _mediator.Send(new GetWarehouseByIdQuery(id));
         return result.IsSuccess
             ? Ok(result.Data)
-            : StatusCode(result.StatusCode, new { error = new { code = "WAREHOUSE_ERROR", message = result.Error } });
+            : StatusCode(result.StatusCode, new
+            {
+                error = new
+                {
+                    code = "WAREHOUSE_ERROR",
+                    message = result.Error
+                }
+            });
     }
 
     [HttpPost]
@@ -49,7 +63,14 @@ public class WarehousesController : ControllerBase
         var result = await _mediator.Send(new CreateWarehouseCommand(dto));
         return result.IsSuccess
             ? StatusCode(result.StatusCode, result.Data)
-            : StatusCode(result.StatusCode, new { error = new { code = "WAREHOUSE_ERROR", message = result.Error } });
+            : StatusCode(result.StatusCode, new
+            {
+                error = new
+                {
+                    code = "WAREHOUSE_ERROR",
+                    message = result.Error
+                }
+            });
     }
 
     [HttpPut("{id}")]
@@ -60,7 +81,14 @@ public class WarehousesController : ControllerBase
         var result = await _mediator.Send(new UpdateWarehouseCommand(id, dto));
         return result.IsSuccess
             ? Ok(result.Data)
-            : StatusCode(result.StatusCode, new { error = new { code = "WAREHOUSE_ERROR", message = result.Error } });
+            : StatusCode(result.StatusCode, new
+            {
+                error = new
+                {
+                    code = "WAREHOUSE_ERROR",
+                    message = result.Error
+                }
+            });
     }
 
     [HttpDelete("{id}")]
@@ -71,6 +99,13 @@ public class WarehousesController : ControllerBase
         var result = await _mediator.Send(new DeleteWarehouseCommand(id));
         return result.IsSuccess
             ? NoContent()
-            : StatusCode(result.StatusCode, new { error = new { code = "WAREHOUSE_ERROR", message = result.Error } });
+            : StatusCode(result.StatusCode, new
+            {
+                error = new
+                {
+                    code = "WAREHOUSE_ERROR",
+                    message = result.Error
+                }
+            });
     }
 }

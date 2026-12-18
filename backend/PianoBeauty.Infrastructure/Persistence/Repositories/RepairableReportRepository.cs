@@ -41,14 +41,20 @@ public sealed class RepairableReportRepository(
                 .ThenInclude(item => item!.Assignment)
                 .SingleOrDefaultAsync(item => item.RepairOrderId == repairOrderId, cancellationToken);
             if (order is null)
+            {
                 return Result<RepairStatusUpdateDto>.Failure("Không tìm thấy đơn sửa chữa.", 404);
+            }
 
             if (restrictToCurrentTechnician && !order.IsAssignedTo(currentUser.UserId))
+            {
                 return Result<RepairStatusUpdateDto>.Failure("Bạn không được phân công đơn sửa chữa này.", 403);
+            }
 
             var now = DateTime.UtcNow;
             if (restrictToCurrentTechnician && order.IsOverdue(now))
+            {
                 return Result<RepairStatusUpdateDto>.Failure(RepairOrder.OverdueMessage, 409);
+            }
 
             if (report is null)
             {
@@ -71,18 +77,23 @@ public sealed class RepairableReportRepository(
             else
             {
                 if (order.Status != "INSPECTING")
+                {
                     return Result<RepairStatusUpdateDto>.Failure(
-                        "Chỉ gửi báo cáo có thể sửa chữa khi đơn đang kiểm định.", 409);
+                                        "Chỉ gửi báo cáo có thể sửa chữa khi đơn đang kiểm định.", 409);
+                }
 
                 var partIds = report.Items.Select(item => item.SparePartId).Distinct().ToList();
                 var parts = partIds.Count == 0
                     ? new Dictionary<long, SparePart>()
-                    : await db.SpareParts.AsNoTracking()
+                    : await db.SpareParts
+                        .AsNoTracking()
                         .Where(part => partIds.Contains(part.SparePartId))
                         .ToDictionaryAsync(part => part.SparePartId, cancellationToken);
                 if (parts.Count != partIds.Count)
+                {
                     return Result<RepairStatusUpdateDto>.Failure(
-                        "Linh kiện được chọn không còn tồn tại.");
+                                        "Linh kiện được chọn không còn tồn tại.");
+                }
 
                 var detail = new RepairDetail
                 {
@@ -128,10 +139,17 @@ public sealed class RepairableReportRepository(
                 .Where(part => part.RepairDetailId == latestDetailId && part.SparePartId.HasValue)
                 .ToListAsync(cancellationToken);
             foreach (var part in plannedParts)
+            {
                 await WorkshopSparePartIssues.GetLineAsync(db, part, currentUser.UserId, cancellationToken);
+            }
+
             await db.SaveChangesAsync(cancellationToken);
 
-            if (transaction != null) await transaction.CommitAsync(cancellationToken);
+            if (transaction != null)
+            {
+                await transaction.CommitAsync(cancellationToken);
+            }
+
             return Result<RepairStatusUpdateDto>.Success(new(order.Status, order.UpdatedAt));
         });
     }

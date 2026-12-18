@@ -10,8 +10,10 @@ public sealed record GetPartGroupsQuery() : IRequest<Result<BusinessInventoryRes
 public sealed class GetPartGroupsQueryHandler(IBusinessInventoryRepository repository)
     : IRequestHandler<GetPartGroupsQuery, Result<BusinessInventoryResponseDto>>
 {
-    public Task<Result<BusinessInventoryResponseDto>> Handle(GetPartGroupsQuery request, CancellationToken ct) =>
-        repository.GetPartGroupsAsync(ct);
+    public Task<Result<BusinessInventoryResponseDto>> Handle(GetPartGroupsQuery request, CancellationToken ct)
+    {
+        return repository.GetPartGroupsAsync(ct);
+    }
 }
 
 public sealed record GetPartRecommendationsQuery(long Id, int Quantity) : IRequest<Result<BusinessInventoryResponseDto>>;
@@ -19,14 +21,18 @@ public sealed record GetPartRecommendationsQuery(long Id, int Quantity) : IReque
 public sealed class GetPartRecommendationsQueryHandler(IBusinessInventoryRepository repository)
     : IRequestHandler<GetPartRecommendationsQuery, Result<BusinessInventoryResponseDto>>
 {
-    public Task<Result<BusinessInventoryResponseDto>> Handle(GetPartRecommendationsQuery request, CancellationToken ct) =>
-        repository.GetPartRecommendationsAsync(request.Id, request.Quantity, ct);
+    public Task<Result<BusinessInventoryResponseDto>> Handle(GetPartRecommendationsQuery request, CancellationToken ct)
+    {
+        return repository.GetPartRecommendationsAsync(request.Id, request.Quantity, ct);
+    }
 }
 
 public sealed record GetRemovedLotSourcesQuery : IRequest<Result<BusinessInventoryResponseDto>>;
 
 public sealed class GetRemovedLotSourcesQueryHandler : IRequestHandler<GetRemovedLotSourcesQuery, Result<BusinessInventoryResponseDto>>
 {
-    public Task<Result<BusinessInventoryResponseDto>> Handle(GetRemovedLotSourcesQuery request, CancellationToken ct) =>
-        Task.FromResult(Result<BusinessInventoryResponseDto>.Failure("Nguồn lô theo Batch/PO đã được gỡ bỏ.", 410));
+    public Task<Result<BusinessInventoryResponseDto>> Handle(GetRemovedLotSourcesQuery request, CancellationToken ct)
+    {
+        return Task.FromResult(Result<BusinessInventoryResponseDto>.Failure("Nguồn lô theo Batch/PO đã được gỡ bỏ.", 410));
+    }
 }

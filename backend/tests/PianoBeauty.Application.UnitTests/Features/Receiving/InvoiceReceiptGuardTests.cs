@@ -12,8 +12,20 @@ public class InvoiceReceiptGuardTests
     private readonly Mock<IInvoiceReceiptRepository> _store = new();
     private readonly Mock<ISender> _sender = new(MockBehavior.Strict);
     private readonly CommercialInvoice _invoice = new() { InvoiceNo = "INV", Status = "Draft" };
-    private static FinalizeInvoiceDto Input => new(" INV ", null, null, "full", 100, 1, 0, null, 0,
-        [], [], [new() { AccessoryName = "Bench", StockQuantity = 1, LocationId = 5 }], []);
+    private static FinalizeInvoiceDto Input => new(
+        " INV ",
+        null,
+        null,
+        "full",
+        100,
+        1,
+        0,
+        null,
+        0,
+        [],
+            [],
+            [new() { AccessoryName = "Bench", StockQuantity = 1, LocationId = 5 }],
+            []);
 
     public InvoiceReceiptGuardTests()
     {
@@ -105,7 +117,9 @@ public class InvoiceReceiptGuardTests
         _invoice.ReceivingRecordId = 8;
         var existing = new ReceivingRecord
         {
-            ReceivingRecordId = 9, ReceivingCode = "RCV-9", Status = "Completed"
+            ReceivingRecordId = 9,
+            ReceivingCode = "RCV-9",
+            Status = "Completed"
         };
         _store.Setup(s => s.FindExistingReceiptAsync(_invoice, default)).ReturnsAsync(existing);
 
@@ -122,7 +136,9 @@ public class InvoiceReceiptGuardTests
     {
         var receipt = new ReceivingRecord
         {
-            ReceivingRecordId = 5, ReceivingCode = "RCV-5", Status = "Completed"
+            ReceivingRecordId = 5,
+            ReceivingCode = "RCV-5",
+            Status = "Completed"
         };
         _invoice.Status = "Completed";
         _store.Setup(s => s.GetReceiptAsync(5, default)).ReturnsAsync(receipt);
@@ -153,7 +169,8 @@ public class InvoiceReceiptGuardTests
     {
         var receipt = new ReceivingRecord
         {
-            ReceivingRecordId = 5, ReceivingCode = "RCV-5",
+            ReceivingRecordId = 5,
+            ReceivingCode = "RCV-5",
             Status = change is "PendingPlacement" or "InTransitToWarehouse" or "AwaitingWarehouseConfirmation"
                 ? change
                 : "Draft"
@@ -193,13 +210,18 @@ public class InvoiceReceiptGuardTests
     [InlineData(1, true, false)]
     [InlineData(1, false, true)]
     public async Task RecoverChangedAccessory_ReturnsConflictWithoutWriting(
-        int quantity, bool createdBeforeReceipt, bool updatedAfterReceipt)
+        int quantity,
+            bool createdBeforeReceipt,
+            bool updatedAfterReceipt)
     {
         var createdAt = new DateTime(2026, 1, 2, 0, 0, 0, DateTimeKind.Utc);
         var receipt = new ReceivingRecord
         {
-            ReceivingRecordId = 5, ReceivingCode = "RCV-5", Status = "Draft",
-            CreatedAt = createdAt, UpdatedAt = createdAt.AddMinutes(10)
+            ReceivingRecordId = 5,
+            ReceivingCode = "RCV-5",
+            Status = "Draft",
+            CreatedAt = createdAt,
+            UpdatedAt = createdAt.AddMinutes(10)
         };
         _invoice.Status = "AwaitingReceiving";
         _invoice.ShortageResolution = "deduct";
@@ -233,8 +255,11 @@ public class InvoiceReceiptGuardTests
         var createdAt = new DateTime(2026, 1, 2, 0, 0, 0, DateTimeKind.Utc);
         var receipt = new ReceivingRecord
         {
-            ReceivingRecordId = 5, ReceivingCode = "RCV-5", Status = "Draft",
-            CreatedAt = createdAt, UpdatedAt = createdAt.AddMinutes(10)
+            ReceivingRecordId = 5,
+            ReceivingCode = "RCV-5",
+            Status = "Draft",
+            CreatedAt = createdAt,
+            UpdatedAt = createdAt.AddMinutes(10)
         };
         _invoice.Status = "AwaitingReceiving";
         _invoice.ShortageResolution = "deduct";
@@ -244,8 +269,12 @@ public class InvoiceReceiptGuardTests
         var contract = new SalesContract { Status = "AwaitingReceiving" };
         var accessory = new Accessory
         {
-            AccessoryName = "Bench", StockQuantity = 2, PurchasePrice = 20,
-            LocationId = 5, CreatedAt = createdAt, UpdatedAt = receipt.UpdatedAt
+            AccessoryName = "Bench",
+            StockQuantity = 2,
+            PurchasePrice = 20,
+            LocationId = 5,
+            CreatedAt = createdAt,
+            UpdatedAt = receipt.UpdatedAt
         };
         _store.Setup(s => s.GetReceiptAsync(5, default)).ReturnsAsync(receipt);
         _store.Setup(s => s.GetLinkedInvoiceAsync(5, receipt, default)).ReturnsAsync(_invoice);

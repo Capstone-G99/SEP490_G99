@@ -43,7 +43,10 @@ public partial class BusinessOperationsTests
         await Save(db);
 
         (await UpdateDispatch(db, id, payment: "Refunded", role: "SALE_STAFF")).Should().BeOfType<OkObjectResult>();
-        var saved = await db.DispatchOrders.AsNoTracking().Include(d => d.OutboundOrder).SingleAsync();
+        var saved = await db.DispatchOrders
+            .AsNoTracking()
+            .Include(d => d.OutboundOrder)
+            .SingleAsync();
         saved.PaymentStatus.Should().Be("Refunded");
         var result = DispatchOrderCompletionPolicy.ReadSection(saved.OutboundOrder.WorkflowData, "DIRECT_RETURN")!;
         result["status"]!.ToString().Should().Be("Completed");
@@ -77,7 +80,10 @@ public partial class BusinessOperationsTests
     {
         await using var db = Database();
         var id = await SeedDispatch(db, "Returned", "New", "New");
-        var dispatch = await db.DispatchOrders.Include(d => d.OutboundOrder).ThenInclude(o => o.Items).SingleAsync();
+        var dispatch = await db.DispatchOrders
+            .Include(d => d.OutboundOrder)
+            .ThenInclude(o => o.Items)
+            .SingleAsync();
         dispatch.PaymentStatus = "Paid";
         dispatch.OutboundOrder.Items.First().Notes = "[CUSTOMER_RETURN_RECEIVED]";
         dispatch.OutboundOrder.WorkflowData = "[DIRECT_RETURN:{\"status\":\"Completed\",\"isPartial\":true}:DIRECT_RETURN]";
@@ -98,7 +104,11 @@ public partial class BusinessOperationsTests
     {
         await using var db = Database();
         var id = await SeedDispatch(db, "Returned", condition);
-        var dispatch = await db.DispatchOrders.Include(d => d.OutboundOrder).ThenInclude(o => o.Items).ThenInclude(i => i.Instrument).SingleAsync();
+        var dispatch = await db.DispatchOrders
+            .Include(d => d.OutboundOrder)
+            .ThenInclude(o => o.Items)
+            .ThenInclude(i => i.Instrument)
+            .SingleAsync();
         dispatch.PaymentStatus = payment;
         AddRefundReceipt(dispatch);
         dispatch.OutboundOrder.Items.Single().Notes = "[CUSTOMER_RETURN_RECEIVED]";
@@ -126,7 +136,8 @@ public partial class BusinessOperationsTests
         var dispatch = await db.DispatchOrders.Include(d => d.OutboundOrder).SingleAsync();
         dispatch.PaymentStatus = "Paid";
         dispatch.OutboundOrder.WorkflowData = "[DIRECT_RETURN:{\"status\":\"Completed\"}:DIRECT_RETURN]";
-        if (receipt) AddRefundReceipt(dispatch);
+        if (receipt)
+            AddRefundReceipt(dispatch);
         await Save(db);
 
         (await UpdateDispatch(db, id, payment: "Refunded", role: "SALE_STAFF")).Should().BeOfType<ConflictObjectResult>();
@@ -142,7 +153,10 @@ public partial class BusinessOperationsTests
     {
         await using var db = Database();
         var id = await SeedDispatch(db, "Returning", condition);
-        var dispatch = await db.DispatchOrders.Include(d => d.OutboundOrder).ThenInclude(o => o.Items).SingleAsync();
+        var dispatch = await db.DispatchOrders
+            .Include(d => d.OutboundOrder)
+            .ThenInclude(o => o.Items)
+            .SingleAsync();
         dispatch.PaymentStatus = "Paid";
         var instrumentId = dispatch.OutboundOrder.Items.Single().InstrumentId;
         dispatch.OutboundOrder.WorkflowData = $"[DIRECT_RETURN:{{\"status\":\"ReturnRequested\",\"instrumentIds\":[{instrumentId}]}}:DIRECT_RETURN]";
@@ -150,15 +164,25 @@ public partial class BusinessOperationsTests
         db.Add(new WarehouseLocation { LocationId = 2, LocationCode = "LIQ-2", Zone = "Thanh Lý", LocationName = "Thanh Lý", LocationType = "INSTRUMENT", IsActive = true });
         await Save(db);
         var sale = As(DispatchControllerFactory.Create(db, new Actor(1)), "SALE_STAFF");
-        (await sale.Update(id, new(dispatch.Revision, ReturnLocationId: 2, ReceiveIntoLiquidation: true,
-            InspectionLocationId: 1, ReturnInspectionTechnicianId: 1), default)).Should().BeOfType<OkObjectResult>();
+        (await sale.Update(
+            id,
+            new(
+            dispatch.Revision,
+            ReturnLocationId: 2,
+            ReceiveIntoLiquidation: true,
+            InspectionLocationId: 1,
+                ReturnInspectionTechnicianId: 1),
+                default)).Should().BeOfType<OkObjectResult>();
         if (condition == "New")
         {
             (await UpdateDispatch(db, id, payment: "Refunded", role: "SALE_STAFF")).Should().BeOfType<ConflictObjectResult>();
             var received = await db.DispatchOrders.AsNoTracking().SingleAsync();
             var technician = As(DispatchControllerFactory.Create(db, new Actor(1)), "REPAIR_TECHNICIAN");
-            (await technician.Update(id, new(received.Revision,
-                ReturnInspectionResults: [new(instrumentId, decision, decision == "Resale" ? 1 : 2, "Checked and stored")]), default))
+            (await technician.Update(
+                id,
+                new(received.Revision,
+                ReturnInspectionResults: [new(instrumentId, decision, decision == "Resale" ? 1 : 2, "Checked and stored")]),
+                    default))
                 .Should().BeOfType<OkObjectResult>();
         }
         (await UpdateDispatch(db, id, payment: "Refunded", role: "SALE_STAFF")).Should().BeOfType<OkObjectResult>();
@@ -183,12 +207,23 @@ public partial class BusinessOperationsTests
             + "[ON_SITE_REPAIR:{\"status\":\"Reported\",\"repairResult\":\"Unrepairable\",\"parts\":[]}:ON_SITE_REPAIR]";
         await Save(db);
         var owner = As(DispatchControllerFactory.Create(db, new Actor(1)), "BUSINESS_OWNER");
-        (await owner.Update(id, new(dispatch.Revision, Status: "Returned", PaymentStatus: ownerAlreadyRefunded ? "Refunded" : null, ReturnLocationId: 1,
-            ReturnCondition: "Unrepairable", OnSiteRepair: "{\"status\":\"Approved\",\"repairResult\":\"Unrepairable\",\"parts\":[]}"), default))
+        (await owner.Update(
+            id,
+            new(
+            dispatch.Revision,
+            Status: "Returned",
+            PaymentStatus: ownerAlreadyRefunded ? "Refunded" : null,
+            ReturnLocationId: 1,
+            ReturnCondition: "Unrepairable",
+                OnSiteRepair: "{\"status\":\"Approved\",\"repairResult\":\"Unrepairable\",\"parts\":[]}"),
+                default))
             .Should().BeOfType<OkObjectResult>();
         if (!ownerAlreadyRefunded)
             (await UpdateDispatch(db, id, payment: "Refunded", role: "SALE_STAFF")).Should().BeOfType<OkObjectResult>();
-        var saved = await db.DispatchOrders.AsNoTracking().Include(d => d.OutboundOrder).SingleAsync();
+        var saved = await db.DispatchOrders
+            .AsNoTracking()
+            .Include(d => d.OutboundOrder)
+            .SingleAsync();
         saved.PaymentStatus.Should().Be("Refunded");
         DispatchOrderCompletionPolicy.ReadSection(saved.OutboundOrder.WorkflowData, "REFUND_CONFIRMATION").Should().NotBeNull();
         (await db.ReceivingRecords.CountAsync()).Should().Be(1);
@@ -199,7 +234,10 @@ public partial class BusinessOperationsTests
     {
         await using var db = Database();
         var id = await SeedDispatch(db, "Delivering", "New");
-        var dispatch = await db.DispatchOrders.Include(d => d.OutboundOrder).ThenInclude(o => o.Items).SingleAsync();
+        var dispatch = await db.DispatchOrders
+            .Include(d => d.OutboundOrder)
+            .ThenInclude(o => o.Items)
+            .SingleAsync();
         var instrumentId = dispatch.OutboundOrder.Items.Single().InstrumentId;
         db.WarehouseLocations.Add(new WarehouseLocation { LocationId = 2, LocationCode = "TL-02", Zone = "Thanh lý", LocationName = "Khu thanh lý", LocationType = "INSTRUMENT", IsActive = true });
         dispatch.OutboundOrder.WorkflowData = $"[DELIVERY_INFO:{{\"customerReceivedAt\":\"{DateTime.UtcNow.AddHours(-1):O}\"}}:DELIVERY_INFO]\n"
@@ -214,7 +252,12 @@ public partial class BusinessOperationsTests
         (await technician.Update(id, new(dispatch.Revision, OnSiteRepair: report), default)).Should().BeOfType<BadRequestObjectResult>();
         (await technician.Update(id, new(dispatch.Revision, ReturnLocationId: 2, OnSiteRepair: report), default)).Should().BeOfType<OkObjectResult>();
 
-        var saved = await db.DispatchOrders.AsNoTracking().Include(d => d.OutboundOrder).ThenInclude(o => o.Items).ThenInclude(i => i.Instrument).SingleAsync();
+        var saved = await db.DispatchOrders
+            .AsNoTracking()
+            .Include(d => d.OutboundOrder)
+            .ThenInclude(o => o.Items)
+            .ThenInclude(i => i.Instrument)
+            .SingleAsync();
         saved.Status.Should().Be("Returned");
         saved.OutboundOrder.Items.Single().Instrument.Condition.Should().Be("Unrepairable");
         saved.OutboundOrder.Items.Single().Instrument.Status.Should().Be("PendingDisposal");

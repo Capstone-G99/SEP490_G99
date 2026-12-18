@@ -46,34 +46,39 @@ public sealed class GetSparePartsQueryHandler
         var boxCounts = await _repository.GetBoxCountsAsync(ids, cancellationToken);
         var priceBranches = await _repository.GetPriceBranchesAsync(ids, cancellationToken);
 
-        var dtos = items.Select(sp =>
+        var dtos = items
+            .Select(sp =>
         {
             var dto = MapToDto(sp);
             dto.TotalBoxes = boxCounts.TryGetValue(sp.SparePartId, out var count) ? count : 0;
             dto.PriceBranches = priceBranches.TryGetValue(sp.SparePartId, out var branches) ? branches : new();
             return dto;
-        }).ToList();
+        })
+            .ToList();
 
         return Result<IReadOnlyList<SparePartDto>>.Success(dtos);
     }
 
-    private static SparePartDto MapToDto(Domain.Entities.SparePart sp) => new()
+    private static SparePartDto MapToDto(Domain.Entities.SparePart sp)
     {
-        SparePartId = sp.SparePartId,
-        PartCode = sp.PartCode,
-        PartName = sp.PartName,
-        Description = sp.Description,
-        Category = sp.Category,
-        Unit = sp.Unit,
-        StockQuantity = sp.StockQuantity,
-        MinStockThreshold = sp.MinStockThreshold,
-        UnitPrice = sp.UnitPrice,
-        LocationId = sp.LocationId,
-        LocationCode = sp.Location?.LocationCode,
-        LocationName = sp.Location?.LocationName,
-        CreatedAt = sp.CreatedAt,
-        UpdatedAt = sp.UpdatedAt
-    };
+        return new()
+        {
+            SparePartId = sp.SparePartId,
+            PartCode = sp.PartCode,
+            PartName = sp.PartName,
+            Description = sp.Description,
+            Category = sp.Category,
+            Unit = sp.Unit,
+            StockQuantity = sp.StockQuantity,
+            MinStockThreshold = sp.MinStockThreshold,
+            UnitPrice = sp.UnitPrice,
+            LocationId = sp.LocationId,
+            LocationCode = sp.Location?.LocationCode,
+            LocationName = sp.Location?.LocationName,
+            CreatedAt = sp.CreatedAt,
+            UpdatedAt = sp.UpdatedAt
+        };
+    }
 }
 
 public sealed record GetSparePartByIdQuery(long Id)
@@ -95,7 +100,9 @@ public sealed class GetSparePartByIdQueryHandler
     {
         var sp = await _repository.GetByIdAsync(request.Id, cancellationToken);
         if (sp is null)
+        {
             return Result<SparePartDto>.Failure("Không tìm thấy linh kiện", 404);
+        }
 
         var boxCounts = await _repository.GetBoxCountsAsync(new[] { sp.SparePartId }, cancellationToken);
         var priceBranches = await _repository.GetPriceBranchesAsync(new[] { sp.SparePartId }, cancellationToken);
@@ -106,21 +113,24 @@ public sealed class GetSparePartByIdQueryHandler
         return Result<SparePartDto>.Success(dto);
     }
 
-    private static SparePartDto MapToDto(Domain.Entities.SparePart sp) => new()
+    private static SparePartDto MapToDto(Domain.Entities.SparePart sp)
     {
-        SparePartId = sp.SparePartId,
-        PartCode = sp.PartCode,
-        PartName = sp.PartName,
-        Description = sp.Description,
-        Category = sp.Category,
-        Unit = sp.Unit,
-        StockQuantity = sp.StockQuantity,
-        MinStockThreshold = sp.MinStockThreshold,
-        UnitPrice = sp.UnitPrice,
-        LocationId = sp.LocationId,
-        LocationCode = sp.Location?.LocationCode,
-        LocationName = sp.Location?.LocationName,
-        CreatedAt = sp.CreatedAt,
-        UpdatedAt = sp.UpdatedAt
-    };
+        return new()
+        {
+            SparePartId = sp.SparePartId,
+            PartCode = sp.PartCode,
+            PartName = sp.PartName,
+            Description = sp.Description,
+            Category = sp.Category,
+            Unit = sp.Unit,
+            StockQuantity = sp.StockQuantity,
+            MinStockThreshold = sp.MinStockThreshold,
+            UnitPrice = sp.UnitPrice,
+            LocationId = sp.LocationId,
+            LocationCode = sp.Location?.LocationCode,
+            LocationName = sp.Location?.LocationName,
+            CreatedAt = sp.CreatedAt,
+            UpdatedAt = sp.UpdatedAt
+        };
+    }
 }

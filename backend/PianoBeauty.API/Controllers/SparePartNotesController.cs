@@ -31,7 +31,14 @@ public sealed class SparePartNotesController : ControllerBase
         var result = await _mediator.Send(new GetSparePartNotesQuery(status));
         return result.IsSuccess
             ? Ok(result.Data)
-            : StatusCode(result.StatusCode, new { error = new { code = "NOTE_ERROR", message = result.Error } });
+            : StatusCode(result.StatusCode, new
+            {
+                error = new
+                {
+                    code = "NOTE_ERROR",
+                    message = result.Error
+                }
+            });
     }
 
     [HttpGet("{id:long}")]
@@ -42,7 +49,14 @@ public sealed class SparePartNotesController : ControllerBase
         var result = await _mediator.Send(new GetSparePartNoteByIdQuery(id));
         return result.IsSuccess
             ? Ok(result.Data)
-            : StatusCode(result.StatusCode, new { error = new { code = "NOTE_ERROR", message = result.Error } });
+            : StatusCode(result.StatusCode, new
+            {
+                error = new
+                {
+                    code = "NOTE_ERROR",
+                    message = result.Error
+                }
+            });
     }
 
     [HttpPost]
@@ -52,7 +66,14 @@ public sealed class SparePartNotesController : ControllerBase
         var result = await _mediator.Send(new CreateSparePartNoteCommand(dto));
         return result.IsSuccess
             ? StatusCode(result.StatusCode, result.Data)
-            : StatusCode(result.StatusCode, new { error = new { code = "NOTE_ERROR", message = result.Error } });
+            : StatusCode(result.StatusCode, new
+            {
+                error = new
+                {
+                    code = "NOTE_ERROR",
+                    message = result.Error
+                }
+            });
     }
 
     [HttpPut("{id:long}")]
@@ -62,7 +83,14 @@ public sealed class SparePartNotesController : ControllerBase
         var result = await _mediator.Send(new UpdateSparePartNoteCommand(id, dto));
         return result.IsSuccess
             ? Ok(result.Data)
-            : StatusCode(result.StatusCode, new { error = new { code = "NOTE_ERROR", message = result.Error } });
+            : StatusCode(result.StatusCode, new
+            {
+                error = new
+                {
+                    code = "NOTE_ERROR",
+                    message = result.Error
+                }
+            });
     }
 
     [HttpDelete("{id:long}")]
@@ -72,7 +100,14 @@ public sealed class SparePartNotesController : ControllerBase
         var result = await _mediator.Send(new DeleteSparePartNoteCommand(id));
         return result.IsSuccess
             ? NoContent()
-            : StatusCode(result.StatusCode, new { error = new { code = "NOTE_ERROR", message = result.Error } });
+            : StatusCode(result.StatusCode, new
+            {
+                error = new
+                {
+                    code = "NOTE_ERROR",
+                    message = result.Error
+                }
+            });
     }
 
 }

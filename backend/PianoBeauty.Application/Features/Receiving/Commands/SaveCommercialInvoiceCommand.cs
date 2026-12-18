@@ -57,18 +57,62 @@ public sealed class SaveCommercialInvoiceCommandHandler(IInboundDocumentReposito
             existing.Currency = invoice.Currency ?? "JPY";
             existing.ReconciliationStatus = invoice.ReconciliationStatus ?? "PENDING";
             existing.ReconciliationSummary = invoice.ReconciliationSummary;
-            if (!string.IsNullOrWhiteSpace(invoice.Status)) existing.Status = invoice.Status;
+            if (!string.IsNullOrWhiteSpace(invoice.Status))
+            {
+                existing.Status = invoice.Status;
+            }
+
             existing.ItemsJson = invoice.ItemsJson;
-            if (invoice.PaymentNoteJson != null) existing.PaymentNoteJson = invoice.PaymentNoteJson;
-            if (invoice.FinalTotalAmount.HasValue) existing.FinalTotalAmount = invoice.FinalTotalAmount;
-            if (!string.IsNullOrWhiteSpace(invoice.ShortageResolution)) existing.ShortageResolution = invoice.ShortageResolution;
-            if (invoice.ShortageDeductedAmount.HasValue) existing.ShortageDeductedAmount = invoice.ShortageDeductedAmount;
-            if (invoice.ExchangeRate.HasValue) existing.ExchangeRate = invoice.ExchangeRate;
-            if (invoice.ReceivingRecordId.HasValue) existing.ReceivingRecordId = invoice.ReceivingRecordId;
-            if (!string.IsNullOrWhiteSpace(invoice.ReceivingCode)) existing.ReceivingCode = invoice.ReceivingCode;
-            if (!string.IsNullOrWhiteSpace(invoice.CompensationStatus)) existing.CompensationStatus = invoice.CompensationStatus;
-            if (invoice.CompensationNote != null) existing.CompensationNote = invoice.CompensationNote;
-            if (invoice.ReceivingRecordJson != null) existing.ReceivingRecordJson = invoice.ReceivingRecordJson;
+            if (invoice.PaymentNoteJson != null)
+            {
+                existing.PaymentNoteJson = invoice.PaymentNoteJson;
+            }
+
+            if (invoice.FinalTotalAmount.HasValue)
+            {
+                existing.FinalTotalAmount = invoice.FinalTotalAmount;
+            }
+
+            if (!string.IsNullOrWhiteSpace(invoice.ShortageResolution))
+            {
+                existing.ShortageResolution = invoice.ShortageResolution;
+            }
+
+            if (invoice.ShortageDeductedAmount.HasValue)
+            {
+                existing.ShortageDeductedAmount = invoice.ShortageDeductedAmount;
+            }
+
+            if (invoice.ExchangeRate.HasValue)
+            {
+                existing.ExchangeRate = invoice.ExchangeRate;
+            }
+
+            if (invoice.ReceivingRecordId.HasValue)
+            {
+                existing.ReceivingRecordId = invoice.ReceivingRecordId;
+            }
+
+            if (!string.IsNullOrWhiteSpace(invoice.ReceivingCode))
+            {
+                existing.ReceivingCode = invoice.ReceivingCode;
+            }
+
+            if (!string.IsNullOrWhiteSpace(invoice.CompensationStatus))
+            {
+                existing.CompensationStatus = invoice.CompensationStatus;
+            }
+
+            if (invoice.CompensationNote != null)
+            {
+                existing.CompensationNote = invoice.CompensationNote;
+            }
+
+            if (invoice.ReceivingRecordJson != null)
+            {
+                existing.ReceivingRecordJson = invoice.ReceivingRecordJson;
+            }
+
             existing.UpdatedAt = DateTime.UtcNow;
 
             await store.SaveAsync(ct);
@@ -78,7 +122,10 @@ public sealed class SaveCommercialInvoiceCommandHandler(IInboundDocumentReposito
         {
             invoice.CreatedAt = DateTime.UtcNow;
             invoice.UpdatedAt = DateTime.UtcNow;
-            if (string.IsNullOrWhiteSpace(invoice.Status)) invoice.Status = "PendingConfirmation";
+            if (string.IsNullOrWhiteSpace(invoice.Status))
+            {
+                invoice.Status = "PendingConfirmation";
+            }
 
             store.AddInvoice(invoice);
             await store.SaveAsync(ct);

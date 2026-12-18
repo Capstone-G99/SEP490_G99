@@ -115,7 +115,11 @@ public sealed class FinalizeOrderHandoverCommandHandlerTests
         };
         _handovers.Setup(x => x.GetByIdAsync(1, It.IsAny<CancellationToken>())).ReturnsAsync(new OrderHandover
         {
-            OrderHandoverId = 1, SaleStaffId = 2, CustomerName = "Customer", OutboundOrderId = 10, Items = []
+            OrderHandoverId = 1,
+            SaleStaffId = 2,
+            CustomerName = "Customer",
+            OutboundOrderId = 10,
+            Items = []
         });
         _outbounds.Setup(x => x.GetByIdAsync(10, It.IsAny<CancellationToken>())).ReturnsAsync(outbound);
     }

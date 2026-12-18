@@ -33,33 +33,43 @@ public sealed class GetInventoryTransactionsPagedQueryTests
         string type,
         DateTime date,
         long instrumentId = 100) => new()
-    {
-        InventoryTransactionId = id,
-        InstrumentId = instrumentId,
-        TransactionType = type,
-        TransactionDate = date,
-        FromLocationId = 10,
-        FromLocation = new WarehouseLocation { LocationId = 10, LocationCode = "A-02" },
-        ToLocationId = 20,
-        ToLocation = new WarehouseLocation { LocationId = 20, LocationCode = "B-01" },
-        PerformedBy = 7,
-        PerformedByUser = new User { UserId = 7, Username = "warehouse.staff", FullName = "Nguyễn Văn An" },
-        Instrument = new Instrument { InstrumentId = instrumentId, InventoryNumber = "INS-20260307-0001" },
-        Notes = "Moved to service floor"
-    };
+        {
+            InventoryTransactionId = id,
+            InstrumentId = instrumentId,
+            TransactionType = type,
+            TransactionDate = date,
+            FromLocationId = 10,
+            FromLocation = new WarehouseLocation { LocationId = 10, LocationCode = "A-02" },
+            ToLocationId = 20,
+            ToLocation = new WarehouseLocation { LocationId = 20, LocationCode = "B-01" },
+            PerformedBy = 7,
+            PerformedByUser = new User { UserId = 7, Username = "warehouse.staff", FullName = "Nguyễn Văn An" },
+            Instrument = new Instrument { InstrumentId = instrumentId, InventoryNumber = "INS-20260307-0001" },
+            Notes = "Moved to service floor"
+        };
 
     [Fact]
     public async Task Handle_ProjectsNavigationOntoDto()
     {
         _transactions.Setup(t => t.CountAsync(
-                It.IsAny<long?>(), It.IsAny<string?>(), It.IsAny<DateTime?>(),
-                It.IsAny<DateTime?>(), It.IsAny<long?>(), It.IsAny<long?>(),
+                It.IsAny<long?>(),
+                    It.IsAny<string?>(),
+                    It.IsAny<DateTime?>(),
+                It.IsAny<DateTime?>(),
+                    It.IsAny<long?>(),
+                    It.IsAny<long?>(),
                 It.IsAny<CancellationToken>()))
             .ReturnsAsync(1);
         _transactions.Setup(t => t.GetAllAsync(
-                It.IsAny<long?>(), It.IsAny<string?>(), It.IsAny<DateTime?>(),
-                It.IsAny<DateTime?>(), It.IsAny<long?>(), It.IsAny<long?>(),
-                It.IsAny<int>(), It.IsAny<int>(), It.IsAny<CancellationToken>()))
+                It.IsAny<long?>(),
+                    It.IsAny<string?>(),
+                    It.IsAny<DateTime?>(),
+                It.IsAny<DateTime?>(),
+                    It.IsAny<long?>(),
+                    It.IsAny<long?>(),
+                It.IsAny<int>(),
+                    It.IsAny<int>(),
+                    It.IsAny<CancellationToken>()))
             .ReturnsAsync(new List<InventoryTransaction>
             {
                 BuildTransaction(41, "TransferOut", new DateTime(2026, 3, 7, 10, 30, 0, DateTimeKind.Utc))
@@ -87,20 +97,34 @@ public sealed class GetInventoryTransactionsPagedQueryTests
         var to = new DateTime(2026, 3, 31, 23, 59, 59, DateTimeKind.Utc);
 
         _transactions.Setup(t => t.CountAsync(
-                It.IsAny<long?>(), It.IsAny<string?>(), It.IsAny<DateTime?>(),
-                It.IsAny<DateTime?>(), It.IsAny<long?>(), It.IsAny<long?>(),
+                It.IsAny<long?>(),
+                    It.IsAny<string?>(),
+                    It.IsAny<DateTime?>(),
+                It.IsAny<DateTime?>(),
+                    It.IsAny<long?>(),
+                    It.IsAny<long?>(),
                 It.IsAny<CancellationToken>()))
             .ReturnsAsync(0);
         _transactions.Setup(t => t.GetAllAsync(
-                It.IsAny<long?>(), It.IsAny<string?>(), It.IsAny<DateTime?>(),
-                It.IsAny<DateTime?>(), It.IsAny<long?>(), It.IsAny<long?>(),
-                It.IsAny<int>(), It.IsAny<int>(), It.IsAny<CancellationToken>()))
+                It.IsAny<long?>(),
+                    It.IsAny<string?>(),
+                    It.IsAny<DateTime?>(),
+                It.IsAny<DateTime?>(),
+                    It.IsAny<long?>(),
+                    It.IsAny<long?>(),
+                It.IsAny<int>(),
+                    It.IsAny<int>(),
+                    It.IsAny<CancellationToken>()))
             .ReturnsAsync(new List<InventoryTransaction>());
 
         await Sut.Handle(new GetInventoryTransactionsPagedQuery(
-            InstrumentId: 100, TransactionType: "Adjustment",
-            From: from, To: to, PerformedBy: 7,
-            Page: 3, PageSize: 50));
+            InstrumentId: 100,
+                TransactionType: "Adjustment",
+            From: from,
+                To: to,
+                PerformedBy: 7,
+            Page: 3,
+                PageSize: 50));
 
         _transactions.Verify(t => t.GetAllAsync(
             100, "Adjustment", from, to, null, 7, 3, 50, It.IsAny<CancellationToken>()),
@@ -116,17 +140,30 @@ public sealed class GetInventoryTransactionsPagedQueryTests
     [InlineData(2, 0, 2, 20)]   // pageSize below 1 falls back to the default
     [InlineData(2, 999, 2, 100)] // pageSize above the cap is clamped
     public async Task Handle_ClampsPagingArguments(
-        int page, int pageSize, int expectedPage, int expectedPageSize)
+        int page,
+            int pageSize,
+            int expectedPage,
+            int expectedPageSize)
     {
         _transactions.Setup(t => t.CountAsync(
-                It.IsAny<long?>(), It.IsAny<string?>(), It.IsAny<DateTime?>(),
-                It.IsAny<DateTime?>(), It.IsAny<long?>(), It.IsAny<long?>(),
+                It.IsAny<long?>(),
+                    It.IsAny<string?>(),
+                    It.IsAny<DateTime?>(),
+                It.IsAny<DateTime?>(),
+                    It.IsAny<long?>(),
+                    It.IsAny<long?>(),
                 It.IsAny<CancellationToken>()))
             .ReturnsAsync(0);
         _transactions.Setup(t => t.GetAllAsync(
-                It.IsAny<long?>(), It.IsAny<string?>(), It.IsAny<DateTime?>(),
-                It.IsAny<DateTime?>(), It.IsAny<long?>(), It.IsAny<long?>(),
-                It.IsAny<int>(), It.IsAny<int>(), It.IsAny<CancellationToken>()))
+                It.IsAny<long?>(),
+                    It.IsAny<string?>(),
+                    It.IsAny<DateTime?>(),
+                It.IsAny<DateTime?>(),
+                    It.IsAny<long?>(),
+                    It.IsAny<long?>(),
+                It.IsAny<int>(),
+                    It.IsAny<int>(),
+                    It.IsAny<CancellationToken>()))
             .ReturnsAsync(new List<InventoryTransaction>());
 
         var result = await Sut.Handle(new GetInventoryTransactionsPagedQuery(
@@ -135,9 +172,15 @@ public sealed class GetInventoryTransactionsPagedQueryTests
         result.Data!.Page.Should().Be(expectedPage);
         result.Data.PageSize.Should().Be(expectedPageSize);
         _transactions.Verify(t => t.GetAllAsync(
-            It.IsAny<long?>(), It.IsAny<string?>(), It.IsAny<DateTime?>(),
-            It.IsAny<DateTime?>(), It.IsAny<long?>(), It.IsAny<long?>(),
-            expectedPage, expectedPageSize, It.IsAny<CancellationToken>()),
+            It.IsAny<long?>(),
+                It.IsAny<string?>(),
+                It.IsAny<DateTime?>(),
+            It.IsAny<DateTime?>(),
+                It.IsAny<long?>(),
+                It.IsAny<long?>(),
+            expectedPage,
+                expectedPageSize,
+                It.IsAny<CancellationToken>()),
             Times.Once);
     }
 
@@ -145,14 +188,24 @@ public sealed class GetInventoryTransactionsPagedQueryTests
     public async Task Handle_TotalComesFromCount_NotFromPageSize()
     {
         _transactions.Setup(t => t.CountAsync(
-                It.IsAny<long?>(), It.IsAny<string?>(), It.IsAny<DateTime?>(),
-                It.IsAny<DateTime?>(), It.IsAny<long?>(), It.IsAny<long?>(),
+                It.IsAny<long?>(),
+                    It.IsAny<string?>(),
+                    It.IsAny<DateTime?>(),
+                It.IsAny<DateTime?>(),
+                    It.IsAny<long?>(),
+                    It.IsAny<long?>(),
                 It.IsAny<CancellationToken>()))
             .ReturnsAsync(250);
         _transactions.Setup(t => t.GetAllAsync(
-                It.IsAny<long?>(), It.IsAny<string?>(), It.IsAny<DateTime?>(),
-                It.IsAny<DateTime?>(), It.IsAny<long?>(), It.IsAny<long?>(),
-                It.IsAny<int>(), It.IsAny<int>(), It.IsAny<CancellationToken>()))
+                It.IsAny<long?>(),
+                    It.IsAny<string?>(),
+                    It.IsAny<DateTime?>(),
+                It.IsAny<DateTime?>(),
+                    It.IsAny<long?>(),
+                    It.IsAny<long?>(),
+                It.IsAny<int>(),
+                    It.IsAny<int>(),
+                    It.IsAny<CancellationToken>()))
             .ReturnsAsync(new List<InventoryTransaction>
             {
                 BuildTransaction(41, "Receipt", new DateTime(2026, 3, 1, 8, 0, 0, DateTimeKind.Utc))
@@ -170,14 +223,24 @@ public sealed class GetInventoryTransactionsPagedQueryTests
     public async Task Handle_NoMatchingRows_ReturnsEmptyPageWith200()
     {
         _transactions.Setup(t => t.CountAsync(
-                It.IsAny<long?>(), It.IsAny<string?>(), It.IsAny<DateTime?>(),
-                It.IsAny<DateTime?>(), It.IsAny<long?>(), It.IsAny<long?>(),
+                It.IsAny<long?>(),
+                    It.IsAny<string?>(),
+                    It.IsAny<DateTime?>(),
+                It.IsAny<DateTime?>(),
+                    It.IsAny<long?>(),
+                    It.IsAny<long?>(),
                 It.IsAny<CancellationToken>()))
             .ReturnsAsync(0);
         _transactions.Setup(t => t.GetAllAsync(
-                It.IsAny<long?>(), It.IsAny<string?>(), It.IsAny<DateTime?>(),
-                It.IsAny<DateTime?>(), It.IsAny<long?>(), It.IsAny<long?>(),
-                It.IsAny<int>(), It.IsAny<int>(), It.IsAny<CancellationToken>()))
+                It.IsAny<long?>(),
+                    It.IsAny<string?>(),
+                    It.IsAny<DateTime?>(),
+                It.IsAny<DateTime?>(),
+                    It.IsAny<long?>(),
+                    It.IsAny<long?>(),
+                It.IsAny<int>(),
+                    It.IsAny<int>(),
+                    It.IsAny<CancellationToken>()))
             .ReturnsAsync(new List<InventoryTransaction>());
 
         var result = await Sut.Handle(new GetInventoryTransactionsPagedQuery(TransactionType: "NoSuchType"));
@@ -196,14 +259,24 @@ public sealed class GetInventoryTransactionsPagedQueryTests
     public async Task Handle_NavigationNotLoaded_StillMapsWithoutThrowing()
     {
         _transactions.Setup(t => t.CountAsync(
-                It.IsAny<long?>(), It.IsAny<string?>(), It.IsAny<DateTime?>(),
-                It.IsAny<DateTime?>(), It.IsAny<long?>(), It.IsAny<long?>(),
+                It.IsAny<long?>(),
+                    It.IsAny<string?>(),
+                    It.IsAny<DateTime?>(),
+                It.IsAny<DateTime?>(),
+                    It.IsAny<long?>(),
+                    It.IsAny<long?>(),
                 It.IsAny<CancellationToken>()))
             .ReturnsAsync(1);
         _transactions.Setup(t => t.GetAllAsync(
-                It.IsAny<long?>(), It.IsAny<string?>(), It.IsAny<DateTime?>(),
-                It.IsAny<DateTime?>(), It.IsAny<long?>(), It.IsAny<long?>(),
-                It.IsAny<int>(), It.IsAny<int>(), It.IsAny<CancellationToken>()))
+                It.IsAny<long?>(),
+                    It.IsAny<string?>(),
+                    It.IsAny<DateTime?>(),
+                It.IsAny<DateTime?>(),
+                    It.IsAny<long?>(),
+                    It.IsAny<long?>(),
+                It.IsAny<int>(),
+                    It.IsAny<int>(),
+                    It.IsAny<CancellationToken>()))
             .ReturnsAsync(new List<InventoryTransaction>
             {
                 // A bare row, as a projection without Include would return.

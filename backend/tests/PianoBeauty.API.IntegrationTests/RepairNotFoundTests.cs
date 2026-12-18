@@ -11,27 +11,48 @@ namespace PianoBeauty.API.IntegrationTests;
 public partial class BusinessOperationsTests
 {
     private static UpdateRepairOrderCommandHandler NotFoundHandler(PianoBeautyDbContext db) => new(
-        new RepairOrderRepository(db), new UserRepository(db), new RepairPartRepository(db),
-        new RepairDetailRepository(db), new SparePartRepository(db), new InstrumentRepository(db));
+        new RepairOrderRepository(db),
+            new UserRepository(db),
+            new RepairPartRepository(db),
+        new RepairDetailRepository(db),
+            new SparePartRepository(db),
+            new InstrumentRepository(db));
 
     private static async Task SeedNotFoundTask(PianoBeautyDbContext db, string outboundStatus)
     {
         await Seed(db);
         var instrument = new Instrument
         {
-            InstrumentId = 1, InventoryNumber = "MISSING-PIANO", InstrumentTypeId = 1, ModelId = 1,
-            Condition = "Used", Status = "Reserved", LocationId = 1, PurchasePrice = 100, CurrentCostPrice = 100
+            InstrumentId = 1,
+            InventoryNumber = "MISSING-PIANO",
+            InstrumentTypeId = 1,
+            ModelId = 1,
+            Condition = "Used",
+            Status = "Reserved",
+            LocationId = 1,
+            PurchasePrice = 100,
+            CurrentCostPrice = 100
         };
         var repair = new RepairOrder
         {
-            RepairOrderId = 1, Instrument = instrument, TechnicianId = 1, Status = "PENDING", Notes = "Original request"
+            RepairOrderId = 1,
+            Instrument = instrument,
+            TechnicianId = 1,
+            Status = "PENDING",
+            Notes = "Original request"
         };
         db.OutboundOrderItems.Add(new OutboundOrderItem
         {
-            OutboundOrderItemId = 1, Instrument = instrument, RepairOrder = repair, FromLocationId = 1,
+            OutboundOrderItemId = 1,
+            Instrument = instrument,
+            RepairOrder = repair,
+            FromLocationId = 1,
             OutboundOrder = new OutboundOrder
             {
-                OutboundOrderId = 1, OrderCode = "NOT-FOUND-OUTBOUND", Status = outboundStatus, CreatedBy = 1
+                OutboundOrderId = 1,
+                OrderCode = "NOT-FOUND-OUTBOUND",
+                Status = outboundStatus,
+                CreatedBy = 1
             }
         });
         await Save(db);
@@ -47,7 +68,9 @@ public partial class BusinessOperationsTests
 
         var result = await NotFoundHandler(db).Handle(new(1, new()
         {
-            TechnicianId = 1, Status = "NOT_FOUND", Notes = "Original request"
+            TechnicianId = 1,
+            Status = "NOT_FOUND",
+            Notes = "Original request"
         }), default);
 
         result.IsSuccess.Should().BeTrue();
@@ -77,7 +100,9 @@ public partial class BusinessOperationsTests
 
         var action = async () => await NotFoundHandler(db).Handle(new(1, new()
         {
-            TechnicianId = 1, Status = "NOT_FOUND", Notes = "Original request"
+            TechnicianId = 1,
+            Status = "NOT_FOUND",
+            Notes = "Original request"
         }), default);
         await action.Should().ThrowAsync<BusinessRuleException>();
 
@@ -93,15 +118,26 @@ public partial class BusinessOperationsTests
         await using var db = Database();
         await SeedNotFoundTask(db, "Picking");
         var location = await db.WarehouseLocations.SingleAsync();
-        location.Zone = "Khu Mới"; location.Aisle = "Dãy 04"; location.Rack = "Ô 51";
+        location.Zone = "Khu Mới";
+        location.Aisle = "Dãy 04";
+        location.Rack = "Ô 51";
         db.InventoryTransactions.Add(new InventoryTransaction
         {
-            InstrumentId = 1, TransactionType = "Inbound", ToLocationId = 1, PerformedBy = 1,
-            TransactionDate = DateTime.UtcNow.AddDays(-3), ReferenceType = "ReceivingRecord", ReferenceId = 12,
+            InstrumentId = 1,
+            TransactionType = "Inbound",
+            ToLocationId = 1,
+            PerformedBy = 1,
+            TransactionDate = DateTime.UtcNow.AddDays(-3),
+            ReferenceType = "ReceivingRecord",
+            ReferenceId = 12,
             Notes = "Nhập kho nguồn"
         });
         await Save(db);
-        (await NotFoundHandler(db).Handle(new(1, new() { TechnicianId = 1, Status = "NOT_FOUND" }), default)).IsSuccess.Should().BeTrue();
+        (await NotFoundHandler(db).Handle(new(1, new()
+        {
+            TechnicianId = 1,
+            Status = "NOT_FOUND"
+        }), default)).IsSuccess.Should().BeTrue();
 
         db.RepairOrders.Add(new RepairOrder { RepairOrderId = 2, InstrumentId = 1, TechnicianId = 1, Status = "COMPLETED" });
         db.RepairDetails.AddRange(
@@ -109,11 +145,18 @@ public partial class BusinessOperationsTests
             new RepairDetail { RepairDetailId = 2, RepairOrderId = 2, Description = "Other report", Status = "COMPLETED" });
         db.BusinessAuditEntries.Add(new BusinessAuditEntry
         {
-            EntityType = "RepairOrder", EntityId = 2, Action = "RepairMaterialSupplement", PerformedBy = 1, AfterValue = "{}"
+            EntityType = "RepairOrder",
+            EntityId = 2,
+            Action = "RepairMaterialSupplement",
+            PerformedBy = 1,
+            AfterValue = "{}"
         });
         db.OutboundOrderItems.Add(new OutboundOrderItem
         {
-            OutboundOrderItemId = 2, InstrumentId = 1, RepairOrderId = 2, FromLocationId = 1,
+            OutboundOrderItemId = 2,
+            InstrumentId = 1,
+            RepairOrderId = 2,
+            FromLocationId = 1,
             OutboundOrder = new OutboundOrder { OutboundOrderId = 2, OrderCode = "OTHER-OUTBOUND", Status = "Assigned", CreatedBy = 1 }
         });
         await Save(db);
@@ -141,7 +184,11 @@ public partial class BusinessOperationsTests
         var order = await db.RepairOrders.SingleAsync();
         order.CompletionDate = DateTime.UtcNow.AddDays(5);
         await Save(db);
-        (await NotFoundHandler(db).Handle(new(1, new() { TechnicianId = 1, Status = "NOT_FOUND" }), default)).IsSuccess.Should().BeTrue();
+        (await NotFoundHandler(db).Handle(new(1, new()
+        {
+            TechnicianId = 1,
+            Status = "NOT_FOUND"
+        }), default)).IsSuccess.Should().BeTrue();
         order.Status = "CANCELLED";
         await Save(db);
 

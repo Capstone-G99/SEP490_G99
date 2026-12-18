@@ -72,10 +72,19 @@ public sealed class InventoryAuditStore(PianoBeautyDbContext db)
         finally { Gate.Release(); }
     }
 
-    private static string Text(JsonObject value, string key) => value[key]?.ToString() ?? "";
-    private static DateTime Date(JsonObject value, string key) => DateTime.TryParse(Text(value, key),
-        CultureInfo.InvariantCulture, DateTimeStyles.AdjustToUniversal | DateTimeStyles.AssumeUniversal, out var date)
+    private static string Text(JsonObject value, string key)
+    {
+        return value[key]?.ToString() ?? "";
+    }
+    private static DateTime Date(JsonObject value, string key)
+    {
+        return DateTime.TryParse(
+            Text(value, key),
+        CultureInfo.InvariantCulture,
+            DateTimeStyles.AdjustToUniversal | DateTimeStyles.AssumeUniversal,
+            out var date)
         ? date : DateTime.UtcNow;
+    }
 }
 
 public sealed class InventoryAuditState

@@ -17,7 +17,11 @@ public class InstrumentRepository : IInstrumentRepository
     public async Task<Instrument?> GetByIdAsync(long id)
     {
         var instrument = await _context.Instruments.SingleOrDefaultAsync(i => i.InstrumentId == id);
-        if (instrument is not null) await InstrumentSellingPrices.ApplyAsync(_context, [instrument]);
+        if (instrument is not null)
+        {
+            await InstrumentSellingPrices.ApplyAsync(_context, [instrument]);
+        }
+
         return instrument;
     }
 
@@ -29,7 +33,11 @@ public class InstrumentRepository : IInstrumentRepository
             .ThenInclude(m => m.Brand)
             .Include(i => i.Location)
             .FirstOrDefaultAsync(i => i.InstrumentId == id);
-        if (instrument is not null) await InstrumentSellingPrices.ApplyAsync(_context, [instrument]);
+        if (instrument is not null)
+        {
+            await InstrumentSellingPrices.ApplyAsync(_context, [instrument]);
+        }
+
         return instrument;
     }
 
@@ -49,10 +57,14 @@ public class InstrumentRepository : IInstrumentRepository
         IReadOnlyCollection<long> ids,
         CancellationToken cancellationToken = default)
     {
-        if (ids.Count == 0) return [];
+        if (ids.Count == 0)
+        {
+            return [];
+        }
+
         var instruments = await _context.Instruments
-            .Where(instrument => ids.Contains(instrument.InstrumentId))
-            .ToListAsync(cancellationToken);
+                    .Where(instrument => ids.Contains(instrument.InstrumentId))
+                    .ToListAsync(cancellationToken);
         await InstrumentSellingPrices.ApplyAsync(_context, instruments, cancellationToken);
         return instruments;
     }
@@ -79,6 +91,7 @@ public class InstrumentRepository : IInstrumentRepository
         await InventoryValuation.AssignVersionAsync(_context, instrument, cancellationToken);
         _context.Instruments.Add(instrument);
         if (instrument.IsUnrepairableReported)
+        {
             _context.InstrumentAssessments.Add(new InstrumentAssessment
             {
                 Instrument = instrument,
@@ -89,6 +102,8 @@ public class InstrumentRepository : IInstrumentRepository
                 ReviewedBy = instrument.Status == "PendingDisposal" ? (instrument.UnrepairableReportedBy ?? 0) : null,
                 ReviewedAt = instrument.Status == "PendingDisposal" ? DateTime.UtcNow : null
             });
+        }
+
         await _context.SaveChangesAsync(cancellationToken);
         await InstrumentSellingPrices.ApplyAsync(_context, [instrument], cancellationToken);
         return instrument;
@@ -142,7 +157,9 @@ public class InstrumentRepository : IInstrumentRepository
         CancellationToken cancellationToken = default)
     {
         if (string.IsNullOrWhiteSpace(serialNumber))
+        {
             return false;
+        }
 
         var query = _context.Instruments.Where(i => i.SerialNumber == serialNumber);
         if (excludeId.HasValue)
@@ -157,18 +174,28 @@ public class InstrumentRepository : IInstrumentRepository
         IReadOnlyCollection<long>? excludeIds = null,
         CancellationToken cancellationToken = default)
     {
-        var normalized = serialNumbers.Where(value => !string.IsNullOrWhiteSpace(value))
+        var normalized = serialNumbers
+            .Where(value => !string.IsNullOrWhiteSpace(value))
             .Select(value => value.Trim().ToUpper())
             .Distinct()
             .ToList();
-        if (normalized.Count == 0) return new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        if (normalized.Count == 0)
+        {
+            return new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        }
 
-        var query = _context.Instruments.AsNoTracking()
+        var query = _context.Instruments
+            .AsNoTracking()
             .Where(instrument => instrument.SerialNumber != null
                 && normalized.Contains(instrument.SerialNumber.Trim().ToUpper()));
         if (excludeIds?.Count > 0)
+        {
             query = query.Where(instrument => !excludeIds.Contains(instrument.InstrumentId));
-        var existing = await query.Select(instrument => instrument.SerialNumber!).ToListAsync(cancellationToken);
+        }
+
+        var existing = await query
+            .Select(instrument => instrument.SerialNumber!)
+            .ToListAsync(cancellationToken);
         return existing.ToHashSet(StringComparer.OrdinalIgnoreCase);
     }
 
@@ -187,16 +214,22 @@ public class InstrumentRepository : IInstrumentRepository
         // evaluate while extracting query parameters.
         var ids = locationIds.Distinct().ToList();
         if (ids.Count == 0)
+        {
             return new HashSet<long>();
+        }
 
         var query = _context.Instruments
             .Where(i => i.LocationId.HasValue && ids.Contains(i.LocationId.Value));
         if (excludeInstrumentId.HasValue)
+        {
             query = query.Where(i => i.InstrumentId != excludeInstrumentId.Value);
+        }
 
         var occupiedIds = await query
             .Select(i => i.LocationId!.Value)
-            .Concat(InstrumentLocationHolds.LocationIds(_context, excludeInstrumentId).Where(id => ids.Contains(id)))
+            .Concat(InstrumentLocationHolds
+                .LocationIds(_context, excludeInstrumentId)
+                .Where(id => ids.Contains(id)))
             .Distinct()
             .ToListAsync(cancellationToken);
         return occupiedIds.ToHashSet();

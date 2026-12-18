@@ -18,7 +18,9 @@ public class CreateWarehouseLocationCommandHandler : IRequestHandler<CreateWareh
         _locationRepository = locationRepository;
     }
 
-    public async Task<Result<WarehouseLocationDto>> Handle(CreateWarehouseLocationCommand request, CancellationToken cancellationToken = default)
+    public async Task<Result<WarehouseLocationDto>> Handle(
+        CreateWarehouseLocationCommand request,
+        CancellationToken cancellationToken = default)
     {
         var locationCode = request.Dto.LocationCode.Trim();
         var locationType = string.Equals(request.Dto.LocationType, "SPARE_PART", StringComparison.OrdinalIgnoreCase)

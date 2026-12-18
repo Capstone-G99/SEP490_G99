@@ -26,7 +26,10 @@ public class InvoicesController : ControllerBase
     }
 
     [HttpGet("exchange-rate")]
-    public async Task<IActionResult> GetLiveExchangeRate([FromQuery] string baseCur = "JPY", [FromQuery] string targetCur = "VND", [FromQuery] string? date = null)
+    public async Task<IActionResult> GetLiveExchangeRate(
+        [FromQuery] string baseCur = "JPY",
+        [FromQuery] string targetCur = "VND",
+        [FromQuery] string? date = null)
     {
         var query = new GetExchangeRateQuery(baseCur, targetCur, date);
         var rate = await _sender.Send(query);
@@ -47,14 +50,32 @@ public class InvoicesController : ControllerBase
     }
 
     [HttpPost]
-    public async Task<IActionResult> Save([FromBody] CommercialInvoiceDto invoice, CancellationToken cancellationToken = default)
+    public async Task<IActionResult> Save(
+        [FromBody] CommercialInvoiceDto invoice,
+        CancellationToken cancellationToken = default)
     {
         var result = await _sender.Send(new SaveCommercialInvoiceCommand(invoice), cancellationToken);
         if (!result.IsSuccess)
-            return BadRequest(new { error = new { code = "INVALID_INVOICE_NO", message = result.Error } });
+        {
+            return BadRequest(new
+            {
+                error = new
+                {
+                    code = "INVALID_INVOICE_NO",
+                    message = result.Error
+                }
+            });
+        }
+
         return result.StatusCode == 201
-            ? CreatedAtAction(nameof(GetById), new { id = result.Data!.InvoiceId }, result.Data)
-            : Ok(result.Data);
+                    ? CreatedAtAction(
+                        nameof(GetById),
+                        new
+                    {
+                        id = result.Data!.InvoiceId
+                    },
+                        result.Data)
+                    : Ok(result.Data);
     }
 
     [HttpPost("{id}/original-file")]
@@ -64,7 +85,11 @@ public class InvoicesController : ControllerBase
     {
         using var stream = file?.OpenReadStream();
         var result = await _sender.Send(new UploadInvoiceOriginalCommand(id, file?.FileName ?? "", file?.ContentType, file?.Length ?? 0, stream), cancellationToken);
-        if (result.IsSuccess) return Ok(result.Data);
+        if (result.IsSuccess)
+        {
+            return Ok(result.Data);
+        }
+
         var message = result.Error switch
         {
             "NOT_FOUND" => "Không tìm thấy hóa đơn",
@@ -72,7 +97,14 @@ public class InvoicesController : ControllerBase
             "INVALID_FILE_TYPE" => "Chỉ chấp nhận PDF, Excel, CSV hoặc TXT",
             _ => result.Error
         };
-        return StatusCode(result.StatusCode, new { error = new { code = result.Error, message } });
+        return StatusCode(result.StatusCode, new
+        {
+            error = new
+            {
+                code = result.Error,
+                message
+            }
+        });
     }
 
     [HttpGet("{id}/original-file")]
@@ -81,13 +113,27 @@ public class InvoicesController : ControllerBase
         var invoice = await _sender.Send(new GetInboundInvoiceQuery(id));
         if (invoice == null)
         {
-            return NotFound(new { error = new { code = "NOT_FOUND", message = "Không tìm thấy hóa đơn" } });
+            return NotFound(new
+            {
+                error = new
+                {
+                    code = "NOT_FOUND",
+                    message = "Không tìm thấy hóa đơn"
+                }
+            });
         }
 
         var original = await _sender.Send(new FindInvoiceFileQuery(invoice.InvoiceId, invoice.InvoiceNo));
         if (original == null)
         {
-            return NotFound(new { error = new { code = "ORIGINAL_FILE_NOT_FOUND", message = "Hóa đơn chưa có file gốc" } });
+            return NotFound(new
+            {
+                error = new
+                {
+                    code = "ORIGINAL_FILE_NOT_FOUND",
+                    message = "Hóa đơn chưa có file gốc"
+                }
+            });
         }
 
         return PhysicalFile(original.Path, GetContentType(original.Path), original.DownloadName, enableRangeProcessing: true);
@@ -95,7 +141,14 @@ public class InvoicesController : ControllerBase
 
     private NotFoundObjectResult InvoiceNotFound()
     {
-        return NotFound(new { error = new { code = "NOT_FOUND", message = "Không tìm thấy hóa đơn" } });
+        return NotFound(new
+        {
+            error = new
+            {
+                code = "NOT_FOUND",
+                message = "Không tìm thấy hóa đơn"
+            }
+        });
     }
 
     private static string GetContentType(string path)
@@ -116,9 +169,20 @@ public class InvoicesController : ControllerBase
     public async Task<IActionResult> UpdateInvoice(string id, [FromBody] UpdateInvoiceDto dto)
     {
         var result = await _sender.Send(new UpdateCommercialInvoiceCommand(id, dto));
-        if (result.IsSuccess) return Ok(result.Data);
+        if (result.IsSuccess)
+        {
+            return Ok(result.Data);
+        }
+
         return result.StatusCode == 404 ? InvoiceNotFound()
-            : Conflict(new { error = new { code = "INVOICE_REIMPORT_REQUIRED", message = result.Error } });
+                    : Conflict(new
+                    {
+                        error = new
+                        {
+                            code = "INVOICE_REIMPORT_REQUIRED",
+                            message = result.Error
+                        }
+                    });
     }
 
     public class UpdatePaymentNoteDto
@@ -131,7 +195,12 @@ public class InvoicesController : ControllerBase
     {
         var invoice = await _sender.Send(new UpdateInvoicePaymentNoteCommand(id, dto.PaymentNoteJson));
         return invoice == null ? InvoiceNotFound()
-            : Ok(new { message = "Lưu ghi chú hóa đơn thành công", invoiceId = invoice.InvoiceId, paymentNoteJson = invoice.PaymentNoteJson });
+            : Ok(new
+            {
+                message = "Lưu ghi chú hóa đơn thành công",
+                invoiceId = invoice.InvoiceId,
+                paymentNoteJson = invoice.PaymentNoteJson
+            });
     }
 
     public class UpdateInvoiceStatusDto
@@ -141,12 +210,37 @@ public class InvoicesController : ControllerBase
     }
 
     [HttpPut("{id}/status")]
-    public async Task<IActionResult> UpdateStatus(string id, [FromBody] UpdateInvoiceStatusDto dto, CancellationToken cancellationToken = default)
+    public async Task<IActionResult> UpdateStatus(
+        string id,
+        [FromBody] UpdateInvoiceStatusDto dto,
+        CancellationToken cancellationToken = default)
     {
         var result = await _sender.Send(new UpdateInvoiceStatusCommand(id, dto.Status, dto.ContractStatus), cancellationToken);
-        if (result.IsSuccess) return Ok(result.Data);
-        if (result.StatusCode == 404) return NotFound(new { error = new { code = "NOT_FOUND", message = result.Error } });
-        return Conflict(new { error = new { code = "INVOICE_REIMPORT_REQUIRED", message = result.Error } });
+        if (result.IsSuccess)
+        {
+            return Ok(result.Data);
+        }
+
+        if (result.StatusCode == 404)
+        {
+            return NotFound(new
+            {
+                error = new
+                {
+                    code = "NOT_FOUND",
+                    message = result.Error
+                }
+            });
+        }
+
+        return Conflict(new
+        {
+            error = new
+            {
+                code = "INVOICE_REIMPORT_REQUIRED",
+                message = result.Error
+            }
+        });
     }
 
     [HttpDelete("{id}")]

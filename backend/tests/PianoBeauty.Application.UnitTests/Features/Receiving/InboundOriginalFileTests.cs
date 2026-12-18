@@ -38,7 +38,13 @@ public class InboundOriginalFileTests
     [InlineData(true, true, 0, "x.pdf", 400, "EMPTY_FILE")]
     [InlineData(true, true, 3, "x.exe", 400, "INVALID_FILE_TYPE")]
     [InlineData(true, true, 3, "x", 400, "INVALID_FILE_TYPE")]
-    public async Task InvoiceUpload_InvalidInputNeverWritesFile(bool exists, bool hasStream, int length, string name, int status, string error)
+    public async Task InvoiceUpload_InvalidInputNeverWritesFile(
+        bool exists,
+        bool hasStream,
+        int length,
+        string name,
+        int status,
+        string error)
     {
         var documents = new Mock<IInboundDocumentRepository>();
         documents.Setup(d => d.FindInvoiceAsync("7", default)).ReturnsAsync(exists ? new CommercialInvoice() : null);
@@ -78,7 +84,15 @@ public class InboundOriginalFileTests
     [InlineData(true, true, 8, "x.txt", "text/plain", "%PDF-test", 400, "INVALID_FILE_TYPE")]
     [InlineData(true, true, 4, "x.pdf", null, "%PDF", 400, "INVALID_PDF")]
     [InlineData(true, true, 8, "x.pdf", null, "BAD-test", 400, "INVALID_PDF")]
-    public async Task ContractUpload_InvalidInputNeverStoresPdf(bool exists, bool hasStream, int length, string name, string? type, string data, int status, string error)
+    public async Task ContractUpload_InvalidInputNeverStoresPdf(
+        bool exists,
+        bool hasStream,
+        int length,
+        string name,
+        string? type,
+        string data,
+        int status,
+        string error)
     {
         var documents = new Mock<IInboundDocumentRepository>();
         documents.Setup(d => d.FindContractAsync("SC", default)).ReturnsAsync(exists ? new SalesContract() : null);

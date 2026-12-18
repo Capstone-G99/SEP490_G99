@@ -11,10 +11,19 @@ const dashboardService = {
     // Inventory is the only source needed to render the dashboard. Reference
     // data and counters are independent: one unavailable endpoint must not
     // discard inventory data that was loaded successfully.
-    const optional = (promise, fallback) => promise
-      .then((value) => ({ value, available: true }))
-      .catch(() => ({ value: fallback, available: false }));
-    const [instruments, brandsResult, modelsResult, typesResult, receivingResult, sparePartResult, outboundResult] = await Promise.all([
+    const optional = (promise, fallback) =>
+      promise
+        .then((value) => ({ value, available: true }))
+        .catch(() => ({ value: fallback, available: false }));
+    const [
+      instruments,
+      brandsResult,
+      modelsResult,
+      typesResult,
+      receivingResult,
+      sparePartResult,
+      outboundResult,
+    ] = await Promise.all([
       instrumentService.getEveryItem(),
       optional(brandService.getAll(), []),
       optional(instrumentModelService.getAll(), []),
@@ -31,24 +40,33 @@ const dashboardService = {
       brands: Array.isArray(brandsResult.value) ? brandsResult.value : [],
       models: Array.isArray(modelsResult.value) ? modelsResult.value : [],
       types: Array.isArray(typesResult.value) ? typesResult.value : [],
-      receivingTotal: receivingAvailable && Number.isFinite(receivingCount) && Number.isFinite(sparePartCount)
-        ? receivingCount + sparePartCount : null,
+      receivingTotal:
+        receivingAvailable && Number.isFinite(receivingCount) && Number.isFinite(sparePartCount)
+          ? receivingCount + sparePartCount
+          : null,
       receivingTotalAvailable: receivingAvailable,
-      outboundOrders: outboundResult.available && Array.isArray(outboundResult.value) ? outboundResult.value : null,
+      outboundOrders:
+        outboundResult.available && Array.isArray(outboundResult.value)
+          ? outboundResult.value
+          : null,
       outboundOrdersAvailable: outboundResult.available,
     };
   },
   async getOverview() {
-    const [instruments, brands, models, types, warehouses, locations, repairOrders, receiving] = await Promise.all([
-      instrumentService.getEveryItem(),
-      brandService.getAll(),
-      instrumentModelService.getAll(),
-      instrumentTypeService.getAll(),
-      warehouseService.getAll(),
-      warehouseLocationService.getAll(),
-      axiosClient.get(API_ENDPOINTS.repairOrders).then(({ data }) => data).catch(() => []),
-      receivingService.getAll({ page: 1, pageSize: 1 }).catch(() => ({ items: [], total: 0 })),
-    ]);
+    const [instruments, brands, models, types, warehouses, locations, repairOrders, receiving] =
+      await Promise.all([
+        instrumentService.getEveryItem(),
+        brandService.getAll(),
+        instrumentModelService.getAll(),
+        instrumentTypeService.getAll(),
+        warehouseService.getAll(),
+        warehouseLocationService.getAll(),
+        axiosClient
+          .get(API_ENDPOINTS.repairOrders)
+          .then(({ data }) => data)
+          .catch(() => []),
+        receivingService.getAll({ page: 1, pageSize: 1 }).catch(() => ({ items: [], total: 0 })),
+      ]);
     return { instruments, brands, models, types, warehouses, locations, repairOrders, receiving };
   },
 };

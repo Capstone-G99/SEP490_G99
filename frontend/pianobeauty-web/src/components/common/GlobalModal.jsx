@@ -24,7 +24,9 @@ export default function GlobalModal() {
   }, []);
 
   useEffect(() => {
-    if (!modalData) return;
+    if (!modalData) {
+      return;
+    }
 
     // Auto focus
     const timer = setTimeout(() => {
@@ -62,21 +64,31 @@ export default function GlobalModal() {
     };
   }, [modalData]);
 
-  if (!modalData) return null;
+  if (!modalData) {
+    return null;
+  }
 
   const handleCancel = () => {
-    if (!modalData) return;
+    if (!modalData) {
+      return;
+    }
     const { resolve, type } = modalData;
     setModalData(null);
     if (resolve) {
-      if (type === 'confirm') resolve(false);
-      else if (type === 'prompt') resolve(null);
-      else resolve(true);
+      if (type === 'confirm') {
+        resolve(false);
+      } else if (type === 'prompt') {
+        resolve(null);
+      } else {
+        resolve(true);
+      }
     }
   };
 
   const handleConfirm = () => {
-    if (!modalData) return;
+    if (!modalData) {
+      return;
+    }
     const { resolve, type, required } = modalData;
 
     if (type === 'prompt') {
@@ -86,14 +98,19 @@ export default function GlobalModal() {
         return;
       }
       setModalData(null);
-      if (resolve) resolve(val);
+      if (resolve) {
+        resolve(val);
+      }
       return;
     }
 
     setModalData(null);
     if (resolve) {
-      if (type === 'confirm') resolve(true);
-      else resolve(true);
+      if (type === 'confirm') {
+        resolve(true);
+      } else {
+        resolve(true);
+      }
     }
   };
 
@@ -122,16 +139,20 @@ export default function GlobalModal() {
     <div
       className="pb-global-modal-overlay"
       onClick={(e) => {
-        if (e.target === e.currentTarget) handleCancel();
+        if (e.target === e.currentTarget) {
+          handleCancel();
+        }
       }}
     >
-      <div className="pb-global-modal-box" role="dialog" aria-modal="true">
+      <div
+        className="pb-global-modal-box"
+        role="dialog"
+        aria-modal="true"
+      >
         {/* Header */}
         <div className="pb-global-modal-header">
           <div className="pb-global-modal-header-left">
-            <div className={`pb-global-modal-icon-badge ${variantClass}`}>
-              {renderIcon()}
-            </div>
+            <div className={`pb-global-modal-icon-badge ${variantClass}`}>{renderIcon()}</div>
             <h3 className="pb-global-modal-title">{modalData.title}</h3>
           </div>
           <button
@@ -146,11 +167,7 @@ export default function GlobalModal() {
 
         {/* Body */}
         <div className="pb-global-modal-body">
-          {modalData.message && (
-            <div className="pb-global-modal-message">
-              {modalData.message}
-            </div>
-          )}
+          {modalData.message && <div className="pb-global-modal-message">{modalData.message}</div>}
 
           {modalData.type === 'prompt' && (
             <div className="pb-global-modal-input-group">
@@ -164,7 +181,9 @@ export default function GlobalModal() {
                   onChange={(e) => {
                     inputValueRef.current = e.target.value;
                     setInputValue(e.target.value);
-                    if (inputError) setInputError('');
+                    if (inputError) {
+                      setInputError('');
+                    }
                   }}
                 />
               ) : (
@@ -177,13 +196,13 @@ export default function GlobalModal() {
                   onChange={(e) => {
                     inputValueRef.current = e.target.value;
                     setInputValue(e.target.value);
-                    if (inputError) setInputError('');
+                    if (inputError) {
+                      setInputError('');
+                    }
                   }}
                 />
               )}
-              {inputError && (
-                <span className="pb-global-modal-input-error">{inputError}</span>
-              )}
+              {inputError && <span className="pb-global-modal-input-error">{inputError}</span>}
             </div>
           )}
         </div>
@@ -212,4 +231,3 @@ export default function GlobalModal() {
     </div>
   );
 }
-

@@ -14,7 +14,9 @@ const userService = {
     while (true) {
       const result = await this.getAll({ page, pageSize: 100 });
       items.push(...result.items);
-      if (!result.hasNextPage) return { ...result, items };
+      if (!result.hasNextPage) {
+        return { ...result, items };
+      }
       page += 1;
     }
   },

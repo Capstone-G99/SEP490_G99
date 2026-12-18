@@ -13,8 +13,14 @@ public class RepairSourceGroupingTests
     public async Task RemovedRepairWithoutLinkedOutboundRemainsUngrouped(string status)
     {
         var now = DateTime.UtcNow;
-        var repair = new RepairOrder { RepairOrderId = 111, InstrumentId = 411, Status = status, CreatedAt = now,
-            Notes = "Tiếp tục kiểm định độc lập sau khi Sale xóa đàn khỏi đơn bàn giao BG-OLD." };
+        var repair = new RepairOrder
+        {
+            RepairOrderId = 111,
+            InstrumentId = 411,
+            Status = status,
+            CreatedAt = now,
+            Notes = "Tiếp tục kiểm định độc lập sau khi Sale xóa đàn khỏi đơn bàn giao BG-OLD."
+        };
         var repairs = new Mock<IRepairOrderRepository>();
         repairs.Setup(x => x.GetAllAsync(null, null, null, It.IsAny<CancellationToken>()))
             .ReturnsAsync(new List<RepairOrder> { repair });

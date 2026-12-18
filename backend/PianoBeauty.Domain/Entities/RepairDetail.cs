@@ -16,4 +16,3 @@ namespace PianoBeauty.Domain.Entities
         public RepairOrder RepairOrder { get; set; } = null!;
     }
 }
-

@@ -20,4 +20,3 @@ namespace PianoBeauty.Domain.Entities
         public RepairDetail RepairDetail { get; set; } = null!;
     }
 }
-

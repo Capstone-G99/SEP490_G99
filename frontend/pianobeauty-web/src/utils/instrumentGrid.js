@@ -1,4 +1,4 @@
-const isInstrumentRowPlaceholder = loc => loc?.description === '__INSTRUMENT_ROW_PLACEHOLDER__';
+const isInstrumentRowPlaceholder = (loc) => loc?.description === '__INSTRUMENT_ROW_PLACEHOLDER__';
 
 export const getInstrumentCellSequence = (loc) => {
   const value = String(loc?.rack || loc?.locationCode || '');
@@ -7,7 +7,9 @@ export const getInstrumentCellSequence = (loc) => {
 };
 
 export const parseLocationGridPos = (loc) => {
-  if (!loc || !loc.description) return null;
+  if (!loc || !loc.description) {
+    return null;
+  }
   const match = String(loc.description).match(/\[grid:(\d+),([01])\]/);
   if (match) {
     return { row: parseInt(match[1], 10), col: parseInt(match[2], 10) };
@@ -16,18 +18,26 @@ export const parseLocationGridPos = (loc) => {
 };
 
 export const getInstrumentGridRows = (cellLocs) => {
-  const activeCells = (cellLocs || []).filter(loc => loc && loc.isActive !== false && !isInstrumentRowPlaceholder(loc));
-  if (activeCells.length === 0) return [];
+  const activeCells = (cellLocs || []).filter(
+    (loc) => loc && loc.isActive !== false && !isInstrumentRowPlaceholder(loc),
+  );
+  if (activeCells.length === 0) {
+    return [];
+  }
 
-  const hasAnyGridPos = activeCells.some(loc => parseLocationGridPos(loc) !== null);
+  const hasAnyGridPos = activeCells.some((loc) => parseLocationGridPos(loc) !== null);
 
   if (!hasAnyGridPos) {
     // Legacy / initial pairing: sorted by sequence
     const sorted = [...activeCells].sort((a, b) => {
       const aSeq = getInstrumentCellSequence(a);
       const bSeq = getInstrumentCellSequence(b);
-      if (aSeq !== null && bSeq !== null && aSeq !== bSeq) return aSeq - bSeq;
-      return (a.rack || a.locationCode || '').localeCompare(b.rack || b.locationCode || '', 'vi', { numeric: true });
+      if (aSeq !== null && bSeq !== null && aSeq !== bSeq) {
+        return aSeq - bSeq;
+      }
+      return (a.rack || a.locationCode || '').localeCompare(b.rack || b.locationCode || '', 'vi', {
+        numeric: true,
+      });
     });
 
     const rows = [];
@@ -45,7 +55,7 @@ export const getInstrumentGridRows = (cellLocs) => {
   const cellPositions = new Map();
   const unpositioned = [];
 
-  activeCells.forEach(loc => {
+  activeCells.forEach((loc) => {
     const pos = parseLocationGridPos(loc);
     if (pos) {
       cellPositions.set(loc.locationId, pos);
@@ -55,8 +65,10 @@ export const getInstrumentGridRows = (cellLocs) => {
   });
 
   let maxRow = -1;
-  cellPositions.forEach(pos => {
-    if (pos.row > maxRow) maxRow = pos.row;
+  cellPositions.forEach((pos) => {
+    if (pos.row > maxRow) {
+      maxRow = pos.row;
+    }
   });
 
   unpositioned.forEach((loc, idx) => {
@@ -66,9 +78,11 @@ export const getInstrumentGridRows = (cellLocs) => {
   });
 
   const rowMap = new Map();
-  activeCells.forEach(loc => {
+  activeCells.forEach((loc) => {
     const pos = cellPositions.get(loc.locationId);
-    if (!pos) return;
+    if (!pos) {
+      return;
+    }
     if (!rowMap.has(pos.row)) {
       rowMap.set(pos.row, { left: null, right: null });
     }
@@ -81,7 +95,7 @@ export const getInstrumentGridRows = (cellLocs) => {
   });
 
   const sortedRowIndices = Array.from(rowMap.keys()).sort((a, b) => a - b);
-  return sortedRowIndices.map(rIdx => ({
+  return sortedRowIndices.map((rIdx) => ({
     rowIndex: rIdx,
     left: rowMap.get(rIdx).left,
     right: rowMap.get(rIdx).right,

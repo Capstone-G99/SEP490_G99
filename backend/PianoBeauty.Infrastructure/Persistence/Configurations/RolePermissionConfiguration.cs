@@ -10,12 +10,14 @@ public sealed class RolePermissionConfiguration : IEntityTypeConfiguration<RoleP
     {
         builder.HasKey(entity => new { entity.RoleId, entity.PermissionId });
 
-        builder.HasOne(entity => entity.Role)
+        builder
+            .HasOne(entity => entity.Role)
             .WithMany(role => role.RolePermissions)
             .HasForeignKey(entity => entity.RoleId)
             .OnDelete(DeleteBehavior.Cascade);
 
-        builder.HasOne(entity => entity.Permission)
+        builder
+            .HasOne(entity => entity.Permission)
             .WithMany(permission => permission.RolePermissions)
             .HasForeignKey(entity => entity.PermissionId)
             .OnDelete(DeleteBehavior.Cascade);

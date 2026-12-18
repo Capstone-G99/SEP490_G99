@@ -11,4 +11,3 @@ namespace PianoBeauty.Domain.Entities
         public Inspection Inspection { get; set; } = null!;
     }
 }
-

@@ -72,7 +72,8 @@ public class GetStockAdjustmentsPagedQueryHandler
             pageSize,
             cancellationToken);
 
-        var dtos = items.Select(a => new StockAdjustmentSummaryDto
+        var dtos = items
+            .Select(a => new StockAdjustmentSummaryDto
         {
             StockAdjustmentId = a.StockAdjustmentId,
             AdjustmentCode = a.AdjustmentCode,
@@ -85,7 +86,8 @@ public class GetStockAdjustmentsPagedQueryHandler
             CreatedAt = a.CreatedAt,
             ReviewedBy = a.ReviewedBy,
             ReviewedAt = a.ReviewedAt
-        }).ToList();
+        })
+            .ToList();
 
         return Result<PagedResult<StockAdjustmentSummaryDto>>.Success(
             new PagedResult<StockAdjustmentSummaryDto>(dtos, total, page, pageSize));

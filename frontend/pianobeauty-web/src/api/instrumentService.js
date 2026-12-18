@@ -22,7 +22,9 @@ const instrumentService = {
     while (true) {
       const result = await this.getAll({ page, pageSize: 100 });
       items.push(...result.items);
-      if (!result.hasNextPage) return items;
+      if (!result.hasNextPage) {
+        return items;
+      }
       page += 1;
     }
   },

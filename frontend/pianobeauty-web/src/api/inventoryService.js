@@ -11,7 +11,9 @@ const inventoryService = {
     return data;
   },
   async applySmartArrangement(planId) {
-    const { data } = await axiosClient.post(`${API_ENDPOINTS.inventory}/smart-arrangement/apply`, { planId });
+    const { data } = await axiosClient.post(`${API_ENDPOINTS.inventory}/smart-arrangement/apply`, {
+      planId,
+    });
     return data;
   },
 };

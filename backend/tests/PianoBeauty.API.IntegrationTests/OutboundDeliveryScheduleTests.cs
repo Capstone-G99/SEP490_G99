@@ -16,22 +16,36 @@ public partial class BusinessOperationsTests
     {
         await using var db = Database();
         await Seed(db);
-        db.Instruments.Add(new Instrument { InstrumentId = 1, ModelId = 1, InstrumentTypeId = 1,
-            InventoryNumber = "SCHEDULE-1", Condition = "New", Status = "Available", LocationId = 1 });
+        db.Instruments.Add(new Instrument
+        {
+            InstrumentId = 1,
+            ModelId = 1,
+            InstrumentTypeId = 1,
+            InventoryNumber = "SCHEDULE-1",
+            Condition = "New",
+            Status = "Available",
+            LocationId = 1
+        });
         await Save(db);
 
         var uow = new UnitOfWork(db);
         var initialDate = hasSchedule ? DateTime.UtcNow.Date.AddDays(2) : (DateTime?)null;
         var create = new CreateOrderHandoverDto
         {
-            CustomerName = "Khách", DeliveryAddress = "Địa chỉ", ExpectedDeliveryDate = initialDate,
-            PaymentDetails = PaymentInput(), Items = [new() { InstrumentId = 1, SalePrice = 500 }],
+            CustomerName = "Khách",
+            DeliveryAddress = "Địa chỉ",
+            ExpectedDeliveryDate = initialDate,
+            PaymentDetails = PaymentInput(),
+            Items = [new() { InstrumentId = 1, SalePrice = 500 }],
         };
         var created = await new CreateOutboundOrderCommandHandler(uow, new Actor(1), new UserRepository(db)).Handle(new(new CreateOutboundOrderDto
         {
-            CustomerName = create.CustomerName, DeliveryAddress = create.DeliveryAddress,
-            PaymentDetails = create.PaymentDetails, SalesChannel = create.SalesChannel,
-            ExpectedDeliveryDate = create.ExpectedDeliveryDate, Items = create.Items
+            CustomerName = create.CustomerName,
+            DeliveryAddress = create.DeliveryAddress,
+            PaymentDetails = create.PaymentDetails,
+            SalesChannel = create.SalesChannel,
+            ExpectedDeliveryDate = create.ExpectedDeliveryDate,
+            Items = create.Items
         }), default);
         created.IsSuccess.Should().BeTrue(created.Error);
         var id = created.Data!.OutboundOrderId;
@@ -48,7 +62,11 @@ public partial class BusinessOperationsTests
         var handler = new UpdateOutboundOrderCommandHandler(uow, new Actor(1));
         var jsonOptions = new JsonSerializerOptions(JsonSerializerDefaults.Web);
         var update = JsonSerializer.Deserialize<UpdateOutboundOrderDto>(
-            JsonSerializer.Serialize(new { initialDetail.OrderCode, initialDetail.Status }), jsonOptions)!;
+            JsonSerializer.Serialize(new
+            {
+                initialDetail.OrderCode,
+                initialDetail.Status
+            }), jsonOptions)!;
         (await handler.Handle(new(id, update), default)).Data!.ExpectedDeliveryDate.Should().Be(initialDate);
 
         update.ExpectedDeliveryDate = initialDetail.CreatedAt.Date.AddDays(4);
@@ -58,7 +76,9 @@ public partial class BusinessOperationsTests
 
         var clear = JsonSerializer.Deserialize<UpdateOutboundOrderDto>(JsonSerializer.Serialize(new
         {
-            initialDetail.OrderCode, initialDetail.Status, ExpectedDeliveryDate = (DateTime?)null,
+            initialDetail.OrderCode,
+            initialDetail.Status,
+            ExpectedDeliveryDate = (DateTime?)null,
         }), jsonOptions)!;
         (await handler.Handle(new(id, clear), default)).IsSuccess.Should().BeTrue();
         db.ChangeTracker.Clear();

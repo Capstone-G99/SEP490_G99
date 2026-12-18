@@ -2,7 +2,10 @@ using PianoBeauty.Domain.Entities;
 
 namespace PianoBeauty.Application.Common.Interfaces;
 
-public enum RepairTarget { Order, Detail, Part }
+public enum RepairTarget
+{
+    Order, Detail, Part
+}
 
 public interface IRepairAccessRepository
 {

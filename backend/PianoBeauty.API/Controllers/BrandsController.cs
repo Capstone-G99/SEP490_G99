@@ -28,7 +28,14 @@ public class BrandsController : ControllerBase
         var result = await _mediator.Send(new GetAllBrandsQuery(isActive));
         return result.IsSuccess
             ? Ok(result.Data)
-            : StatusCode(result.StatusCode, new { error = new { code = "BRAND_ERROR", message = result.Error } });
+            : StatusCode(result.StatusCode, new
+            {
+                error = new
+                {
+                    code = "BRAND_ERROR",
+                    message = result.Error
+                }
+            });
     }
 
     [HttpGet("{id}")]
@@ -38,7 +45,14 @@ public class BrandsController : ControllerBase
         var result = await _mediator.Send(new GetBrandByIdQuery(id));
         return result.IsSuccess
             ? Ok(result.Data)
-            : StatusCode(result.StatusCode, new { error = new { code = "BRAND_ERROR", message = result.Error } });
+            : StatusCode(result.StatusCode, new
+            {
+                error = new
+                {
+                    code = "BRAND_ERROR",
+                    message = result.Error
+                }
+            });
     }
 
     [HttpPost]
@@ -49,7 +63,14 @@ public class BrandsController : ControllerBase
         var result = await _mediator.Send(new CreateBrandCommand(dto));
         return result.IsSuccess
             ? StatusCode(result.StatusCode, result.Data)
-            : StatusCode(result.StatusCode, new { error = new { code = "BRAND_ERROR", message = result.Error } });
+            : StatusCode(result.StatusCode, new
+            {
+                error = new
+                {
+                    code = "BRAND_ERROR",
+                    message = result.Error
+                }
+            });
     }
 
     [HttpPut("{id}")]
@@ -60,7 +81,14 @@ public class BrandsController : ControllerBase
         var result = await _mediator.Send(new UpdateBrandCommand(id, dto));
         return result.IsSuccess
             ? Ok(result.Data)
-            : StatusCode(result.StatusCode, new { error = new { code = "BRAND_ERROR", message = result.Error } });
+            : StatusCode(result.StatusCode, new
+            {
+                error = new
+                {
+                    code = "BRAND_ERROR",
+                    message = result.Error
+                }
+            });
     }
 
     [HttpDelete("{id}")]
@@ -71,6 +99,13 @@ public class BrandsController : ControllerBase
         var result = await _mediator.Send(new DeleteBrandCommand(id));
         return result.IsSuccess
             ? NoContent()
-            : StatusCode(result.StatusCode, new { error = new { code = "BRAND_ERROR", message = result.Error } });
+            : StatusCode(result.StatusCode, new
+            {
+                error = new
+                {
+                    code = "BRAND_ERROR",
+                    message = result.Error
+                }
+            });
     }
 }

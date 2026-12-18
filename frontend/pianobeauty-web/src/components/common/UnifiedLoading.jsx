@@ -12,7 +12,11 @@ export default function UnifiedLoading({
       role="status"
       aria-live="polite"
     >
-      <RefreshCw className="unified-loading__spinner" size={compact ? 19 : 26} aria-hidden="true" />
+      <RefreshCw
+        className="unified-loading__spinner"
+        size={compact ? 19 : 26}
+        aria-hidden="true"
+      />
       <span>{message}</span>
     </div>
   );
@@ -22,7 +26,10 @@ export function UnifiedTableLoading({ colSpan, message, compact = false }) {
   return (
     <tr className="unified-loading-row">
       <td colSpan={colSpan}>
-        <UnifiedLoading message={message} compact={compact} />
+        <UnifiedLoading
+          message={message}
+          compact={compact}
+        />
       </td>
     </tr>
   );

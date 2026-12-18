@@ -134,14 +134,16 @@ public sealed class CreateOutboundTransactionCommandHandler
             await _uow.SaveChangesAsync(ct);
         }, cancellationToken);
 
-        var items = instruments.Zip(createdTransactions, (instrument, transaction) =>
+        var items = instruments
+            .Zip(createdTransactions, (instrument, transaction) =>
             new OutboundTransactionItemResultDto
             {
                 InventoryTransactionId = transaction.InventoryTransactionId,
                 InstrumentId = instrument.InstrumentId,
                 InventoryNumber = instrument.InventoryNumber,
                 FromLocationId = transaction.FromLocationId!.Value
-            }).ToArray();
+            })
+                .ToArray();
 
         return Result<OutboundTransactionResultDto>.Success(
             new OutboundTransactionResultDto

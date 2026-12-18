@@ -10,6 +10,8 @@ public sealed record GetInstrumentAssessmentsQuery(long? RepairOrderId, long? In
 public sealed class GetInstrumentAssessmentsQueryHandler(IBusinessInventoryRepository repository)
     : IRequestHandler<GetInstrumentAssessmentsQuery, Result<BusinessInventoryResponseDto>>
 {
-    public Task<Result<BusinessInventoryResponseDto>> Handle(GetInstrumentAssessmentsQuery request, CancellationToken ct) =>
-        repository.GetInstrumentAssessmentsAsync(request.RepairOrderId, request.InstrumentId, ct);
+    public Task<Result<BusinessInventoryResponseDto>> Handle(GetInstrumentAssessmentsQuery request, CancellationToken ct)
+    {
+        return repository.GetInstrumentAssessmentsAsync(request.RepairOrderId, request.InstrumentId, ct);
+    }
 }

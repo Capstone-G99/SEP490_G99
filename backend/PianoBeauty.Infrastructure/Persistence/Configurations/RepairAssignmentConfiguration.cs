@@ -18,9 +18,16 @@ public sealed class RepairAssignmentConfiguration : IEntityTypeConfiguration<Rep
         builder.ToTable("RepairAssignmentItems");
         builder.HasKey(x => x.RepairOrderId);
         builder.Property(x => x.RepairOrderId).ValueGeneratedNever();
-        builder.HasOne(x => x.RepairOrder).WithOne(x => x.AssignmentItem)
-            .HasForeignKey<RepairAssignmentItem>(x => x.RepairOrderId).OnDelete(DeleteBehavior.Cascade);
+        builder
+            .HasOne(x => x.RepairOrder)
+            .WithOne(x => x.AssignmentItem)
+            .HasForeignKey<RepairAssignmentItem>(x => x.RepairOrderId)
+                .OnDelete(DeleteBehavior.Cascade);
         builder.HasIndex(x => x.RepairAssignmentId).HasDatabaseName("ix_repair_assignment");
-        builder.HasOne(x => x.Assignment).WithMany(x => x.Items).HasForeignKey(x => x.RepairAssignmentId).OnDelete(DeleteBehavior.Cascade);
+        builder
+            .HasOne(x => x.Assignment)
+            .WithMany(x => x.Items)
+            .HasForeignKey(x => x.RepairAssignmentId)
+            .OnDelete(DeleteBehavior.Cascade);
     }
 }

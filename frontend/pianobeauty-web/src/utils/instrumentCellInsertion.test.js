@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { planInstrumentCellInsertion } from './instrumentCellInsertion.js';
 
-const cell = locationId => ({ locationId });
+const cell = (locationId) => ({ locationId });
 const screenshotRows = () => [
   { rowIndex: 0, left: null, right: cell(7) },
   { rowIndex: 1, left: cell(1), right: cell(2) },
@@ -17,7 +17,9 @@ test('above cell 1 fills the left slot beside cell 7 without moving any existing
   assert.deepEqual([result.rowIndex, result.col, result.reuseRow], [0, 0, true]);
   assert.deepEqual(result.rows, before);
   assert.deepEqual(rows, before);
-  const filled = result.rows.map(row => row.rowIndex === result.rowIndex ? { ...row, left: cell(8) } : row);
+  const filled = result.rows.map((row) =>
+    row.rowIndex === result.rowIndex ? { ...row, left: cell(8) } : row,
+  );
   assert.equal(filled.length, 4);
   assert.equal(filled[0].right.locationId, 7);
   const next = planInstrumentCellInsertion(filled, 1, 'ABOVE');
@@ -29,7 +31,10 @@ test('an existing empty location above still requires a new row, preserving its 
   const rows = screenshotRows(); // Above cell 2, cell 7 already exists.
   const result = planInstrumentCellInsertion(rows, 2, 'ABOVE');
   assert.deepEqual([result.rowIndex, result.col, result.reuseRow], [1, 1, false]);
-  assert.deepEqual(result.rows.map(row => row.rowIndex), [0, 2, 3, 4]);
+  assert.deepEqual(
+    result.rows.map((row) => row.rowIndex),
+    [0, 2, 3, 4],
+  );
   assert.equal(result.rows[1].left.locationId, 1);
   assert.equal(result.rows[1].right.locationId, 2);
 });

@@ -36,19 +36,28 @@ public sealed class UpdateOwnProfileCommandHandler
         CancellationToken cancellationToken)
     {
         if (!_currentUser.IsAuthenticated || _currentUser.UserId is null)
+        {
             return Result<UserDto>.Failure("Chưa đăng nhập", 401);
+        }
 
         var user = await _users.GetByIdAsync(_currentUser.UserId.Value, cancellationToken);
         if (user is null)
+        {
             return Result<UserDto>.Failure("Không tìm thấy người dùng", 404);
+        }
 
         var username = request.Dto.Username.Trim();
         var email = request.Dto.Email.Trim().ToLowerInvariant();
 
         if (await _users.ExistsByUsernameAsync(username, user.UserId, cancellationToken))
+        {
             return Result<UserDto>.Failure("Tên đăng nhập đã tồn tại", 409);
+        }
+
         if (await _users.ExistsByEmailAsync(email, user.UserId, cancellationToken))
+        {
             return Result<UserDto>.Failure("Email đã tồn tại", 409);
+        }
 
         user.Username = username;
         user.Email = email;
@@ -103,17 +112,25 @@ public sealed class ChangeOwnPasswordCommandHandler
         CancellationToken cancellationToken)
     {
         if (!_currentUser.IsAuthenticated || _currentUser.UserId is null)
+        {
             return Result<bool>.Failure("Chưa đăng nhập", 401);
+        }
 
         var user = await _users.GetByIdAsync(_currentUser.UserId.Value, cancellationToken);
         if (user is null)
+        {
             return Result<bool>.Failure("Không tìm thấy người dùng", 404);
+        }
 
         if (!_passwordHasher.Verify(request.Dto.CurrentPassword, user.PasswordHash))
+        {
             return Result<bool>.Failure("Mật khẩu hiện tại không chính xác", 400);
+        }
 
         if (_passwordHasher.Verify(request.Dto.NewPassword, user.PasswordHash))
+        {
             return Result<bool>.Failure("Mật khẩu mới phải khác mật khẩu hiện tại", 400);
+        }
 
         user.PasswordHash = _passwordHasher.Hash(request.Dto.NewPassword);
         user.UpdatedAt = DateTime.UtcNow;

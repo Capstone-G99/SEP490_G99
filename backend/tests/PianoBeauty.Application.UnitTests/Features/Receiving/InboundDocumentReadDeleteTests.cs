@@ -16,10 +16,25 @@ public class InboundDocumentReadDeleteTests
         var ct = cancellation.Token;
         var store = new Mock<IInboundDocumentRepository>(MockBehavior.Strict);
         store.Setup(s => s.FindInvoiceAsync("INV", ct)).ReturnsAsync(exists ? new CommercialInvoice
-            { InvoiceId = 7, InvoiceNo = "INV", ContractNo = "SC", Status = "WaitingDelivery", TotalAmount = 300 } : null);
+        {
+            InvoiceId = 7,
+            InvoiceNo = "INV",
+            ContractNo = "SC",
+            Status = "WaitingDelivery",
+            TotalAmount = 300
+        } : null);
         var result = await new GetInboundInvoiceQueryHandler(store.Object).Handle(new("INV"), ct);
-        if (exists) result.Should().BeEquivalentTo(new { InvoiceId = 7L, InvoiceNo = "INV", ContractNo = "SC", Status = "WaitingDelivery", TotalAmount = 300m });
-        else result.Should().BeNull();
+        if (exists)
+            result.Should().BeEquivalentTo(new
+            {
+                InvoiceId = 7L,
+                InvoiceNo = "INV",
+                ContractNo = "SC",
+                Status = "WaitingDelivery",
+                TotalAmount = 300m
+            });
+        else
+            result.Should().BeNull();
         store.VerifyAll();
     }
 
@@ -43,10 +58,21 @@ public class InboundDocumentReadDeleteTests
         var bytes = new byte[] { 37, 80, 68, 70, 45 };
         var store = new Mock<IInboundDocumentRepository>(MockBehavior.Strict);
         store.Setup(s => s.GetOriginalPdfAsync(8, default)).ReturnsAsync(exists ? new SalesContractOriginalPdf
-            { Content = bytes, ContentType = "application/pdf", FileName = "original.pdf" } : null);
+        {
+            Content = bytes,
+            ContentType = "application/pdf",
+            FileName = "original.pdf"
+        } : null);
         var result = await new GetContractOriginalPdfQueryHandler(store.Object).Handle(new(8), default);
-        if (exists) result.Should().BeEquivalentTo(new { Content = bytes, ContentType = "application/pdf", FileName = "original.pdf" });
-        else result.Should().BeNull();
+        if (exists)
+            result.Should().BeEquivalentTo(new
+            {
+                Content = bytes,
+                ContentType = "application/pdf",
+                FileName = "original.pdf"
+            });
+        else
+            result.Should().BeNull();
     }
 
     [Theory]

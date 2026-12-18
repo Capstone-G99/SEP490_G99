@@ -7,6 +7,9 @@ public interface IPermissionGroupsRepository
 {
     Task<OperationOutcome> GetAllAsync(CancellationToken cancellationToken);
     Task<OperationOutcome> CreateAsync(PermissionGroupRequest request, CancellationToken cancellationToken);
-    Task<OperationOutcome> UpdateAsync(long id, PermissionGroupRequest request, CancellationToken cancellationToken);
+    Task<OperationOutcome> UpdateAsync(
+        long id,
+        PermissionGroupRequest request,
+        CancellationToken cancellationToken);
     Task<OperationOutcome> DeleteAsync(long id, CancellationToken cancellationToken);
 }

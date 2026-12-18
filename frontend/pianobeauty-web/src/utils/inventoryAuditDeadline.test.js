@@ -1,6 +1,10 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { getAuditDateTimeInputValue, parseAuditDeadlineInput, isTaskOverdue } from './inventoryAuditDeadline.js';
+import {
+  getAuditDateTimeInputValue,
+  parseAuditDeadlineInput,
+  isTaskOverdue,
+} from './inventoryAuditDeadline.js';
 
 test('selected Vietnam hour and minute round-trip through a UTC API timestamp', () => {
   const date = parseAuditDeadlineInput('2026-11-12T01:35');
@@ -9,7 +13,13 @@ test('selected Vietnam hour and minute round-trip through a UTC API timestamp', 
 });
 
 test('invalid or incomplete date/time inputs are rejected', () => {
-  for (const value of ['', '2026-11-12', '2026-02-30T09:00', '2026-11-12T24:30', '2026-11-12T09:65']) {
+  for (const value of [
+    '',
+    '2026-11-12',
+    '2026-02-30T09:00',
+    '2026-11-12T24:30',
+    '2026-11-12T09:65',
+  ]) {
     assert.equal(parseAuditDeadlineInput(value), null, value);
   }
   assert.ok(parseAuditDeadlineInput('2028-02-29T09:00'));

@@ -25,8 +25,10 @@ public sealed class CreateSparePartNoteCommandHandlerTests
     public CreateSparePartNoteCommandHandlerTests()
     {
         _sut = new CreateSparePartNoteCommandHandler(
-            _noteRepo.Object, _spRepo.Object,
-            _supplierRepo.Object, _currentUser.Object);
+            _noteRepo.Object,
+                _spRepo.Object,
+            _supplierRepo.Object,
+                _currentUser.Object);
     }
 
     private void Authenticate(long userId = 1)
@@ -57,7 +59,8 @@ public sealed class CreateSparePartNoteCommandHandlerTests
         var result = await _sut.Handle(
             new CreateSparePartNoteCommand(new CreateSparePartNoteDto
             {
-                Title = "T", PreferredSupplierId = 99
+                Title = "T",
+                PreferredSupplierId = 99
             }),
             CancellationToken.None);
 

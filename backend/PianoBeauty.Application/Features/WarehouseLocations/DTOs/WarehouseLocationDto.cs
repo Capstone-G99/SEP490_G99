@@ -19,11 +19,13 @@ public static class LocationContainerMapper
         IEnumerable<(long LocationId, long ReceivingQuantityEntryId, string ContainerName, string? Notes, long ReceivingRecordId, string? ReceivingCode, int Quantity, string? ItemName, DateTime ReceivedAt)> containerTuples)
     {
         var list = containerTuples.ToList();
-        var nameCounts = list.GroupBy(x => x.ContainerName.Trim().ToUpperInvariant())
+        var nameCounts = list
+            .GroupBy(x => x.ContainerName.Trim().ToUpperInvariant())
                              .ToDictionary(k => k.Key, k => k.Count());
         var nameIndex = new Dictionary<string, int>();
 
-        return list.Select(c =>
+        return list
+            .Select(c =>
         {
             var key = c.ContainerName.Trim().ToUpperInvariant();
             var count = nameCounts[key];
@@ -34,7 +36,10 @@ public static class LocationContainerMapper
             if (!string.IsNullOrWhiteSpace(c.Notes) && c.Notes.Contains("Mã thùng:"))
             {
                 var parts = c.Notes.Split("Mã thùng:");
-                if (parts.Length > 1) boxCode = parts[1].Split(';')[0].Split('\n')[0].Trim();
+                if (parts.Length > 1)
+                {
+                    boxCode = parts[1].Split(';')[0].Split('\n')[0].Trim();
+                }
             }
 
             var displayName = c.ContainerName;
@@ -59,11 +64,16 @@ public static class LocationContainerMapper
                 ItemName = c.ItemName,
                 ReceivedAt = c.ReceivedAt
             };
-        }).ToList();
+        })
+            .ToList();
     }
 }
 
-public sealed record InstrumentLocationHoldDto(long InstrumentId, string InstrumentName, string? SerialNumber, string Reason);
+public sealed record InstrumentLocationHoldDto(
+    long InstrumentId,
+    string InstrumentName,
+    string? SerialNumber,
+    string Reason);
 
 public class WarehouseLocationDto
 {

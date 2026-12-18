@@ -12,7 +12,9 @@ public class CreateQuantityDiscrepancyTests
     private readonly CreateQuantityDiscrepancyCommandHandler _handler;
     private readonly ReceivingRecord _record = new()
     {
-        ReceivingRecordId = 1, BatchId = 5, Status = "Draft",
+        ReceivingRecordId = 1,
+        BatchId = 5,
+        Status = "Draft",
         Batch = new Batch { BatchItems = [new BatchItem { BatchItemId = 11, Quantity = 5 }] },
         QuantityEntries = [new ReceivingQuantityEntry { BatchItemId = 11, Quantity = 2 }]
     };
@@ -56,9 +58,17 @@ public class CreateQuantityDiscrepancyTests
     [InlineData(true, 1, 5, "Draft", true, 2, 409)] // UT-DIS-008
     [InlineData(true, 1, 5, "Draft", false, 5, 400)] // UT-DIS-009
     [InlineData(true, 1, 5, "Draft", false, 10, 400)] // UT-DIS-010
-    public async Task InvalidRequest_DoesNotPersistReport(bool loggedIn, long id, int? batchId, string status, bool pending, int received, int code)
+    public async Task InvalidRequest_DoesNotPersistReport(
+        bool loggedIn,
+        long id,
+        int? batchId,
+        string status,
+        bool pending,
+        int received,
+        int code)
     {
-        if (!loggedIn) _user.SetupGet(u => u.UserId).Returns((long?)null);
+        if (!loggedIn)
+            _user.SetupGet(u => u.UserId).Returns((long?)null);
         _record.Status = status;
         _record.BatchId = batchId;
         _record.QuantityEntries.Single().Quantity = received;

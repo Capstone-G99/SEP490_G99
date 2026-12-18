@@ -23,14 +23,18 @@ public sealed class GetReceivingRecordsByIdsQueryHandler(IReceivingRecordReposit
     : IRequestHandler<GetReceivingRecordsByIdsQuery, Result<IReadOnlyList<ReceivingRecordDto>>>
 {
     public async Task<Result<IReadOnlyList<ReceivingRecordDto>>> Handle(
-        GetReceivingRecordsByIdsQuery request, CancellationToken cancellationToken)
+        GetReceivingRecordsByIdsQuery request,
+            CancellationToken cancellationToken)
     {
         var records = await receivingRecords.GetByIdsWithDetailsAsync(request.Ids.Distinct().ToList(), cancellationToken);
-        var result = records.Select(record => GetReceivingRecordByIdQueryHandler.MapToDto(
+        var result = records
+            .Select(record => GetReceivingRecordByIdQueryHandler.MapToDto(
             record,
-            record.Inspections.OrderByDescending(item => item.InspectionDate)
+            record.Inspections
+                .OrderByDescending(item => item.InspectionDate)
                 .ThenByDescending(item => item.ReceivingInspectionId)
-                .FirstOrDefault())).ToList();
+                .FirstOrDefault()))
+                    .ToList();
         return Result<IReadOnlyList<ReceivingRecordDto>>.Success(result);
     }
 }
@@ -43,7 +47,8 @@ public class GetReceivingRecordByIdQueryHandler
     private readonly IInboundDocumentRepository _documents;
 
     public GetReceivingRecordByIdQueryHandler(
-        IReceivingRecordRepository receivingRecords, IInvoiceReceiptRepository invoiceReceipts,
+        IReceivingRecordRepository receivingRecords,
+            IInvoiceReceiptRepository invoiceReceipts,
         IInboundDocumentRepository documents)
     {
         _receivingRecords = receivingRecords;
@@ -76,13 +81,20 @@ public class GetReceivingRecordByIdQueryHandler
             if (invoice is not null)
             {
                 if (string.IsNullOrWhiteSpace(details.SupplierName) && !string.IsNullOrWhiteSpace(invoice.SellerName))
+                {
                     details.SupplierName = invoice.SellerName.Trim();
+                }
 
                 if (record.Status == ReceivingRecordStatus.Draft)
+                {
                     details.CanRecoverInvoiceDeduction = (await InvoiceDeductionRecovery.CheckAsync(
-                        _invoiceReceipts, record, invoice, cancellationToken)).IsSuccess;
+                                        _invoiceReceipts, record, invoice, cancellationToken)).IsSuccess;
+                }
+
                 if (record.Status == ReceivingRecordStatus.Completed)
+                {
                     details.Items = InvoiceReceiptSnapshot.ReadItems(invoice.ReceivingRecordJson);
+                }
             }
         }
 
@@ -256,7 +268,8 @@ public class GetReceivingRecordByIdQueryHandler
             .ToList() ?? [];
         var usesQuantityEntries = record.QuantityEntries.Count > 0;
 
-        var orderedComparisons = orderedItems.Select(orderedItem =>
+        var orderedComparisons = orderedItems
+            .Select(orderedItem =>
         {
             PianoBeauty.Domain.Entities.BatchItem? parentItem = null;
             if (parentBatch?.BatchItems != null)
@@ -310,7 +323,8 @@ public class GetReceivingRecordByIdQueryHandler
                 PackageQuantity = orderedItem.PackageQuantity ?? parentItem?.PackageQuantity,
                 QuantityPerPackage = orderedItem.QuantityPerPackage ?? parentItem?.QuantityPerPackage
             };
-        }).ToList();
+        })
+            .ToList();
 
         var unexpectedComparisons = record.QuantityEntries
             .Where(entry => !entry.BatchItemId.HasValue)

@@ -16,11 +16,14 @@ public sealed class SubmitRepairableReportCommandHandler(IRepairableReportReposi
 {
     public Task<Result<RepairStatusUpdateDto>> Handle(
         SubmitRepairableReportCommand request,
-        CancellationToken cancellationToken) => reports.SubmitAsync(
+        CancellationToken cancellationToken)
+    {
+        return reports.SubmitAsync(
             request.RepairOrderId,
             request.Report,
             request.RestrictToCurrentTechnician,
             cancellationToken);
+    }
 }
 
 public sealed record CreateRepairAssignmentCommand(RepairAssignmentDto Assignment)
@@ -31,8 +34,10 @@ public sealed class CreateRepairAssignmentCommandHandler(IRepairAssignmentReposi
 {
     public Task<Result<RepairAssignmentCreatedDto>> Handle(
         CreateRepairAssignmentCommand request,
-        CancellationToken cancellationToken) =>
-        workflow.CreateAssignmentAsync(request.Assignment, cancellationToken);
+        CancellationToken cancellationToken)
+    {
+        return workflow.CreateAssignmentAsync(request.Assignment, cancellationToken);
+    }
 }
 
 public sealed record RequestRepairOverdueCommand(
@@ -44,8 +49,10 @@ public sealed class RequestRepairOverdueCommandHandler(IRepairAssignmentReposito
 {
     public Task<Result<RepairOverdueRequestedDto>> Handle(
         RequestRepairOverdueCommand request,
-        CancellationToken cancellationToken) =>
-        workflow.RequestOverdueAsync(request.RepairAssignmentId, request.Request, cancellationToken);
+        CancellationToken cancellationToken)
+    {
+        return workflow.RequestOverdueAsync(request.RepairAssignmentId, request.Request, cancellationToken);
+    }
 }
 
 public sealed record ResolveRepairOverdueCommand(
@@ -57,8 +64,10 @@ public sealed class ResolveRepairOverdueCommandHandler(IRepairAssignmentReposito
 {
     public Task<Result<RepairOverdueResolutionDto>> Handle(
         ResolveRepairOverdueCommand request,
-        CancellationToken cancellationToken) =>
-        workflow.ResolveOverdueAsync(request.RepairAssignmentId, request.Resolution, cancellationToken);
+        CancellationToken cancellationToken)
+    {
+        return workflow.ResolveOverdueAsync(request.RepairAssignmentId, request.Resolution, cancellationToken);
+    }
 }
 
 public sealed record CancelRepairAssignmentCommand(long Id, long? RepairOrderId, string Reason)
@@ -67,6 +76,8 @@ public sealed record CancelRepairAssignmentCommand(long Id, long? RepairOrderId,
 public sealed class CancelRepairAssignmentCommandHandler(IRepairAssignmentRepository assignments)
     : IRequestHandler<CancelRepairAssignmentCommand, Result<int>>
 {
-    public Task<Result<int>> Handle(CancelRepairAssignmentCommand request, CancellationToken ct) =>
-        assignments.CancelOwnerAssignmentAsync(request.Id, request.RepairOrderId, request.Reason, ct);
+    public Task<Result<int>> Handle(CancelRepairAssignmentCommand request, CancellationToken ct)
+    {
+        return assignments.CancelOwnerAssignmentAsync(request.Id, request.RepairOrderId, request.Reason, ct);
+    }
 }

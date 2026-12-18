@@ -24,11 +24,11 @@ namespace PianoBeauty.Infrastructure.Persistence.Configurations
             builder.HasIndex(e => e.AccessoryCode).IsUnique();
             builder.HasIndex(e => e.LocationId);
 
-            builder.HasOne(e => e.Location)
+            builder
+                .HasOne(e => e.Location)
                 .WithMany()
                 .HasForeignKey(e => e.LocationId)
                 .OnDelete(DeleteBehavior.SetNull);
         }
     }
 }
-

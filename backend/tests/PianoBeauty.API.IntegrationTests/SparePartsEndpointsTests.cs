@@ -59,7 +59,11 @@ public sealed class SparePartsEndpointsTests : IAsyncLifetime
 
     private static string UniqueCode() => $"SP-IT-{Guid.NewGuid():N}".Substring(0, 20);
 
-    private static object CreateBody(string partCode, int stock = 5, int threshold = 10, decimal price = 99.99m) => new
+    private static object CreateBody(
+        string partCode,
+        int stock = 5,
+        int threshold = 10,
+        decimal price = 99.99m) => new
     {
         partCode,
         partName = "Integration test part",
@@ -117,7 +121,8 @@ public sealed class SparePartsEndpointsTests : IAsyncLifetime
 
         var existingCodes = await db.RolePermissions
             .Where(rp => rp.RoleId == managerRole.RoleId)
-            .Join(db.Permissions,
+            .Join(
+                db.Permissions,
                 rp => rp.PermissionId,
                 p => p.PermissionId,
                 (rp, p) => p.PermissionCode)
@@ -142,7 +147,8 @@ public sealed class SparePartsEndpointsTests : IAsyncLifetime
     [Fact]
     public async Task SparePartsCrud_CreateReadUpdateDelete_FullLifecycle()
     {
-        if (Skip) return;
+        if (Skip)
+            return;
 
         var client = ManagerClient();
         var code = UniqueCode();
@@ -174,7 +180,11 @@ public sealed class SparePartsEndpointsTests : IAsyncLifetime
 
         // UPDATE
         var updateResponse = await client.PutAsJsonAsync($"/api/v1/spare-parts/{id}",
-            new { unitPrice = 249.99m, minStockThreshold = 2 });
+            new
+            {
+                unitPrice = 249.99m,
+                minStockThreshold = 2
+            });
         updateResponse.StatusCode.Should().Be(HttpStatusCode.OK);
         var updated = await updateResponse.Content.ReadFromJsonAsync<JsonElement>(JsonOptions);
         updated.GetProperty("unitPrice").GetDecimal().Should().Be(249.99m);
@@ -195,7 +205,8 @@ public sealed class SparePartsEndpointsTests : IAsyncLifetime
     [Fact]
     public async Task Create_ReturnsConflict_WhenPartCodeAlreadyExists()
     {
-        if (Skip) return;
+        if (Skip)
+            return;
 
         var client = ManagerClient();
         var code = UniqueCode();
@@ -213,7 +224,8 @@ public sealed class SparePartsEndpointsTests : IAsyncLifetime
     [Fact]
     public async Task GetAll_BelowThresholdFilter_OnlyReturnsPartsAtOrBelowThreshold()
     {
-        if (Skip) return;
+        if (Skip)
+            return;
 
         var client = ManagerClient();
         var lowCode = UniqueCode();
@@ -232,7 +244,8 @@ public sealed class SparePartsEndpointsTests : IAsyncLifetime
         var filtered = await client.GetAsync("/api/v1/spare-parts?belowThreshold=true&search=Integration");
         filtered.StatusCode.Should().Be(HttpStatusCode.OK);
         var items = await filtered.Content.ReadFromJsonAsync<JsonElement>(JsonOptions);
-        var codes = items.EnumerateArray()
+        var codes = items
+            .EnumerateArray()
             .Select(p => p.GetProperty("partCode").GetString())
             .ToList();
 

@@ -109,7 +109,10 @@ public sealed class UpdateRepairOrderCommandHandler
         if (nextStatus == "APPROVED")
         {
             var details = (await _repairDetailRepository.GetAllAsync(repairOrderId: request.Id, cancellationToken: cancellationToken)).ToList();
-            var activeDetail = details.Where(d => d.Status is "PENDING" or "INSPECTING").OrderByDescending(d => d.RepairDetailId).FirstOrDefault()
+            var activeDetail = details
+                .Where(d => d.Status is "PENDING" or "INSPECTING")
+                .OrderByDescending(d => d.RepairDetailId)
+                .FirstOrDefault()
                                ?? details.OrderByDescending(d => d.RepairDetailId).FirstOrDefault();
 
             if (activeDetail != null)
@@ -120,7 +123,11 @@ public sealed class UpdateRepairOrderCommandHandler
                 {
                     var sp = allSpareParts.FirstOrDefault(s => s.SparePartId == group.Key)
                              ?? await _sparePartRepository.GetByIdAsync(group.Key, cancellationToken);
-                    if (sp == null) return Result<RepairOrderDto>.Failure("Linh kiện trong báo cáo không còn tồn tại.", 400);
+                    if (sp == null)
+                    {
+                        return Result<RepairOrderDto>.Failure("Linh kiện trong báo cáo không còn tồn tại.", 400);
+                    }
+
                     var required = group.Sum(p => p.Quantity);
 
                     var baseCode = GetBaseCode(sp.PartCode, sp.Description);
@@ -168,14 +175,23 @@ public sealed class UpdateRepairOrderCommandHandler
         repairOrder.CompletionDate = completionDate; // Used as Deadline if APPROVED
         var cancellationMarkers = new[] { RepairCancellation.CancelledMarker, RepairCancellation.ContinueMarker }
             .Where(marker => repairOrder.Notes?.Contains(marker, StringComparison.Ordinal) == true)
-            .Concat(Regex.Matches(repairOrder.Notes ?? "", @"\[AFTER_SALES_RETURN:\d+\]").Select(match => match.Value)).ToList();
+            .Concat(Regex
+                .Matches(repairOrder.Notes ?? "", @"\[AFTER_SALES_RETURN:\d+\]")
+                .Select(match => match.Value))
+                .ToList();
         repairOrder.Notes = request.Dto.Notes?.Trim() ?? repairOrder.Notes;
         foreach (var marker in cancellationMarkers)
+        {
             if (repairOrder.Notes?.Contains(marker, StringComparison.Ordinal) != true)
+            {
                 repairOrder.Notes = $"{repairOrder.Notes}\n{marker}";
+            }
+        }
 
         if (hasReworkRequest && !repairOrder.HasReworkRequest())
+        {
             repairOrder.Notes = $"{repairOrder.Notes}\n{RepairOrder.ReworkRequestMarker}".Trim();
+        }
 
         if (nextStatus == "NOT_FOUND" && repairOrder.Notes?.Contains("[KHÔNG TÌM THẤY ĐÀN]", StringComparison.Ordinal) != true)
         {
@@ -199,14 +215,21 @@ public sealed class UpdateRepairOrderCommandHandler
                 description,
                 @"Mã linh kiện gốc:\s*([^|\r\n]+)",
                 RegexOptions.IgnoreCase);
-            if (match.Success) return match.Groups[1].Value.Trim().ToLowerInvariant();
+            if (match.Success)
+            {
+                return match.Groups[1].Value.Trim().ToLowerInvariant();
+            }
         }
 
         if (!string.IsNullOrWhiteSpace(partCode))
         {
             var code = partCode.Trim();
             var dashIdx = code.LastIndexOf('-');
-            if (dashIdx > 0) return code.Substring(0, dashIdx).Trim().ToLowerInvariant();
+            if (dashIdx > 0)
+            {
+                return code.Substring(0, dashIdx).Trim().ToLowerInvariant();
+            }
+
             return code.ToLowerInvariant();
         }
 
@@ -215,11 +238,15 @@ public sealed class UpdateRepairOrderCommandHandler
 
     private static string GetCleanName(string? partName)
     {
-        if (string.IsNullOrWhiteSpace(partName)) return string.Empty;
+        if (string.IsNullOrWhiteSpace(partName))
+        {
+            return string.Empty;
+        }
+
         return Regex.Replace(
-            partName,
-            @"\s*\([^)]*\)\s*$",
-            string.Empty).Trim().ToLowerInvariant();
+                    partName,
+                    @"\s*\([^)]*\)\s*$",
+                    string.Empty).Trim().ToLowerInvariant();
     }
 }
 

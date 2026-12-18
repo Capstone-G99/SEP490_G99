@@ -39,13 +39,24 @@ export const openModal = (options) => {
  */
 const detectVariant = (type, message, title = '') => {
   const text = `${title} ${message}`.toLowerCase();
-  if (text.includes('xóa') || text.includes('hủy') || text.includes('từ chối') || text.includes('lỗi') || text.includes('thất bại')) {
+  if (
+    text.includes('xóa') ||
+    text.includes('hủy') ||
+    text.includes('từ chối') ||
+    text.includes('lỗi') ||
+    text.includes('thất bại')
+  ) {
     return 'danger';
   }
   if (text.includes('cảnh báo') || text.includes('chú ý') || text.includes('lưu ý')) {
     return 'warning';
   }
-  if (text.includes('thành công') || text.includes('hoàn tất') || text.includes('đã lưu') || text.includes('đã gửi')) {
+  if (
+    text.includes('thành công') ||
+    text.includes('hoàn tất') ||
+    text.includes('đã lưu') ||
+    text.includes('đã gửi')
+  ) {
     return 'success';
   }
   return type === 'confirm' ? 'primary' : 'info';
@@ -74,7 +85,9 @@ export const modal = {
 
     return openModal({
       type: 'alert',
-      title: config.title || (variant === 'danger' ? 'Lỗi' : variant === 'warning' ? 'Cảnh báo' : 'Thông báo'),
+      title:
+        config.title ||
+        (variant === 'danger' ? 'Lỗi' : variant === 'warning' ? 'Cảnh báo' : 'Thông báo'),
       message: config.message || '',
       confirmText: config.confirmText || 'Đóng',
       variant,
@@ -160,4 +173,3 @@ if (typeof window !== 'undefined') {
 }
 
 export default modal;
-

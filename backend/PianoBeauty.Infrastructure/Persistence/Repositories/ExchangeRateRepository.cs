@@ -12,7 +12,11 @@ public sealed class ExchangeRateRepository : IExchangeRateRepository
             if (!string.IsNullOrWhiteSpace(date))
             {
                 var cleanDate = date.Trim();
-                if (cleanDate.Length >= 10) cleanDate = cleanDate[..10];
+                if (cleanDate.Length >= 10)
+                {
+                    cleanDate = cleanDate[..10];
+                }
+
                 try
                 {
                     var histUrl = $"https://cdn.jsdelivr.net/npm/@fawazahmed0/currency-api@{cleanDate}/v1/currencies/{baseCur.ToLower()}.json";
@@ -22,7 +26,15 @@ public sealed class ExchangeRateRepository : IExchangeRateRepository
                         baseEl.TryGetProperty(targetCur.ToLower(), out var targetEl))
                     {
                         var rate = targetEl.GetDecimal();
-                        return new { baseCurrency = baseCur, targetCurrency = targetCur, rate, source = "jsdelivr-currency-api", date = cleanDate, updatedAt = DateTime.UtcNow };
+                        return new
+                        {
+                            baseCurrency = baseCur,
+                            targetCurrency = targetCur,
+                            rate,
+                            source = "jsdelivr-currency-api",
+                            date = cleanDate,
+                            updatedAt = DateTime.UtcNow
+                        };
                     }
                 }
                 catch { /* fallback to latest */ }
@@ -34,7 +46,14 @@ public sealed class ExchangeRateRepository : IExchangeRateRepository
                 rates.TryGetProperty(targetCur, out var rateEl))
             {
                 var rate = rateEl.GetDecimal();
-                return new { baseCurrency = baseCur, targetCurrency = targetCur, rate, source = "open.er-api.com", updatedAt = DateTime.UtcNow };
+                return new
+                {
+                    baseCurrency = baseCur,
+                    targetCurrency = targetCur,
+                    rate,
+                    source = "open.er-api.com",
+                    updatedAt = DateTime.UtcNow
+                };
             }
         }
         catch
@@ -42,6 +61,13 @@ public sealed class ExchangeRateRepository : IExchangeRateRepository
             // fallback
         }
 
-        return new { baseCurrency = baseCur, targetCurrency = targetCur, rate = 165.0m, source = "default", updatedAt = DateTime.UtcNow };
+        return new
+        {
+            baseCurrency = baseCur,
+            targetCurrency = targetCur,
+            rate = 165.0m,
+            source = "default",
+            updatedAt = DateTime.UtcNow
+        };
     }
 }

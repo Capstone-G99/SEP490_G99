@@ -17,7 +17,9 @@ public class GetAllInstrumentTypesQueryHandler : IRequestHandler<GetAllInstrumen
         _repository = repository;
     }
 
-    public async Task<Result<IReadOnlyList<InstrumentTypeDto>>> Handle(GetAllInstrumentTypesQuery request, CancellationToken cancellationToken = default)
+    public async Task<Result<IReadOnlyList<InstrumentTypeDto>>> Handle(
+        GetAllInstrumentTypesQuery request,
+        CancellationToken cancellationToken = default)
     {
         var instrumentTypes = await _repository.GetAllAsync();
 
@@ -26,7 +28,8 @@ public class GetAllInstrumentTypesQueryHandler : IRequestHandler<GetAllInstrumen
             instrumentTypes = instrumentTypes.Where(t => t.IsActive == request.IsActive.Value).ToList();
         }
 
-        var dtos = instrumentTypes.Select(t => new InstrumentTypeDto
+        var dtos = instrumentTypes
+            .Select(t => new InstrumentTypeDto
         {
             InstrumentTypeId = t.InstrumentTypeId,
             TypeName = t.TypeName,
@@ -34,7 +37,8 @@ public class GetAllInstrumentTypesQueryHandler : IRequestHandler<GetAllInstrumen
             IsActive = t.IsActive,
             CreatedAt = t.CreatedAt,
             UpdatedAt = t.UpdatedAt
-        }).ToList();
+        })
+            .ToList();
 
         return Result<IReadOnlyList<InstrumentTypeDto>>.Success(dtos);
     }

@@ -50,7 +50,7 @@ namespace PianoBeauty.Domain.Entities
 
         public long CreatedBy { get; set; }
         public DateTime ReceivedDate { get; set; }
-        
+
         public string? PortOfLoading { get; set; }
         public string? PortOfDischarge { get; set; }
         public string? ContainerName { get; set; }

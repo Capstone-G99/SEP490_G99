@@ -5,8 +5,12 @@ namespace PianoBeauty.Application.Common.Interfaces;
 public interface IWarehouseLocationRepository
 {
     Task<WarehouseLocation> GetOrCreatePickingWorkspaceAsync(CancellationToken cancellationToken = default);
-    Task<bool> HasStockOrPendingMovementAsync(IEnumerable<long> locationIds, CancellationToken cancellationToken = default);
-    Task<IReadOnlyList<PianoBeauty.Application.Features.WarehouseLocations.DTOs.LocationPartStockDto>> GetPartStockAsync(IEnumerable<long> locationIds, CancellationToken cancellationToken = default);
+    Task<bool> HasStockOrPendingMovementAsync(
+        IEnumerable<long> locationIds,
+        CancellationToken cancellationToken = default);
+    Task<IReadOnlyList<PianoBeauty.Application.Features.WarehouseLocations.DTOs.LocationPartStockDto>> GetPartStockAsync(
+        IEnumerable<long> locationIds,
+        CancellationToken cancellationToken = default);
     Task<WarehouseLocation?> GetByIdAsync(long id);
     /// <summary>
     /// Reads and locks one location row for the lifetime of the current database
@@ -36,5 +40,7 @@ public interface IWarehouseLocationRepository
     Task<bool> ExistsByCodeAsync(string code, long? excludeId = null);
     Task<int> CountAsync();
     /// <summary>Lấy danh sách thùng/container từ phiếu nhập kho xếp tại các vị trí.</summary>
-    Task<IReadOnlyList<(long LocationId, long ReceivingQuantityEntryId, string ContainerName, string? Notes, long ReceivingRecordId, string? ReceivingCode, int Quantity, string? ItemName, DateTime ReceivedAt)>> GetContainersByLocationIdsAsync(IEnumerable<long> locationIds, CancellationToken cancellationToken = default);
+    Task<IReadOnlyList<(long LocationId, long ReceivingQuantityEntryId, string ContainerName, string? Notes, long ReceivingRecordId, string? ReceivingCode, int Quantity, string? ItemName, DateTime ReceivedAt)>> GetContainersByLocationIdsAsync(
+        IEnumerable<long> locationIds,
+        CancellationToken cancellationToken = default);
 }

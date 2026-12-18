@@ -20,7 +20,9 @@ public sealed class PermissionGroupsController(ISender sender) : ControllerBase
     }
 
     [HttpPost]
-    public async Task<IActionResult> Create([FromBody] PermissionGroupRequest request, CancellationToken cancellationToken)
+    public async Task<IActionResult> Create(
+        [FromBody] PermissionGroupRequest request,
+        CancellationToken cancellationToken)
     {
         var command = new CreatePermissionGroupCommand(request);
         var result = await sender.Send(command, cancellationToken);
@@ -28,7 +30,10 @@ public sealed class PermissionGroupsController(ISender sender) : ControllerBase
     }
 
     [HttpPut("{id:long}")]
-    public async Task<IActionResult> Update(long id, [FromBody] PermissionGroupRequest request, CancellationToken cancellationToken)
+    public async Task<IActionResult> Update(
+        long id,
+        [FromBody] PermissionGroupRequest request,
+        CancellationToken cancellationToken)
     {
         var command = new UpdatePermissionGroupCommand(id, request);
         var result = await sender.Send(command, cancellationToken);

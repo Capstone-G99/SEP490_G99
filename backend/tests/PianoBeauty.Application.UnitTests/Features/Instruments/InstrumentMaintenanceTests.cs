@@ -9,16 +9,28 @@ public class InstrumentMaintenanceTests
 {
     private readonly Instrument _instrument = new()
     {
-        InstrumentId = 100, Notes = "old note", Status = "Available", Condition = "Used",
-        PurchasePrice = 50000000, CurrentCostPrice = 50000000, SerialNumber = "SN-100", LocationId = 5
+        InstrumentId = 100,
+        Notes = "old note",
+        Status = "Available",
+        Condition = "Used",
+        PurchasePrice = 50000000,
+        CurrentCostPrice = 50000000,
+        SerialNumber = "SN-100",
+        LocationId = 5
     };
     private readonly Mock<IInstrumentRepository> _repository = new();
     private readonly Mock<IInstrumentModelRepository> _models = new();
     private readonly Mock<IWarehouseLocationRepository> _locations = new();
     private readonly UpdateInstrumentDto _dto = new()
     {
-        PurchasePrice = 50000000, CurrentCostPrice = 50000000, Condition = "Used", Status = "Available",
-        ModelId = 10, InstrumentTypeId = 1, SerialNumber = "SN-100", Notes = "updated"
+        PurchasePrice = 50000000,
+        CurrentCostPrice = 50000000,
+        Condition = "Used",
+        Status = "Available",
+        ModelId = 10,
+        InstrumentTypeId = 1,
+        SerialNumber = "SN-100",
+        Notes = "updated"
     };
     private readonly UpdateInstrumentCommandHandler _handler;
 
@@ -100,7 +112,10 @@ public class InstrumentMaintenanceTests
     public async Task Disposal_UsesDedicatedRepositoryOperation(string status)
     {
         var result = await new UpdateInstrumentStatusCommandHandler(_repository.Object)
-            .Handle(new(100, new() { Status = status }));
+            .Handle(new(100, new()
+            {
+                Status = status
+            }));
         result.StatusCode.Should().Be(200);
         _repository.Verify(r => r.MarkForDisposalAsync(_instrument, default), Times.Once);
         _repository.Verify(r => r.UpdateAsync(It.IsAny<Instrument>(), default), Times.Never);
@@ -110,7 +125,10 @@ public class InstrumentMaintenanceTests
     public async Task RepairStatus_PreservesCondition()
     {
         var result = await new UpdateInstrumentStatusCommandHandler(_repository.Object)
-            .Handle(new(100, new() { Status = "Chờ sửa chữa" }));
+            .Handle(new(100, new()
+            {
+                Status = "Chờ sửa chữa"
+            }));
         result.StatusCode.Should().Be(200);
         result.Data!.Status.Should().Be("Chờ sửa chữa");
         result.Data.Condition.Should().Be("Used");
@@ -123,7 +141,10 @@ public class InstrumentMaintenanceTests
     public void InvalidStatus_FailsValidation(string status, string message)
     {
         var result = new UpdateInstrumentStatusCommandValidator().Validate(
-            new UpdateInstrumentStatusCommand(100, new() { Status = status }));
+            new UpdateInstrumentStatusCommand(100, new()
+            {
+                Status = status
+            }));
         result.Errors.Should().Contain(e => e.PropertyName == "Dto.Status" && e.ErrorMessage == message);
     }
 
@@ -133,7 +154,10 @@ public class InstrumentMaintenanceTests
     public async Task EditingNotes_NormalizesWhitespace(string input, string? expected)
     {
         var result = await new UpdateInstrumentNotesCommandHandler(_repository.Object)
-            .Handle(new(100, new() { Notes = input }), default);
+            .Handle(new(100, new()
+            {
+                Notes = input
+            }), default);
         result.StatusCode.Should().Be(200);
         result.Data!.Notes.Should().Be(expected);
         _instrument.Notes.Should().Be(expected);
@@ -146,7 +170,10 @@ public class InstrumentMaintenanceTests
     public async Task NotesLength_EnforcesThousandCharacterLimit(int length, bool valid)
     {
         var notes = new string('n', length);
-        var command = new UpdateInstrumentNotesCommand(100, new() { Notes = notes });
+        var command = new UpdateInstrumentNotesCommand(100, new()
+        {
+            Notes = notes
+        });
         var validation = new UpdateInstrumentNotesCommandValidator().Validate(command);
         validation.IsValid.Should().Be(valid);
         if (valid)

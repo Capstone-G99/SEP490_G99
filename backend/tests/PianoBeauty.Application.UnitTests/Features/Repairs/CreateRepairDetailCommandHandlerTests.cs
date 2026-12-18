@@ -16,7 +16,11 @@ public sealed class CreateRepairDetailCommandHandlerTests
         _orders.Setup(x => x.GetByIdAsync(999, It.IsAny<CancellationToken>())).ReturnsAsync((RepairOrder?)null);
         var handler = new CreateRepairDetailCommandHandler(_orders.Object, _details.Object);
 
-        var result = await handler.Handle(new(new() { RepairOrderId = 999, Description = "Inspect" }), default);
+        var result = await handler.Handle(new(new()
+        {
+            RepairOrderId = 999,
+            Description = "Inspect"
+        }), default);
 
         result.StatusCode.Should().Be(404);
         _details.VerifyNoOtherCalls();
@@ -33,7 +37,11 @@ public sealed class CreateRepairDetailCommandHandlerTests
         _orders.Setup(x => x.GetByIdAsync(1, It.IsAny<CancellationToken>())).ReturnsAsync(order);
         var handler = new CreateRepairDetailCommandHandler(_orders.Object, _details.Object);
 
-        var result = await handler.Handle(new(new() { RepairOrderId = 1, Description = "Inspect" }), default);
+        var result = await handler.Handle(new(new()
+        {
+            RepairOrderId = 1,
+            Description = "Inspect"
+        }), default);
 
         result.StatusCode.Should().Be(409);
         _details.Verify(x => x.AddAsync(It.IsAny<RepairDetail>(), It.IsAny<CancellationToken>()), Times.Never);
@@ -49,7 +57,10 @@ public sealed class CreateRepairDetailCommandHandlerTests
 
         var result = await handler.Handle(new(new CreateRepairDetailDto
         {
-            RepairOrderId = 1, RepairType = "  Mechanical  ", Description = "  Replace felt  ", Notes = "  note  "
+            RepairOrderId = 1,
+            RepairType = "  Mechanical  ",
+            Description = "  Replace felt  ",
+            Notes = "  note  "
         }), default);
 
         result.StatusCode.Should().Be(201);

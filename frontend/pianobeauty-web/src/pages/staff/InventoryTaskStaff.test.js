@@ -6,15 +6,27 @@ import { parse } from '@babel/parser';
 import { changeInspectionStatus } from '../../services/inventoryInspectionRules.js';
 
 const source = fs.readFileSync(new URL('./InventoryTaskStaff.jsx', import.meta.url), 'utf8');
-const component = parse(source, { sourceType: 'module', plugins: ['jsx'] }).program.body
-  .find(node => node.type === 'ExportDefaultDeclaration').declaration;
-const handler = component.body.body.find(node => node.type === 'VariableDeclaration'
-  && node.declarations[0].id.name === 'setContainerStatus');
+const component = parse(source, { sourceType: 'module', plugins: ['jsx'] }).program.body.find(
+  (node) => node.type === 'ExportDefaultDeclaration',
+).declaration;
+const handler = component.body.body.find(
+  (node) =>
+    node.type === 'VariableDeclaration' && node.declarations[0].id.name === 'setContainerStatus',
+);
 
 function update(current, status, expectedQuantity, isReadOnly = false) {
   let results = { box: { ...current }, other: { actualQuantity: 9 } };
-  const context = vm.createContext({ changeInspectionStatus, isReadOnly, setContainerResults: updater => { results = updater(results); } });
-  const setStatus = vm.runInContext(source.slice(handler.start, handler.end) + ';setContainerStatus;', context);
+  const context = vm.createContext({
+    changeInspectionStatus,
+    isReadOnly,
+    setContainerResults: (updater) => {
+      results = updater(results);
+    },
+  });
+  const setStatus = vm.runInContext(
+    source.slice(handler.start, handler.end) + ';setContainerStatus;',
+    context,
+  );
   setStatus('box', status, expectedQuantity);
   assert.equal(results.other.actualQuantity, 9);
   return results.box;

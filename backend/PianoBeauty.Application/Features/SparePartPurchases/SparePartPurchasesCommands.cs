@@ -9,7 +9,9 @@ public sealed record ReceiveSparePartPurchaseCommand(PurchaseInput Input) : IReq
 public sealed class ReceiveSparePartPurchaseCommandHandler(ISparePartPurchasesRepository repository)
     : IRequestHandler<ReceiveSparePartPurchaseCommand, OperationOutcome>
 {
-    public Task<OperationOutcome> Handle(ReceiveSparePartPurchaseCommand request, CancellationToken cancellationToken)
+    public Task<OperationOutcome> Handle(
+        ReceiveSparePartPurchaseCommand request,
+        CancellationToken cancellationToken)
     {
         return repository.ReceiveAsync(request.Input, cancellationToken);
     }

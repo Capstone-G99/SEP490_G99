@@ -40,6 +40,9 @@ public sealed class GetRepairOrderByIdQueryHandlerTests
 
         result.IsSuccess.Should().BeTrue();
         result.Data!.RepairOrderId.Should().Be(1);
-        result.Data.Details.Select(x => x.RepairDetailId).Should().ContainInOrder(1, 2);
+        result.Data.Details
+            .Select(x => x.RepairDetailId)
+            .Should()
+            .ContainInOrder(1, 2);
     }
 }

@@ -5,8 +5,17 @@ using PianoBeauty.Domain.Entities;
 
 namespace PianoBeauty.Application.Features.Receiving.Commands;
 
-public sealed record ContractFileDto(long ContractId, string ContractNo, string FileName, long Size);
-public sealed record UploadContractOriginalCommand(string Id, string FileName, string? ContentType, long Length, Stream? Content)
+public sealed record ContractFileDto(
+    long ContractId,
+    string ContractNo,
+    string FileName,
+    long Size);
+public sealed record UploadContractOriginalCommand(
+    string Id,
+    string FileName,
+    string? ContentType,
+    long Length,
+    Stream? Content)
     : IRequest<Result<ContractFileDto>>;
 
 public sealed class UploadContractOriginalCommandHandler(IInboundDocumentRepository documents) : IRequestHandler<UploadContractOriginalCommand, Result<ContractFileDto>>

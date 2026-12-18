@@ -7,7 +7,7 @@ namespace PianoBeauty.Infrastructure.Persistence.Configurations
     public class PermissionConfiguration : IEntityTypeConfiguration<Permission>
     {
         public void Configure(EntityTypeBuilder<Permission> builder)
-    {
+        {
             builder.HasKey(e => e.PermissionId);
             builder.Property(e => e.PermissionCode).HasMaxLength(100).IsRequired();
             builder.Property(e => e.PermissionName).HasMaxLength(150).IsRequired();
@@ -15,7 +15,8 @@ namespace PianoBeauty.Infrastructure.Persistence.Configurations
             builder.Property(e => e.GroupCode).HasMaxLength(50);
 
             builder.HasIndex(e => e.PermissionCode).IsUnique();
-            builder.HasOne(e => e.PermissionGroup)
+            builder
+                .HasOne(e => e.PermissionGroup)
                 .WithMany(group => group.Permissions)
                 .HasPrincipalKey(group => group.GroupCode)
                 .HasForeignKey(e => e.GroupCode)
@@ -23,4 +24,3 @@ namespace PianoBeauty.Infrastructure.Persistence.Configurations
         }
     }
 }
-

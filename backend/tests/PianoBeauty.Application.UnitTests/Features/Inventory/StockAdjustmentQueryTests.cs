@@ -15,10 +15,16 @@ public class StockAdjustmentQueryTests
     [InlineData(1, 20, 1, 20)] // UT-ADJ-037
     [InlineData(0, 0, 1, 20)] // UT-ADJ-038
     [InlineData(1, 101, 1, 100)]
-    public async Task Page_UsesClampedLimitsAndSeparateTotal(int page, int size, int expectedPage, int expectedSize)
+    public async Task Page_UsesClampedLimitsAndSeparateTotal(
+        int page,
+        int size,
+        int expectedPage,
+        int expectedSize)
     {
-        var records = Enumerable.Range(1, Math.Min(25, expectedSize))
-            .Select(id => new StockAdjustment { StockAdjustmentId = id }).ToList();
+        var records = Enumerable
+            .Range(1, Math.Min(25, expectedSize))
+            .Select(id => new StockAdjustment { StockAdjustmentId = id })
+                .ToList();
         _repository.Setup(r => r.CountAsync(null, null, null, null, null, default)).ReturnsAsync(25);
         _repository.Setup(r => r.GetAllAsync(null, null, null, null, null, expectedPage, expectedSize, default)).ReturnsAsync(records);
         var result = await new GetStockAdjustmentsPagedQueryHandler(_uow.Object).Handle(new(Page: page, PageSize: size));
@@ -34,15 +40,34 @@ public class StockAdjustmentQueryTests
     {
         var from = new DateTime(2026, 11, 6);
         var to = new DateTime(2026, 11, 7);
-        var row = new StockAdjustment { StockAdjustmentId = 4, AdjustmentCode = "ADJ-4", InstrumentId = 100,
-            AdjustmentType = "Lost", Status = "Approved", Reason = "Missing", Quantity = 1, CreatedAt = from, ReviewedAt = to };
+        var row = new StockAdjustment
+        {
+            StockAdjustmentId = 4,
+            AdjustmentCode = "ADJ-4",
+            InstrumentId = 100,
+            AdjustmentType = "Lost",
+            Status = "Approved",
+            Reason = "Missing",
+            Quantity = 1,
+            CreatedAt = from,
+            ReviewedAt = to
+        };
         _repository.Setup(r => r.CountAsync(100, "Lost", "Approved", from, to, default)).ReturnsAsync(1);
         _repository.Setup(r => r.GetAllAsync(100, "Lost", "Approved", from, to, 1, 20, default)).ReturnsAsync([row]);
         var result = await new GetStockAdjustmentsPagedQueryHandler(_uow.Object).Handle(new(100, "Lost", "Approved", from, to));
         result.Data!.Total.Should().Be(1);
         var dto = result.Data.Items.Should().ContainSingle().Subject;
-        dto.Should().BeEquivalentTo(new { row.AdjustmentCode, row.InstrumentId, row.AdjustmentType, row.Quantity,
-            row.Reason, row.Status, row.CreatedAt, row.ReviewedAt });
+        dto.Should().BeEquivalentTo(new
+        {
+            row.AdjustmentCode,
+            row.InstrumentId,
+            row.AdjustmentType,
+            row.Quantity,
+            row.Reason,
+            row.Status,
+            row.CreatedAt,
+            row.ReviewedAt
+        });
         _repository.VerifyAll();
     }
 
@@ -51,9 +76,17 @@ public class StockAdjustmentQueryTests
     [InlineData("Approved", 80)] // UT-ADJ-043, UT-ADJ-045
     public async Task Detail_MapsUserNamesAndOptionalTransaction(string status, int? transaction)
     {
-        var row = new StockAdjustment { StockAdjustmentId = 40, AdjustmentCode = "ADJ-40", InstrumentId = 100,
-            Instrument = new() { InventoryNumber = "INS-100" }, CreatedByUser = new() { Username = "staff" },
-            ReviewedByUser = transaction.HasValue ? new() { Username = "owner" } : null, Status = status, ReferenceTransactionId = transaction };
+        var row = new StockAdjustment
+        {
+            StockAdjustmentId = 40,
+            AdjustmentCode = "ADJ-40",
+            InstrumentId = 100,
+            Instrument = new() { InventoryNumber = "INS-100" },
+            CreatedByUser = new() { Username = "staff" },
+            ReviewedByUser = transaction.HasValue ? new() { Username = "owner" } : null,
+            Status = status,
+            ReferenceTransactionId = transaction
+        };
         _repository.Setup(r => r.GetByIdWithDetailsAsync(40, default)).ReturnsAsync(row);
         var result = await new GetStockAdjustmentByIdQueryHandler(_uow.Object).Handle(new(40));
         result.StatusCode.Should().Be(200);

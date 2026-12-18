@@ -19,29 +19,47 @@ public sealed class GetOutboundOrdersQueryHandler
 
     public static string? GetReturnStatus(OutboundOrder order)
     {
-        if (order.Status == "Returning") return "Returning";
-        var shipped = order.Items.Where(item => !item.ReplacedByItemId.HasValue
-            && item.Notes?.Contains("[REMOVED_FROM_HANDOVER]", StringComparison.Ordinal) != true
-            && item.WasIssued).ToList();
+        if (order.Status == "Returning")
+        {
+            return "Returning";
+        }
+
+        var shipped = order.Items
+            .Where(item => !item.ReplacedByItemId.HasValue
+                    && item.Notes?.Contains("[REMOVED_FROM_HANDOVER]", StringComparison.Ordinal) != true
+                    && item.WasIssued)
+                        .ToList();
         var receivedCount = shipped.Count(item => item.Notes?.Contains("[CUSTOMER_RETURN_RECEIVED]", StringComparison.Ordinal) == true);
         return receivedCount == 0 ? null : receivedCount < shipped.Count ? "PartiallyReturned" : "Returned";
     }
 
-    private static bool IsActiveItem(OutboundOrderItem item) =>
-        !item.ReplacedByItemId.HasValue
+    private static bool IsActiveItem(OutboundOrderItem item)
+    {
+        return !item.ReplacedByItemId.HasValue
         && item.Notes?.Contains("[REMOVED_FROM_HANDOVER]", StringComparison.Ordinal) != true;
+    }
 
-    public static bool IsRepairTechnician(User? user) =>
-        user?.Role?.RoleCode is "REPAIR_TECHNICIAN" or "TECHNICIAN";
+    public static bool IsRepairTechnician(User? user)
+    {
+        return user?.Role?.RoleCode is "REPAIR_TECHNICIAN" or "TECHNICIAN";
+    }
 
     private static string EffectiveStatus(OutboundOrder order)
     {
-        if (order.Status is not ("Picking" or "Inspected")) return order.Status;
-        var instrumentsComplete = order.Items.Where(IsActiveItem).All(item =>
-            item.Status?.Trim().ToLowerInvariant() is "pass" or "unrepairable" or "missing" or "lost" or "damaged" or "scratched");
-        var accessoriesComplete = GetOutboundOrderByIdQueryHandler.ReadAccessories(order.WorkflowData)
+        if (order.Status is not ("Picking" or "Inspected"))
+        {
+            return order.Status;
+        }
+
+        var instrumentsComplete = order.Items
+            .Where(IsActiveItem)
+            .All(item =>
+                    item.Status?.Trim().ToLowerInvariant() is "pass" or "unrepairable" or "missing" or "lost" or "damaged" or "scratched");
+        var accessoriesComplete = GetOutboundOrderByIdQueryHandler
+            .ReadAccessories(order.WorkflowData)
             .Where(item => item.Notes?.Contains("[REMOVED_FROM_HANDOVER]", StringComparison.Ordinal) != true)
-            .All(item => item.Notes != null && System.Text.RegularExpressions.Regex.IsMatch(item.Notes,
+            .All(item => item.Notes != null && System.Text.RegularExpressions.Regex.IsMatch(
+                item.Notes,
                 @"^\[OUTBOUND_PICKING:status=(pass|missing);available=\d+\]",
                 System.Text.RegularExpressions.RegexOptions.IgnoreCase));
         return instrumentsComplete && accessoriesComplete ? "Inspected" : "Picking";
@@ -53,54 +71,60 @@ public sealed class GetOutboundOrdersQueryHandler
         return Result<IReadOnlyList<OutboundOrderSummaryDto>>.Success(orders.Select(Map).ToArray());
     }
 
-    public static OutboundOrderSummaryDto Map(PianoBeauty.Domain.Entities.OutboundOrder order) => new()
+    public static OutboundOrderSummaryDto Map(PianoBeauty.Domain.Entities.OutboundOrder order)
     {
-        OutboundOrderId = order.OutboundOrderId,
-        DispatchOrderId = order.DispatchOrder?.DispatchOrderId,
-        OrderCode = order.OrderCode,
-        OutboundDate = order.OutboundDate,
-        ExpectedDeliveryDate = OutboundDeliverySchedule.Read(order),
-        IssuedAt = order.Items
+        return new()
+        {
+            OutboundOrderId = order.OutboundOrderId,
+            DispatchOrderId = order.DispatchOrder?.DispatchOrderId,
+            OrderCode = order.OrderCode,
+            OutboundDate = order.OutboundDate,
+            ExpectedDeliveryDate = OutboundDeliverySchedule.Read(order),
+            IssuedAt = order.Items
             .Where(item => item.WasIssued && item.InventoryTransaction != null)
             .Select(item => (DateTime?)item.InventoryTransaction!.TransactionDate)
             .OrderBy(date => date)
             .FirstOrDefault(),
-        SalesChannel = order.SalesChannel,
-        IsLiquidation = order.IsLiquidation,
-        Status = EffectiveStatus(order),
-        ReturnStatus = GetReturnStatus(order),
-        ItemCount = order.Items.Count(IsActiveItem),
-        AccessoryCount = GetOutboundOrderByIdQueryHandler.ReadAccessories(order.WorkflowData)
+            SalesChannel = order.SalesChannel,
+            IsLiquidation = order.IsLiquidation,
+            Status = EffectiveStatus(order),
+            ReturnStatus = GetReturnStatus(order),
+            ItemCount = order.Items.Count(IsActiveItem),
+            AccessoryCount = GetOutboundOrderByIdQueryHandler
+                .ReadAccessories(order.WorkflowData)
             .Where(item => item.Notes?.Contains("[REMOVED_FROM_HANDOVER]", StringComparison.Ordinal) != true)
             .Sum(item => item.Quantity),
-        AllInstrumentsMissing = order.Items.Any(IsActiveItem) && order.Items.Where(IsActiveItem).All(item => InventoryLifecycle.IsLostReport(item.Status)),
-        CreatedBy = order.CreatedBy,
-        CreatedByName = order.Creator?.FullName ?? order.Creator?.Username,
-        CustomerName = OrderHandoverDeliveryInfo.Read(order.WorkflowData)?.RecipientName,
-        CustomerPhone = OrderHandoverDeliveryInfo.Read(order.WorkflowData)?.RecipientPhone,
-        DeliveryAddress = OrderHandoverDeliveryInfo.Read(order.WorkflowData)?.RecipientAddress,
-        PaymentDetails = OutboundOrderPaymentDetailsMapping.Read(order),
-        InstrumentIds = order.Items.Where(IsActiveItem).Select(i => i.InstrumentId).ToList(),
-        CreatedAt = order.CreatedAt,
-        UpdatedAt = order.UpdatedAt,
-        SaleProductsUpdatedAt = OutboundOrderWorkflowSection.Read(order.WorkflowData, "SALE_PRODUCTS_UPDATED_AT"),
-        AssignedTo = order.AssignedTo,
-        AssignedStaffName = order.AssignedStaff?.FullName ?? order.AssignedStaff?.Username,
-        RepairTechnicianNames = order.Items
+            AllInstrumentsMissing = order.Items.Any(IsActiveItem) && order.Items
+                .Where(IsActiveItem)
+                .All(item => InventoryLifecycle.IsLostReport(item.Status)),
+            CreatedBy = order.CreatedBy,
+            CreatedByName = order.Creator?.FullName ?? order.Creator?.Username,
+            CustomerName = OrderHandoverDeliveryInfo.Read(order.WorkflowData)?.RecipientName,
+            CustomerPhone = OrderHandoverDeliveryInfo.Read(order.WorkflowData)?.RecipientPhone,
+            DeliveryAddress = OrderHandoverDeliveryInfo.Read(order.WorkflowData)?.RecipientAddress,
+            PaymentDetails = OutboundOrderPaymentDetailsMapping.Read(order),
+            InstrumentIds = order.Items.Where(IsActiveItem).Select(i => i.InstrumentId).ToList(),
+            CreatedAt = order.CreatedAt,
+            UpdatedAt = order.UpdatedAt,
+            SaleProductsUpdatedAt = OutboundOrderWorkflowSection.Read(order.WorkflowData, "SALE_PRODUCTS_UPDATED_AT"),
+            AssignedTo = order.AssignedTo,
+            AssignedStaffName = order.AssignedStaff?.FullName ?? order.AssignedStaff?.Username,
+            RepairTechnicianNames = order.Items
             .Where(item => IsRepairTechnician(item.RepairOrder?.Technician))
             .Select(item => item.RepairOrder!.Technician.FullName ?? item.RepairOrder.Technician.Username)
             .Where(name => !string.IsNullOrWhiteSpace(name))
             .Distinct()
             .ToList(),
-        RequiresTechnician = order.Items
+            RequiresTechnician = order.Items
             .Where(IsActiveItem)
             .Any(item => InventoryLifecycle.NormalizeCondition(item.Instrument?.Condition) != "New"),
-        RestockPendingCount = order.Items.Count(item =>
-            string.Equals(item.Status, "restock_pending", StringComparison.OrdinalIgnoreCase)
-            || (string.Equals(order.Status, "Cancelled", StringComparison.OrdinalIgnoreCase)
-                && string.Equals(item.Status, "pass", StringComparison.OrdinalIgnoreCase)))
+            RestockPendingCount = order.Items.Count(item =>
+                string.Equals(item.Status, "restock_pending", StringComparison.OrdinalIgnoreCase)
+                || (string.Equals(order.Status, "Cancelled", StringComparison.OrdinalIgnoreCase)
+                    && string.Equals(item.Status, "pass", StringComparison.OrdinalIgnoreCase)))
             + GetOutboundOrderByIdQueryHandler.ReadAccessories(order.WorkflowData).Count(item => item.Notes?.Contains("[RESTOCK_PENDING]", StringComparison.Ordinal) == true)
-    };
+        };
+    }
 }
 
 public sealed class GetOutboundOrderByIdQueryHandler
@@ -112,10 +136,18 @@ public sealed class GetOutboundOrderByIdQueryHandler
     public static IReadOnlyList<OutboundAccessoryItemDto> ReadAccessories(string? workflowData)
     {
         var start = workflowData?.IndexOf(AccessoryStartTag, StringComparison.Ordinal) ?? -1;
-        if (start < 0) return [];
+        if (start < 0)
+        {
+            return [];
+        }
+
         start += AccessoryStartTag.Length;
         var end = workflowData!.IndexOf(AccessoryEndTag, start, StringComparison.Ordinal);
-        if (end < 0) return [];
+        if (end < 0)
+        {
+            return [];
+        }
+
         try
         {
             return JsonSerializer.Deserialize<List<OutboundAccessoryItemDto>>(workflowData[start..end],
@@ -140,8 +172,11 @@ public sealed class GetOutboundOrderByIdQueryHandler
         _orderHandoverRepository = orderHandoverRepository;
     }
 
-    internal static RepairOrder? FindLinkedRepairOrder(OutboundOrder order, OutboundOrderItem item,
-        IReadOnlyList<RepairOrder> repairOrders, string? handoverCode)
+    internal static RepairOrder? FindLinkedRepairOrder(
+        OutboundOrder order,
+        OutboundOrderItem item,
+        IReadOnlyList<RepairOrder> repairOrders,
+            string? handoverCode)
     {
         static bool ContainsCode(string notes, string code) =>
             System.Text.RegularExpressions.Regex.IsMatch(notes,
@@ -159,7 +194,10 @@ public sealed class GetOutboundOrderByIdQueryHandler
     public async Task<Result<OutboundOrderDetailDto>> Handle(GetOutboundOrderByIdQuery request, CancellationToken cancellationToken)
     {
         var order = await _repository.GetByIdAsync(request.Id, cancellationToken);
-        if (order is null) return Result<OutboundOrderDetailDto>.Failure("Không tìm thấy đơn xuất kho", 404);
+        if (order is null)
+        {
+            return Result<OutboundOrderDetailDto>.Failure("Không tìm thấy đơn xuất kho", 404);
+        }
 
         var instrumentIds = order.Items.Select(x => x.InstrumentId).Distinct().ToList();
         var repairOrders = await _repairOrderRepository.GetByInstrumentIdsAsync(instrumentIds, cancellationToken);
@@ -171,7 +209,8 @@ public sealed class GetOutboundOrderByIdQueryHandler
             ? []
             : (await _repairPartRepository.GetByRepairOrderIdsAsync(repairOrderIds, cancellationToken)).ToList();
 
-        var allDtos = order.Items.Select(item =>
+        var allDtos = order.Items
+            .Select(item =>
         {
             var ro = FindLinkedRepairOrder(order, item, repairOrders, handover?.HandoverCode);
             if (ro == null)
@@ -246,7 +285,8 @@ public sealed class GetOutboundOrderByIdQueryHandler
                 Restocked = string.Equals(item.Status, "restocked", StringComparison.OrdinalIgnoreCase),
                 RemovedFromHandover = item.Notes?.Contains("[REMOVED_FROM_HANDOVER]", StringComparison.Ordinal) == true
             };
-        }).ToList();
+        })
+            .ToList();
 
         var dtoMap = allDtos.ToDictionary(x => x.OutboundOrderItemId);
         foreach (var dto in allDtos)
@@ -257,8 +297,10 @@ public sealed class GetOutboundOrderByIdQueryHandler
             }
         }
 
-        var activeDtos = allDtos.Where(x => x.ReplacedByItemId == null
-            && (!x.RemovedFromHandover || order.Status == "Cancelled")).ToList();
+        var activeDtos = allDtos
+            .Where(x => x.ReplacedByItemId == null
+            && (!x.RemovedFromHandover || order.Status == "Cancelled"))
+                .ToList();
 
         return Result<OutboundOrderDetailDto>.Success(new OutboundOrderDetailDto
         {
@@ -277,9 +319,9 @@ public sealed class GetOutboundOrderByIdQueryHandler
                 .OrderBy(date => date)
                 .FirstOrDefault(),
             SalesChannel = order.SalesChannel,
-        IsLiquidation = order.IsLiquidation,
-        Status = order.Status,
-        ReturnStatus = GetOutboundOrdersQueryHandler.GetReturnStatus(order),
+            IsLiquidation = order.IsLiquidation,
+            Status = order.Status,
+            ReturnStatus = GetOutboundOrdersQueryHandler.GetReturnStatus(order),
             ItemCount = activeDtos.Count,
             CreatedBy = order.CreatedBy,
             CreatedByName = order.Creator?.FullName ?? order.Creator?.Username,
@@ -319,10 +361,14 @@ public sealed class GetOutboundOrderByIdQueryHandler
         foreach (var notes in new[] { OutboundOrderWorkflowSection.Read(workflowData, "SALE_NOTES"),
             OrderHandoverDeliveryInfo.Read(workflowData)?.DeliveryNotes })
         {
-            var match = System.Text.RegularExpressions.Regex.Match(notes ?? "",
+            var match = System.Text.RegularExpressions.Regex.Match(
+                notes ?? "",
                 @"(?:^|[\r\n])[ \t]*Lý do hủy(?: đơn)?:[ \t]*([\s\S]*)",
                 System.Text.RegularExpressions.RegexOptions.IgnoreCase);
-            if (match.Success) return match.Groups[1].Value.Trim();
+            if (match.Success)
+            {
+                return match.Groups[1].Value.Trim();
+            }
         }
         return null;
     }
@@ -330,10 +376,15 @@ public sealed class GetOutboundOrderByIdQueryHandler
     private static string? ReadSaleNotes(string? workflowData)
     {
         var stored = OutboundOrderWorkflowSection.Read(workflowData, "SALE_NOTES");
-        if (!string.IsNullOrWhiteSpace(stored)) return stored;
-        var match = System.Text.RegularExpressions.Regex.Match(workflowData ?? "",
-            @"(?:^|\r?\n)Ghi chú từ Sale:[ \t]*([\s\S]*?)(?=\r?\n\[[A-Z_]+:|$)",
-            System.Text.RegularExpressions.RegexOptions.IgnoreCase);
+        if (!string.IsNullOrWhiteSpace(stored))
+        {
+            return stored;
+        }
+
+        var match = System.Text.RegularExpressions.Regex.Match(
+            workflowData ?? "",
+                    @"(?:^|\r?\n)Ghi chú từ Sale:[ \t]*([\s\S]*?)(?=\r?\n\[[A-Z_]+:|$)",
+                    System.Text.RegularExpressions.RegexOptions.IgnoreCase);
         return match.Success ? match.Groups[1].Value.Trim() : null;
     }
 }
@@ -343,6 +394,8 @@ public sealed record OwnsOutboundOrderQuery(long Id) : IRequest<bool>;
 public sealed class OwnsOutboundOrderQueryHandler(IOutboundOrderRepository orders, ICurrentUserService actor)
     : IRequestHandler<OwnsOutboundOrderQuery, bool>
 {
-    public async Task<bool> Handle(OwnsOutboundOrderQuery request, CancellationToken ct) =>
-        actor.UserId is long userId && (await orders.GetByIdAsync(request.Id, ct))?.CreatedBy == userId;
+    public async Task<bool> Handle(OwnsOutboundOrderQuery request, CancellationToken ct)
+    {
+        return actor.UserId is long userId && (await orders.GetByIdAsync(request.Id, ct))?.CreatedBy == userId;
+    }
 }

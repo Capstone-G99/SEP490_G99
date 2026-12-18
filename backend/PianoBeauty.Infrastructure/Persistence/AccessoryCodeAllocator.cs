@@ -13,7 +13,10 @@ public static class AccessoryCodeAllocator
         var code = $"PK-{sequence:D4}";
         while (await db.Accessories.AnyAsync(existing => existing.AccessoryId != accessory.AccessoryId
             && existing.AccessoryCode == code, ct))
+        {
             code = $"PK-{++sequence:D4}";
+        }
+
         accessory.AccessoryCode = code;
     }
 }

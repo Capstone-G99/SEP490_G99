@@ -48,27 +48,35 @@ public static class ReceivingRecordStatus
     /// True when the record waits for the Business Owner to arrange the
     /// instruments manually and to send the warehouse-placement request.
     /// </summary>
-    public static bool IsPendingPlacement(string? status) =>
-        string.Equals(status, PendingPlacement, StringComparison.Ordinal);
+    public static bool IsPendingPlacement(string? status)
+    {
+        return string.Equals(status, PendingPlacement, StringComparison.Ordinal);
+    }
 
     /// <summary>
     /// True when the record is waiting for the physical movement of the
     /// instruments into their target cells (UC-58A).
     /// </summary>
-    public static bool IsInTransit(string? status) =>
-        string.Equals(status, InTransitToWarehouse, StringComparison.Ordinal);
+    public static bool IsInTransit(string? status)
+    {
+        return string.Equals(status, InTransitToWarehouse, StringComparison.Ordinal);
+    }
 
     /// <summary>
     /// True when the instruments have been materialised into the inventory but
     /// the Business Owner has not confirmed the receipt yet.
     /// </summary>
-    public static bool IsAwaitingWarehouseConfirmation(string? status) =>
-        string.Equals(status, AwaitingWarehouseConfirmation, StringComparison.Ordinal);
+    public static bool IsAwaitingWarehouseConfirmation(string? status)
+    {
+        return string.Equals(status, AwaitingWarehouseConfirmation, StringComparison.Ordinal);
+    }
 
     /// <summary>
     /// True when the record has left the editable stage: either the instruments
     /// are on the move or they already sit in the warehouse.
     /// </summary>
-    public static bool IsLockedForLineEdits(string? status) =>
-        IsInTransit(status) || IsAwaitingWarehouseConfirmation(status);
+    public static bool IsLockedForLineEdits(string? status)
+    {
+        return IsInTransit(status) || IsAwaitingWarehouseConfirmation(status);
+    }
 }

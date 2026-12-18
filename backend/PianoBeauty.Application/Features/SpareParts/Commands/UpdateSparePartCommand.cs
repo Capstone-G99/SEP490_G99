@@ -25,57 +25,79 @@ public sealed class UpdateSparePartCommandHandler
     {
         var entity = await _repository.GetByIdAsync(request.Id, cancellationToken);
         if (entity is null)
+        {
             return Result<SparePartDto>.Failure("Không tìm thấy linh kiện", 404);
+        }
 
         if (!string.IsNullOrWhiteSpace(request.Dto.PartCode))
         {
             if (await _repository.ExistsByCodeAsync(request.Dto.PartCode.Trim(), request.Id, cancellationToken))
+            {
                 return Result<SparePartDto>.Failure("Mã linh kiện đã tồn tại", 409);
+            }
+
             entity.PartCode = request.Dto.PartCode.Trim();
         }
 
         if (!string.IsNullOrWhiteSpace(request.Dto.PartName))
+        {
             entity.PartName = request.Dto.PartName.Trim();
+        }
 
         if (request.Dto.Description != null)
+        {
             entity.Description = string.IsNullOrWhiteSpace(request.Dto.Description) ? null : request.Dto.Description.Trim();
+        }
 
         if (request.Dto.Category != null)
+        {
             entity.Category = string.IsNullOrWhiteSpace(request.Dto.Category) ? null : request.Dto.Category.Trim();
+        }
 
         if (!string.IsNullOrWhiteSpace(request.Dto.Unit))
+        {
             entity.Unit = request.Dto.Unit.Trim();
+        }
 
         if (request.Dto.MinStockThreshold.HasValue)
+        {
             entity.MinStockThreshold = request.Dto.MinStockThreshold.Value;
+        }
 
         if (request.Dto.UnitPrice.HasValue)
+        {
             entity.UnitPrice = request.Dto.UnitPrice.Value;
+        }
 
         if (request.Dto.LocationId.HasValue)
+        {
             entity.LocationId = request.Dto.LocationId.Value == 0 ? null : request.Dto.LocationId.Value;
+        }
 
         var updated = await _repository.UpdateAsync(entity, cancellationToken);
         return Result<SparePartDto>.Success(MapToDto(updated));
     }
 
-    private static SparePartDto MapToDto(Domain.Entities.SparePart sp) => new()
+    private static SparePartDto MapToDto(Domain.Entities.SparePart sp)
     {
-        SparePartId = sp.SparePartId,
-        PartCode = sp.PartCode,
-        PartName = sp.PartName,
-        Description = sp.Description,
-        Category = sp.Category,
-        Unit = sp.Unit,
-        StockQuantity = sp.StockQuantity,
-        MinStockThreshold = sp.MinStockThreshold,
-        UnitPrice = sp.UnitPrice,
-        LocationId = sp.LocationId,
-        LocationCode = sp.Location?.LocationCode,
-        LocationName = sp.Location?.LocationName,
-        CreatedAt = sp.CreatedAt,
-        UpdatedAt = sp.UpdatedAt
-    };
+        return new()
+        {
+            SparePartId = sp.SparePartId,
+            PartCode = sp.PartCode,
+            PartName = sp.PartName,
+            Description = sp.Description,
+            Category = sp.Category,
+            Unit = sp.Unit,
+            StockQuantity = sp.StockQuantity,
+            MinStockThreshold = sp.MinStockThreshold,
+            UnitPrice = sp.UnitPrice,
+            LocationId = sp.LocationId,
+            LocationCode = sp.Location?.LocationCode,
+            LocationName = sp.Location?.LocationName,
+            CreatedAt = sp.CreatedAt,
+            UpdatedAt = sp.UpdatedAt
+        };
+    }
 }
 
 public sealed class UpdateSparePartCommandValidator

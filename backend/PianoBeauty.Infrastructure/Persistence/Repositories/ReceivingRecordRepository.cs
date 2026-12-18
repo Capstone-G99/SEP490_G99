@@ -24,7 +24,10 @@ public sealed class ReceivingRecordRepository : IReceivingRecordRepository
     {
         var query = ApplyFilters(
             _context.ReceivingRecords.AsNoTracking().AsQueryable(),
-            supplierId, warehouseId, status, search);
+            supplierId,
+                warehouseId,
+                status,
+                search);
 
         return await query
             .OrderByDescending(r => r.ReceivedDate)
@@ -43,7 +46,10 @@ public sealed class ReceivingRecordRepository : IReceivingRecordRepository
     {
         var query = ApplyFilters(
             _context.ReceivingRecords.AsNoTracking().AsQueryable(),
-            supplierId, warehouseId, status, search);
+            supplierId,
+                warehouseId,
+                status,
+                search);
 
         return await query.CountAsync(cancellationToken);
     }
@@ -110,24 +116,37 @@ public sealed class ReceivingRecordRepository : IReceivingRecordRepository
         IReadOnlyCollection<long> receivingRecordIds,
         CancellationToken cancellationToken = default)
     {
-        if (receivingRecordIds.Count == 0) return [];
+        if (receivingRecordIds.Count == 0)
+        {
+            return [];
+        }
+
         return await _context.ReceivingRecords
-            .AsNoTracking()
-            .AsSplitQuery()
-            .Include(r => r.Supplier)
-            .Include(r => r.CreatedByUser)
-            .Include(r => r.AssignedTechnician)
-            .Include(r => r.Inspections)
-            .Include(r => r.Instruments).ThenInclude(i => i.InstrumentType)
-            .Include(r => r.Instruments).ThenInclude(i => i.Model).ThenInclude(m => m!.Brand)
-            .Include(r => r.Instruments).ThenInclude(i => i.MaterialisedInstrument)
-            .Include(r => r.Instruments).ThenInclude(i => i.Location)
-            .Include(r => r.QuantityEntries).ThenInclude(e => e.InstrumentType)
-            .Include(r => r.QuantityEntries).ThenInclude(e => e.Model)
-            .Include(r => r.QuantityEntries).ThenInclude(e => e.CreatedByUser)
-            .Include(r => r.QuantityEntries).ThenInclude(e => e.Location)
-            .Where(record => receivingRecordIds.Contains(record.ReceivingRecordId))
-            .ToListAsync(cancellationToken);
+                    .AsNoTracking()
+                    .AsSplitQuery()
+                    .Include(r => r.Supplier)
+                    .Include(r => r.CreatedByUser)
+                    .Include(r => r.AssignedTechnician)
+                    .Include(r => r.Inspections)
+                    .Include(r => r.Instruments)
+                        .ThenInclude(i => i.InstrumentType)
+                    .Include(r => r.Instruments)
+                        .ThenInclude(i => i.Model)
+                        .ThenInclude(m => m!.Brand)
+                    .Include(r => r.Instruments)
+                        .ThenInclude(i => i.MaterialisedInstrument)
+                    .Include(r => r.Instruments)
+                        .ThenInclude(i => i.Location)
+                    .Include(r => r.QuantityEntries)
+                        .ThenInclude(e => e.InstrumentType)
+                    .Include(r => r.QuantityEntries)
+                        .ThenInclude(e => e.Model)
+                    .Include(r => r.QuantityEntries)
+                        .ThenInclude(e => e.CreatedByUser)
+                    .Include(r => r.QuantityEntries)
+                        .ThenInclude(e => e.Location)
+                    .Where(record => receivingRecordIds.Contains(record.ReceivingRecordId))
+                    .ToListAsync(cancellationToken);
     }
 
     public async Task<int> CountForDateAsync(
@@ -154,20 +173,28 @@ public sealed class ReceivingRecordRepository : IReceivingRecordRepository
             var code = $"RCV-{sequence:D4}";
             while (await _context.ReceivingRecords.AnyAsync(existing => existing.ReceivingRecordId != record.ReceivingRecordId
                 && existing.ReceivingCode == code, cancellationToken))
+            {
                 code = $"RCV-{++sequence:D4}";
+            }
+
             record.ReceivingCode = code;
             await _context.SaveChangesAsync(cancellationToken);
         }
 
         if (!_context.Database.IsRelational() || _context.Database.CurrentTransaction != null)
+        {
             await SaveAsync();
+        }
         else
+        {
             await _context.Database.CreateExecutionStrategy().ExecuteAsync(async () =>
-            {
-                await using var transaction = await _context.Database.BeginTransactionAsync(System.Data.IsolationLevel.Serializable, cancellationToken);
-                await SaveAsync();
-                await transaction.CommitAsync(cancellationToken);
-            });
+                    {
+                        await using var transaction = await _context.Database.BeginTransactionAsync(System.Data.IsolationLevel.Serializable, cancellationToken);
+                        await SaveAsync();
+                        await transaction.CommitAsync(cancellationToken);
+                    });
+        }
+
         return record;
     }
 

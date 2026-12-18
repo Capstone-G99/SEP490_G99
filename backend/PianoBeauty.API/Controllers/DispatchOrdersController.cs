@@ -33,11 +33,18 @@ public sealed class DispatchOrdersController(ISender sender) : ControllerBase
     }
 
     [HttpPut("{id:long}")]
-    public async Task<IActionResult> Update(long id, UpdateDispatchOrderDto input, CancellationToken cancellationToken)
+    public async Task<IActionResult> Update(
+        long id,
+        UpdateDispatchOrderDto input,
+        CancellationToken cancellationToken)
     {
         if ((input.PaymentStatus != null || input.DepositAmount.HasValue)
             && !new[] { "BUSINESS_OWNER", "ADMIN", "MANAGER", "WAREHOUSE_MANAGER", "ACCOUNTANT", "SALE_STAFF", "SALE" }
-                .Any(User.IsInRole)) return Forbid();
+                .Any(User.IsInRole))
+        {
+            return Forbid();
+        }
+
         var command = new UpdateDispatchOrderCommand(id, input, GetActor());
         var result = await sender.Send(command, cancellationToken);
         return MapResponse(result);
@@ -140,26 +147,42 @@ public sealed class DispatchOrdersController(ISender sender) : ControllerBase
     {
         var roles = new[] { "BUSINESS_OWNER", "ADMIN", "MANAGER", "WAREHOUSE_MANAGER", "WAREHOUSE_STAFF", "STAFF",
             "ACCOUNTANT", "REPAIR_TECHNICIAN", "TECHNICIAN", "SALE_STAFF", "SALE" }
-            .Where(User.IsInRole).ToArray();
+            .Where(User.IsInRole)
+                .ToArray();
         return new(roles, User.Identity?.Name ?? "Người dùng");
     }
 
     private IActionResult MapResponse(PianoBeauty.Application.Common.Models.Result<DispatchOrderResponseDto> result)
     {
-        if (!result.IsSuccess) return result.StatusCode switch
+        if (!result.IsSuccess)
         {
-            400 => BadRequest(result.Error),
-            401 => Unauthorized(result.Error),
-            403 => Forbid(),
-            404 => NotFound(),
-            409 => Conflict(result.Error),
-            _ => StatusCode(result.StatusCode, result.Error)
-        };
+            return result.StatusCode switch
+            {
+                400 => BadRequest(result.Error),
+                401 => Unauthorized(result.Error),
+                403 => Forbid(),
+                404 => NotFound(),
+                409 => Conflict(result.Error),
+                _ => StatusCode(result.StatusCode, result.Error)
+            };
+        }
+
         var response = result.Data!;
         if (response.FileContents != null)
+        {
             return File(response.FileContents, response.ContentType!, response.FileDownloadName);
-        if (result.StatusCode == 204) return NoContent();
-        if (result.StatusCode == 200) return response.IsEmpty ? Ok() : Ok(response.Value);
+        }
+
+        if (result.StatusCode == 204)
+        {
+            return NoContent();
+        }
+
+        if (result.StatusCode == 200)
+        {
+            return response.IsEmpty ? Ok() : Ok(response.Value);
+        }
+
         return StatusCode(result.StatusCode, response.Value);
     }
 }

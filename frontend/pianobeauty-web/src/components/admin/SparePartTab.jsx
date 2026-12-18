@@ -1,5 +1,5 @@
 import Pagination, { PaginationSummary } from '../common/Pagination';
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from 'react';
 import {
   Search,
   Plus,
@@ -10,10 +10,10 @@ import {
   Package,
   TrendingDown,
   Boxes,
-} from "lucide-react";
-import sparePartService from "../../api/sparePartService";
-import { apiErrorMessage } from "../../api/apiError";
-import "../../pages/admin/SparePartManagement.css";
+} from 'lucide-react';
+import sparePartService from '../../api/sparePartService';
+import { apiErrorMessage } from '../../api/apiError';
+import '../../pages/admin/SparePartManagement.css';
 
 /**
  * SparePartTab - Component Tab "Linh kiện" cho SupplierBatchManagement.
@@ -23,11 +23,11 @@ import "../../pages/admin/SparePartManagement.css";
 export default function SparePartTab() {
   const [items, setItems] = useState([]);
   const [loading, setLoading] = useState(false);
-  const [error, setError] = useState("");
+  const [error, setError] = useState('');
 
   // Filters
-  const [search, setSearch] = useState("");
-  const [filterCategory, setFilterCategory] = useState("");
+  const [search, setSearch] = useState('');
+  const [filterCategory, setFilterCategory] = useState('');
   const [onlyBelowThreshold, setOnlyBelowThreshold] = useState(false);
 
   // Pagination
@@ -36,17 +36,23 @@ export default function SparePartTab() {
 
   const loadData = async () => {
     setLoading(true);
-    setError("");
+    setError('');
     try {
       const params = {};
-      if (search.trim()) params.search = search.trim();
-      if (filterCategory) params.category = filterCategory;
-      if (onlyBelowThreshold) params.belowThreshold = true;
+      if (search.trim()) {
+        params.search = search.trim();
+      }
+      if (filterCategory) {
+        params.category = filterCategory;
+      }
+      if (onlyBelowThreshold) {
+        params.belowThreshold = true;
+      }
       const data = await sparePartService.getAll(params);
       setItems(Array.isArray(data) ? data : []);
       setPage(1);
     } catch (cause) {
-      setError(apiErrorMessage(cause, "Không thể tải danh sách linh kiện."));
+      setError(apiErrorMessage(cause, 'Không thể tải danh sách linh kiện.'));
     } finally {
       setLoading(false);
     }
@@ -57,11 +63,12 @@ export default function SparePartTab() {
   }, [filterCategory, onlyBelowThreshold]);
 
   const handleSearchKey = (e) => {
-    if (e.key === "Enter") loadData();
+    if (e.key === 'Enter') {
+      loadData();
+    }
   };
 
-  const isBelow = (item) =>
-    (item.stockQuantity ?? 0) < (item.minStockThreshold ?? 0);
+  const isBelow = (item) => (item.stockQuantity ?? 0) < (item.minStockThreshold ?? 0);
 
   /**
    * Build proposal items từ selected spare parts.
@@ -75,17 +82,22 @@ export default function SparePartTab() {
   }, [items, page, PAGE_SIZE]);
   const totalPages = Math.max(1, Math.ceil(items.length / PAGE_SIZE));
 
-  const formatCurrency = (v) =>
-    `${new Intl.NumberFormat("vi-VN").format(Number(v) || 0)} đ`;
+  const formatCurrency = (v) => `${new Intl.NumberFormat('vi-VN').format(Number(v) || 0)} đ`;
 
   return (
-    <div className="sbm-panel" style={{ flex: 1 }}>
+    <div
+      className="sbm-panel"
+      style={{ flex: 1 }}
+    >
       <div className="sbm-panel-header">
         <div className="sbm-panel-title">
-          <Boxes color="#2563eb" size={20} />
+          <Boxes
+            color="#2563eb"
+            size={20}
+          />
           <span>Linh kiện ({items.length})</span>
         </div>
-        <div style={{ display: "flex", gap: 8, alignItems: "center" }}>
+        <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
           <button
             type="button"
             className="sbm-btn sbm-btn-outline sbm-btn-sm"
@@ -97,23 +109,58 @@ export default function SparePartTab() {
       </div>
 
       {/* Filter bar */}
-      <div style={{ padding: "14px 20px", borderBottom: "1px solid #e2e8f0", display: "flex", gap: 10, flexWrap: "wrap", alignItems: "center", background: "#f8fafc" }}>
-        <div style={{ position: "relative", flex: 1, minWidth: 200 }}>
-          <Search size={16} style={{ position: "absolute", left: 12, top: "50%", transform: "translateY(-50%)", color: "#94a3b8" }} />
+      <div
+        style={{
+          padding: '14px 20px',
+          borderBottom: '1px solid #e2e8f0',
+          display: 'flex',
+          gap: 10,
+          flexWrap: 'wrap',
+          alignItems: 'center',
+          background: '#f8fafc',
+        }}
+      >
+        <div style={{ position: 'relative', flex: 1, minWidth: 200 }}>
+          <Search
+            size={16}
+            style={{
+              position: 'absolute',
+              left: 12,
+              top: '50%',
+              transform: 'translateY(-50%)',
+              color: '#94a3b8',
+            }}
+          />
           <input
             type="text"
             placeholder="Tìm theo mã hoặc tên linh kiện..."
             value={search}
             onChange={(e) => setSearch(e.target.value)}
             onKeyDown={handleSearchKey}
-            style={{ width: "100%", padding: "8px 12px 8px 36px", border: "1px solid #cbd5e1", borderRadius: 6, fontSize: 13, outline: "none", background: "white" }}
+            style={{
+              width: '100%',
+              padding: '8px 12px 8px 36px',
+              border: '1px solid #cbd5e1',
+              borderRadius: 6,
+              fontSize: 13,
+              outline: 'none',
+              background: 'white',
+            }}
           />
         </div>
 
         <select
           value={filterCategory}
           onChange={(e) => setFilterCategory(e.target.value)}
-          style={{ padding: "8px 12px", border: "1px solid #cbd5e1", borderRadius: 6, fontSize: 13, background: "white", cursor: "pointer", minWidth: 140 }}
+          style={{
+            padding: '8px 12px',
+            border: '1px solid #cbd5e1',
+            borderRadius: 6,
+            fontSize: 13,
+            background: 'white',
+            cursor: 'pointer',
+            minWidth: 140,
+          }}
         >
           <option value="">Tất cả danh mục</option>
           <option value="Dây đàn">Dây đàn</option>
@@ -127,19 +174,16 @@ export default function SparePartTab() {
 
         <button
           type="button"
-          className={`spm-chip ${onlyBelowThreshold ? "active danger" : ""}`}
+          className={`spm-chip ${onlyBelowThreshold ? 'active danger' : ''}`}
           onClick={() => setOnlyBelowThreshold(!onlyBelowThreshold)}
           style={{ height: 36 }}
         >
           <AlertTriangle size={12} /> Chỉ hiện dưới ngưỡng
         </button>
-
       </div>
 
       {error && (
-        <div style={{ padding: "12px 20px", color: "#b91c1c", background: "#fee2e2" }}>
-          {error}
-        </div>
+        <div style={{ padding: '12px 20px', color: '#b91c1c', background: '#fee2e2' }}>{error}</div>
       )}
 
       {/* Table */}
@@ -150,23 +194,32 @@ export default function SparePartTab() {
               <th>Mã LK</th>
               <th>Tên linh kiện</th>
               <th>Danh mục</th>
-              <th style={{ textAlign: "center" }}>ĐV</th>
-              <th style={{ textAlign: "center" }}>Tồn / Ngưỡng</th>
-              <th style={{ textAlign: "right" }}>Đơn giá</th>
-              <th style={{ textAlign: "center" }}>Gợi ý mua</th>
-              <th style={{ textAlign: "center" }}>Trạng thái</th>
+              <th style={{ textAlign: 'center' }}>ĐV</th>
+              <th style={{ textAlign: 'center' }}>Tồn / Ngưỡng</th>
+              <th style={{ textAlign: 'right' }}>Đơn giá</th>
+              <th style={{ textAlign: 'center' }}>Gợi ý mua</th>
+              <th style={{ textAlign: 'center' }}>Trạng thái</th>
             </tr>
           </thead>
           <tbody>
             {loading ? (
               <tr>
-                <td colSpan="8" style={{ textAlign: "center", padding: 30, color: "#64748b" }}>
-                  <RefreshCw size={16} className="spm-spin" /> Đang tải dữ liệu...
+                <td
+                  colSpan="8"
+                  style={{ textAlign: 'center', padding: 30, color: '#64748b' }}
+                >
+                  <RefreshCw
+                    size={16}
+                    className="spm-spin"
+                  /> Đang tải dữ liệu...
                 </td>
               </tr>
             ) : pagedItems.length === 0 ? (
               <tr>
-                <td colSpan="8" className="sbm-empty-cell">
+                <td
+                  colSpan="8"
+                  className="sbm-empty-cell"
+                >
                   Không có linh kiện nào phù hợp với bộ lọc.
                 </td>
               </tr>
@@ -174,39 +227,58 @@ export default function SparePartTab() {
               pagedItems.map((item) => {
                 const below = isBelow(item);
                 const out = (item.stockQuantity ?? 0) === 0;
-                const suggestQty = Math.max(1, (item.minStockThreshold || 5) * 2 - (item.stockQuantity || 0));
+                const suggestQty = Math.max(
+                  1,
+                  (item.minStockThreshold || 5) * 2 - (item.stockQuantity || 0),
+                );
                 return (
                   <tr key={item.sparePartId}>
-                    <td><span className="spm-id-badge">{item.partCode}</span></td>
-                    <td><b>{item.partName}</b></td>
+                    <td>
+                      <span className="spm-id-badge">{item.partCode}</span>
+                    </td>
+                    <td>
+                      <b>{item.partName}</b>
+                    </td>
                     <td>
                       {item.category ? (
                         <span className="spm-category-tag">
-                          <Tag size={10} style={{ marginRight: 4 }} />
+                          <Tag
+                            size={10}
+                            style={{ marginRight: 4 }}
+                          />
                           {item.category}
                         </span>
-                      ) : "—"}
+                      ) : (
+                        '—'
+                      )}
                     </td>
-                    <td style={{ textAlign: "center" }}>{item.unit}</td>
-                    <td style={{ textAlign: "center" }}>
+                    <td style={{ textAlign: 'center' }}>{item.unit}</td>
+                    <td style={{ textAlign: 'center' }}>
                       <div className="spm-stock-cell">
-                        <span className={`spm-stock-value ${out ? "danger" : below ? "" : "success"}`}>
+                        <span
+                          className={`spm-stock-value ${out ? 'danger' : below ? '' : 'success'}`}
+                        >
                           {item.stockQuantity}
                         </span>
-                        <span className="spm-stock-threshold">/ ngưỡng {item.minStockThreshold}</span>
+                        <span className="spm-stock-threshold">
+                          / ngưỡng {item.minStockThreshold}
+                        </span>
                       </div>
                     </td>
-                    <td style={{ textAlign: "right" }}>{formatCurrency(item.unitPrice)}</td>
-                    <td style={{ textAlign: "center" }}>
+                    <td style={{ textAlign: 'right' }}>{formatCurrency(item.unitPrice)}</td>
+                    <td style={{ textAlign: 'center' }}>
                       {below ? (
-                        <span className="sbm-badge sbm-badge-blue" title="Gợi ý = max(1, ngưỡng×2 - tồn)">
+                        <span
+                          className="sbm-badge sbm-badge-blue"
+                          title="Gợi ý = max(1, ngưỡng×2 - tồn)"
+                        >
                           <TrendingDown size={11} /> +{suggestQty} {item.unit}
                         </span>
                       ) : (
-                        <span style={{ color: "#94a3b8", fontSize: 12 }}>—</span>
+                        <span style={{ color: '#94a3b8', fontSize: 12 }}>—</span>
                       )}
                     </td>
-                    <td style={{ textAlign: "center" }}>
+                    <td style={{ textAlign: 'center' }}>
                       {out ? (
                         <span className="spm-badge spm-badge-danger">
                           <span className="spm-badge-dot spm-bg-danger"></span>
@@ -234,10 +306,30 @@ export default function SparePartTab() {
 
       {/* Pagination */}
       {items.length > 0 && (
-        <div className="sbm-pagination-bar" style={{ display: "flex", alignItems: "center", justifyContent: "space-between", padding: "12px 20px", background: "#ffffff", borderTop: "1px solid #e2e8f0", flexWrap: "wrap", gap: "10px" }}>
-          <PaginationSummary count={Math.min(PAGE_SIZE, Math.max(0, items.length - (page - 1) * PAGE_SIZE))} total={items.length} label="linh kiện" />
+        <div
+          className="sbm-pagination-bar"
+          style={{
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'space-between',
+            padding: '12px 20px',
+            background: '#ffffff',
+            borderTop: '1px solid #e2e8f0',
+            flexWrap: 'wrap',
+            gap: '10px',
+          }}
+        >
+          <PaginationSummary
+            count={Math.min(PAGE_SIZE, Math.max(0, items.length - (page - 1) * PAGE_SIZE))}
+            total={items.length}
+            label="linh kiện"
+          />
           {items.length > 0 && (
-            <Pagination page={page} totalPages={totalPages} onChange={setPage} />
+            <Pagination
+              page={page}
+              totalPages={totalPages}
+              onChange={setPage}
+            />
           )}
         </div>
       )}

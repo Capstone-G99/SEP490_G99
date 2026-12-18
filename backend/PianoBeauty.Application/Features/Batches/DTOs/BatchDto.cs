@@ -10,7 +10,7 @@ public class BatchDto
     public string? Notes { get; set; }
     public DateTime CreatedAt { get; set; }
     public DateTime UpdatedAt { get; set; }
-    
+
     public DateTime? OrderDate { get; set; }
     public string? PaymentMethod { get; set; }
     public DateTime? ExpectedShipDate { get; set; }

@@ -18,7 +18,9 @@ public class UpdateSupplierCommandHandler : IRequestHandler<UpdateSupplierComman
         _repository = repository;
     }
 
-    public async Task<Result<SupplierDto>> Handle(UpdateSupplierCommand request, CancellationToken cancellationToken = default)
+    public async Task<Result<SupplierDto>> Handle(
+        UpdateSupplierCommand request,
+        CancellationToken cancellationToken = default)
     {
         var supplier = await _repository.GetByIdAsync(request.Id);
         if (supplier == null)

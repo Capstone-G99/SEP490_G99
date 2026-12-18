@@ -14,11 +14,23 @@ public class CancelOrderHandoverTests
     private readonly Mock<IInstrumentRepository> instruments = new();
     private readonly Mock<IAccessoryRepository> accessories = new();
     private readonly Mock<IRepairOrderRepository> repairOrders = new();
-    private readonly OrderHandover handover = new() { OrderHandoverId = 1, HandoverCode = "BG-1", SaleStaffId = 12,
-        CustomerName = "Customer", OutboundOrderId = 2, Status = "PENDING",
-        Items = [new() { AccessoryId = 3, Quantity = 2 }] };
-    private readonly OutboundOrder order = new() { OutboundOrderId = 2, OrderCode = "PXK-BG-1", Status = "PendingReview",
-        Items = [new() { InstrumentId = 4, Instrument = new() { InstrumentId = 4, Status = "Reserved", Condition = "New" } }] };
+    private readonly OrderHandover handover = new()
+    {
+        OrderHandoverId = 1,
+        HandoverCode = "BG-1",
+        SaleStaffId = 12,
+        CustomerName = "Customer",
+        OutboundOrderId = 2,
+        Status = "PENDING",
+        Items = [new() { AccessoryId = 3, Quantity = 2 }]
+    };
+    private readonly OutboundOrder order = new()
+    {
+        OutboundOrderId = 2,
+        OrderCode = "PXK-BG-1",
+        Status = "PendingReview",
+        Items = [new() { InstrumentId = 4, Instrument = new() { InstrumentId = 4, Status = "Reserved", Condition = "New" } }]
+    };
     private readonly Accessory accessory = new() { AccessoryId = 3, StockQuantity = 5 };
 
     public CancelOrderHandoverTests()
@@ -117,15 +129,20 @@ public class CancelOrderHandoverTests
     [InlineData(false, false, "APPROVED")]
     public async Task SaleCancellationAppliesRepairMaterialRules(bool needsParts, bool received, string expected)
     {
-        var repair = new RepairOrder { RepairOrderId = 9, InstrumentId = 4,
-            Status = "APPROVED", IsMaterialsIssued = received };
+        var repair = new RepairOrder
+        {
+            RepairOrderId = 9,
+            InstrumentId = 4,
+            Status = "APPROVED",
+            IsMaterialsIssued = received
+        };
         order.Items.Single().RepairOrderId = 9;
         repairOrders.Setup(x => x.GetByIdAsync(9, It.IsAny<CancellationToken>())).ReturnsAsync(repair);
         var parts = new Mock<IRepairPartRepository>();
         parts.Setup(x => x.GetAllAsync(null, 9, null, It.IsAny<CancellationToken>()))
             .ReturnsAsync(needsParts ? new List<RepairPart> { new() } : new List<RepairPart>());
         var result = await new CancelOrderHandoverCommandHandler(uow.Object,
-            Mock.Of<ICurrentUserService>(), repairParts: parts.Object).Handle(new(1), default);
+            Mock.Of<ICurrentUserService>(), repairParts: parts.Object).Handle(new(1, "Khách hủy"), default);
 
         result.IsSuccess.Should().BeTrue();
         repair.Status.Should().Be(expected);
@@ -139,6 +156,26 @@ public class CancelOrderHandoverTests
     }
 
     [Theory]
+    [InlineData(null)]
+    [InlineData("")]
+    [InlineData("   ")]
+    public async Task CannotCancelPendingHandoverWithoutReason(string? reason)
+    {
+        var handler = new CancelOrderHandoverCommandHandler(
+            uow.Object,
+            Mock.Of<ICurrentUserService>());
+
+        var result = await handler.Handle(new(1, reason), default);
+
+        result.StatusCode.Should().Be(400);
+        handover.Status.Should().Be("PENDING");
+        accessory.StockQuantity.Should().Be(5);
+        uow.Verify(x => x.ExecuteInTransactionAsync(
+            It.IsAny<Func<CancellationToken, Task>>(),
+            It.IsAny<CancellationToken>()), Times.Never);
+    }
+
+    [Theory]
     [InlineData("PendingDispatch")]
     [InlineData("Dispatched")]
     [InlineData("Completed")]
@@ -146,7 +183,9 @@ public class CancelOrderHandoverTests
     public async Task CannotCancelAfterWarehouseIssue(string status)
     {
         order.Status = status;
-        var result = await new CancelOrderHandoverCommandHandler(uow.Object, Mock.Of<ICurrentUserService>()).Handle(new(1), default);
+        var handler = new CancelOrderHandoverCommandHandler(uow.Object, Mock.Of<ICurrentUserService>());
+
+        var result = await handler.Handle(new(1, "Khách hủy"), default);
         result.StatusCode.Should().Be(409);
         accessory.StockQuantity.Should().Be(5);
         handover.Status.Should().Be("PENDING");
@@ -159,8 +198,13 @@ public class CancelOrderHandoverTests
     [InlineData(false, false, "APPROVED")]
     public async Task RemovingProductKeepsRepairHistoryAndExcludesItFromPicking(bool needsParts, bool received, string expected)
     {
-        var repair = new RepairOrder { RepairOrderId = 9, InstrumentId = 4,
-            Status = "APPROVED", IsMaterialsIssued = received };
+        var repair = new RepairOrder
+        {
+            RepairOrderId = 9,
+            InstrumentId = 4,
+            Status = "APPROVED",
+            IsMaterialsIssued = received
+        };
         order.Items.Single().RepairOrderId = 9;
         repairOrders.Setup(x => x.GetByIdAsync(9, It.IsAny<CancellationToken>())).ReturnsAsync(repair);
         repairOrders.Setup(x => x.GetByInstrumentIdsAsync(It.IsAny<IEnumerable<long>>(), It.IsAny<CancellationToken>()))
@@ -171,8 +215,11 @@ public class CancelOrderHandoverTests
         var actor = new Mock<ICurrentUserService>();
         actor.SetupGet(x => x.UserId).Returns(12);
         var result = await new UpdateOrderHandoverCommandHandler(uow.Object, actor.Object, parts.Object)
-            .Handle(new(1, new UpdateOrderHandoverDto { CustomerName = "Customer",
-                Items = [new() { AccessoryId = 3, Quantity = 2 }] }), default);
+            .Handle(new(1, new UpdateOrderHandoverDto
+            {
+                CustomerName = "Customer",
+                Items = [new() { AccessoryId = 3, Quantity = 2 }]
+            }), default);
 
         result.IsSuccess.Should().BeTrue();
         repair.Status.Should().Be(expected);
@@ -191,15 +238,23 @@ public class CancelOrderHandoverTests
         item.Status = "repair_pending_qa";
         item.Instrument.Condition = "Repaired";
         instruments.Setup(x => x.GetByIdAsync(4)).ReturnsAsync(item.Instrument);
-        handover.Items.Add(new() { InstrumentId = 4, Quantity = 1 });
+        handover.Items.Add(new()
+        {
+            InstrumentId = 4,
+            Quantity = 1
+        });
         repairOrders.Setup(x => x.GetByInstrumentIdsAsync(It.IsAny<IEnumerable<long>>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(new List<RepairOrder> { new() { RepairOrderId = 9, InstrumentId = 4, Status = "COMPLETED" } });
         var actor = new Mock<ICurrentUserService>();
         actor.SetupGet(x => x.UserId).Returns(12);
 
         var result = await new UpdateOrderHandoverCommandHandler(uow.Object, actor.Object).Handle(new(1,
-            new UpdateOrderHandoverDto { CustomerName = "Customer", Items = [
-                new() { InstrumentId = 4, Quantity = 1 }, new() { AccessoryId = 3, Quantity = 2 }] }), default);
+            new UpdateOrderHandoverDto
+            {
+                CustomerName = "Customer",
+                Items = [
+                new() { InstrumentId = 4, Quantity = 1 }, new() { AccessoryId = 3, Quantity = 2 }]
+            }), default);
 
         result.IsSuccess.Should().BeTrue();
         item.Status.Should().BeNull();
@@ -245,13 +300,32 @@ public class CancelOrderHandoverTests
         var removed = order.Items.Single();
         removed.RepairOrderId = 9;
         var remaining = new Instrument { InstrumentId = 5, Condition = anotherRepair ? "Used" : "New", Status = "Reserved" };
-        order.Items.Add(new() { InstrumentId = 5, Instrument = remaining, RepairOrderId = anotherRepair ? 10 : null });
-        handover.Items.Add(new() { InstrumentId = 4, Quantity = 1 });
-        handover.Items.Add(new() { InstrumentId = 5, Quantity = 1 });
+        order.Items.Add(new()
+        {
+            InstrumentId = 5,
+            Instrument = remaining,
+            RepairOrderId = anotherRepair ? 10 : null
+        });
+        handover.Items.Add(new()
+        {
+            InstrumentId = 4,
+            Quantity = 1
+        });
+        handover.Items.Add(new()
+        {
+            InstrumentId = 5,
+            Quantity = 1
+        });
         instruments.Setup(x => x.GetByIdAsync(5)).ReturnsAsync(remaining);
         var oldRepair = new RepairOrder { RepairOrderId = 9, InstrumentId = 4, Status = removedRepairStatus, IsMaterialsIssued = true };
         var repairs = new List<RepairOrder> { oldRepair };
-        if (anotherRepair) repairs.Add(new() { RepairOrderId = 10, InstrumentId = 5, Status = "APPROVED" });
+        if (anotherRepair)
+            repairs.Add(new()
+            {
+                RepairOrderId = 10,
+                InstrumentId = 5,
+                Status = "APPROVED"
+            });
         repairOrders.Setup(x => x.GetByIdAsync(9, It.IsAny<CancellationToken>())).ReturnsAsync(oldRepair);
         repairOrders.Setup(x => x.GetByInstrumentIdsAsync(It.IsAny<IEnumerable<long>>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(repairs);
@@ -259,8 +333,12 @@ public class CancelOrderHandoverTests
         actor.SetupGet(x => x.UserId).Returns(12);
 
         var result = await new UpdateOrderHandoverCommandHandler(uow.Object, actor.Object).Handle(new(1,
-            new UpdateOrderHandoverDto { CustomerName = "Customer", Items = [
-                new() { InstrumentId = 5, Quantity = 1 }, new() { AccessoryId = 3, Quantity = 2 }] }), default);
+            new UpdateOrderHandoverDto
+            {
+                CustomerName = "Customer",
+                Items = [
+                new() { InstrumentId = 5, Quantity = 1 }, new() { AccessoryId = 3, Quantity = 2 }]
+            }), default);
 
         result.IsSuccess.Should().BeTrue();
         order.Status.Should().Be(expected);

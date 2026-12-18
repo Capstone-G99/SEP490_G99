@@ -1,19 +1,98 @@
-.repair-deadline-panel { margin: 10px 0; padding: 12px 14px; border: 1px solid #ddd6fe; border-radius: 9px; background: #faf8ff; color: #334155; font-size: 13px; }
-.repair-deadline-panel.is-overdue { border-color: #fcd34d; background: #fffbeb; }
-.repair-deadline-heading { display: flex; align-items: center; flex-wrap: wrap; gap: 6px 10px; }
-.repair-deadline-tag { border-radius: 999px; padding: 3px 8px; background: #fef3c7; color: #92400e; font-weight: 650; }
-.repair-deadline-reason { white-space: pre-wrap; overflow-wrap: anywhere; }
-.repair-deadline-form { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 10px; margin-top: 12px; }
-.repair-deadline-form label { display: grid; flex: 1 1 160px; gap: 5px; min-width: 0; font-weight: 600; }
-.repair-deadline-form :is(input, select, textarea, button) { box-sizing: border-box; min-width: 0; max-width: 100%; min-height: 38px; padding: 7px 10px; border: 1px solid #cbd5e1; border-radius: 7px; background: #fff; color: #334155; font: inherit; }
-.repair-deadline-form textarea { resize: vertical; }
-.repair-deadline-form button { cursor: pointer; border-color: #4f46e5; background: linear-gradient(135deg, #4f46e5 0%, #6366f1 100%); color: #fff; font-weight: 650; }
-.repair-deadline-form button:disabled { opacity: .55; cursor: not-allowed; }
-.repair-deadline-error { color: #b91c1c; }
-.repair-deadline-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; min-width: 0; margin: 0; padding: 0; border: 0; }
-.repair-deadline-actions:disabled button { opacity: .55; cursor: not-allowed; }
+.repair-deadline-panel {
+  margin: 10px 0;
+  padding: 12px 14px;
+  border: 1px solid #ddd6fe;
+  border-radius: 9px;
+  background: #faf8ff;
+  color: #334155;
+  font-size: 13px;
+}
+.repair-deadline-panel.is-overdue {
+  border-color: #fcd34d;
+  background: #fffbeb;
+}
+.repair-deadline-heading {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px 10px;
+}
+.repair-deadline-tag {
+  border-radius: 999px;
+  padding: 3px 8px;
+  background: #fef3c7;
+  color: #92400e;
+  font-weight: 650;
+}
+.repair-deadline-reason {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.repair-deadline-form {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 10px;
+  margin-top: 12px;
+}
+.repair-deadline-form label {
+  display: grid;
+  flex: 1 1 160px;
+  gap: 5px;
+  min-width: 0;
+  font-weight: 600;
+}
+.repair-deadline-form :is(input, select, textarea, button) {
+  box-sizing: border-box;
+  min-width: 0;
+  max-width: 100%;
+  min-height: 38px;
+  padding: 7px 10px;
+  border: 1px solid #cbd5e1;
+  border-radius: 7px;
+  background: #fff;
+  color: #334155;
+  font: inherit;
+}
+.repair-deadline-form textarea {
+  resize: vertical;
+}
+.repair-deadline-form button {
+  cursor: pointer;
+  border-color: #4f46e5;
+  background: linear-gradient(135deg, #4f46e5 0%, #6366f1 100%);
+  color: #fff;
+  font-weight: 650;
+}
+.repair-deadline-form button:disabled {
+  opacity: .55;
+  cursor: not-allowed;
+}
+.repair-deadline-error {
+  color: #b91c1c;
+}
+.repair-deadline-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+.repair-deadline-actions:disabled button {
+  opacity: .55;
+  cursor: not-allowed;
+}
 @media (max-width: 600px) {
-  .repair-deadline-form label { flex-basis: 100%; }
-  .repair-deadline-form :is(input, select, textarea) { font-size: 16px; }
-  .repair-deadline-form button { min-height: 44px; }
+  .repair-deadline-form label {
+    flex-basis: 100%;
+  }
+  .repair-deadline-form :is(input, select, textarea) {
+    font-size: 16px;
+  }
+  .repair-deadline-form button {
+    min-height: 44px;
+  }
 }

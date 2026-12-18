@@ -19,5 +19,3 @@ namespace PianoBeauty.Domain.Entities
         public Role Role { get; set; } = null!;
     }
 }
-
-

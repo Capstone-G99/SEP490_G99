@@ -20,7 +20,9 @@ public static class InventoryAuditTaskSchema
         ) CHARACTER SET utf8mb4;
         """;
 
-    public static void Configure(ModelBuilder model) => model.Entity<InventoryAuditTask>(b =>
+    public static void Configure(ModelBuilder model)
+    {
+        model.Entity<InventoryAuditTask>(b =>
     {
         b.ToTable("inventory_audit_tasks");
         b.HasKey(x => x.TaskId);
@@ -32,11 +34,26 @@ public static class InventoryAuditTaskSchema
         b.Property(x => x.Deadline).HasColumnName("deadline");
         b.Property(x => x.CreatedAt).HasColumnName("created_at");
         b.Property(x => x.UpdatedAt).HasColumnName("updated_at");
-        b.Property(x => x.TaskJson).HasColumnName("task_json").HasColumnType("longtext");
-        b.Property(x => x.ReportsJson).HasColumnName("reports_json").HasColumnType("longtext");
+        b
+            .Property(x => x.TaskJson)
+            .HasColumnName("task_json")
+            .HasColumnType("longtext");
+        b
+            .Property(x => x.ReportsJson)
+            .HasColumnName("reports_json")
+            .HasColumnType("longtext");
         b.HasIndex(x => new { x.StaffId, x.Status }).HasDatabaseName("ix_audit_task_staff_status");
         b.HasIndex(x => x.CreatedById).HasDatabaseName("ix_audit_task_creator");
-        b.HasOne<User>().WithMany().HasForeignKey(x => x.StaffId).OnDelete(DeleteBehavior.Restrict);
-        b.HasOne<User>().WithMany().HasForeignKey(x => x.CreatedById).OnDelete(DeleteBehavior.Restrict);
+        b
+            .HasOne<User>()
+            .WithMany()
+            .HasForeignKey(x => x.StaffId)
+            .OnDelete(DeleteBehavior.Restrict);
+        b
+            .HasOne<User>()
+            .WithMany()
+            .HasForeignKey(x => x.CreatedById)
+            .OnDelete(DeleteBehavior.Restrict);
     });
+    }
 }

@@ -12,37 +12,55 @@ public partial class BusinessOperationsTests
 {
     private static Instrument PricedInstrument(long id, string condition = "Used", long modelId = 1) => new()
     {
-        InstrumentId = id, InventoryNumber = $"PRICE-{id}", SerialNumber = $"SER-{id}",
-        ModelId = modelId, InstrumentTypeId = 1, Condition = condition, Status = "Available",
-        PurchasePrice = 100, CurrentCostPrice = 120, LocationId = 1,
+        InstrumentId = id,
+        InventoryNumber = $"PRICE-{id}",
+        SerialNumber = $"SER-{id}",
+        ModelId = modelId,
+        InstrumentTypeId = 1,
+        Condition = condition,
+        Status = "Available",
+        PurchasePrice = 100,
+        CurrentCostPrice = 120,
+        LocationId = 1,
     };
 
     [Fact]
     public async Task InstrumentSellingPrice_OverrideSurvivesGroupChangesAndDoesNotAffectOtherSerials()
     {
-        await using var db = Database(); await Seed(db);
-        var first = PricedInstrument(1); var second = PricedInstrument(2, "Repaired");
-        db.AddRange(first, second); await Save(db);
+        await using var db = Database();
+        await Seed(db);
+        var first = PricedInstrument(1);
+        var second = PricedInstrument(2, "Repaired");
+        db.AddRange(first, second);
+        await Save(db);
         var owner = As(new InstrumentSellingPricesController(ControllerTestSender.Create(db, new Actor(1))), "BUSINESS_OWNER");
         (await owner.SetPrice(new(1, "Used", 500, 1), default)).Should().BeOfType<OkObjectResult>();
         (await owner.SetInstrumentPrice(1, new(450), default)).Should().BeOfType<OkObjectResult>();
         (await owner.SetPrice(new(1, "Repaired", 600, 1), default)).Should().BeOfType<OkObjectResult>();
 
-        var future = PricedInstrument(3, "Đã sửa chữa"); db.Add(future); await Save(db);
+        var future = PricedInstrument(3, "Đã sửa chữa");
+        db.Add(future);
+        await Save(db);
         db.ChangeTracker.Clear();
         var items = await new InstrumentRepository(db).GetAllAsync();
         items.Single(item => item.InstrumentId == 1).SellingPrice.Should().Be(450);
         items.Single(item => item.InstrumentId == 1).GroupSellingPrice.Should().Be(600);
         items.Single(item => item.InstrumentId == 1).SellingPriceOverride.Should().Be(450);
-        items.Where(item => item.InstrumentId != 1).Should().OnlyContain(item => item.SellingPrice == 600 && item.SellingPriceOverride == null);
+        items
+            .Where(item => item.InstrumentId != 1)
+            .Should()
+            .OnlyContain(item => item.SellingPrice == 600 && item.SellingPriceOverride == null);
         items.Should().OnlyContain(item => item.PurchasePrice == 100 && item.CurrentCostPrice == 120);
     }
 
     [Fact]
     public async Task InstrumentSellingPrice_ResetUsesLatestGroupPriceAndIsIdempotent()
     {
-        await using var db = Database(); await Seed(db);
-        var instrument = PricedInstrument(1); db.Add(instrument); await Save(db);
+        await using var db = Database();
+        await Seed(db);
+        var instrument = PricedInstrument(1);
+        db.Add(instrument);
+        await Save(db);
         var owner = As(new InstrumentSellingPricesController(ControllerTestSender.Create(db, new Actor(1))), "BUSINESS_OWNER");
         await owner.SetPrice(new(1, "Used", 500), default);
         await owner.SetInstrumentPrice(1, new(450), default);
@@ -62,17 +80,22 @@ public partial class BusinessOperationsTests
     [Fact]
     public async Task InstrumentSellingPrice_ZeroOverrideIsValidWithoutAGroupAndDoesNotFallBack()
     {
-        await using var db = Database(); await Seed(db);
-        var first = PricedInstrument(1); var second = PricedInstrument(2);
-        db.AddRange(first, second); await Save(db);
+        await using var db = Database();
+        await Seed(db);
+        var first = PricedInstrument(1);
+        var second = PricedInstrument(2);
+        db.AddRange(first, second);
+        await Save(db);
         var owner = As(new InstrumentSellingPricesController(ControllerTestSender.Create(db, new Actor(1))), "BUSINESS_OWNER");
         (await owner.SetInstrumentPrice(1, new(0), default)).Should().BeOfType<OkObjectResult>();
         await InstrumentSellingPrices.ApplyAsync(db, [first, second]);
-        first.SellingPrice.Should().Be(0); first.GroupSellingPrice.Should().BeNull();
+        first.SellingPrice.Should().Be(0);
+        first.GroupSellingPrice.Should().BeNull();
         second.SellingPrice.Should().BeNull();
         await owner.SetPrice(new(1, "Used", 500), default);
         await InstrumentSellingPrices.ApplyAsync(db, [first, second]);
-        first.SellingPrice.Should().Be(0); second.SellingPrice.Should().Be(500);
+        first.SellingPrice.Should().Be(0);
+        second.SellingPrice.Should().Be(500);
         await owner.ResetInstrumentPrice(1, default);
         await InstrumentSellingPrices.ApplyAsync(db, [first]);
         first.SellingPrice.Should().Be(500);
@@ -84,8 +107,10 @@ public partial class BusinessOperationsTests
     [InlineData("10000000000000000")]
     public async Task InstrumentSellingPrice_InvalidAmountCannotChangeSavedPrices(string amount)
     {
-        await using var db = Database(); await Seed(db);
-        db.Add(PricedInstrument(1)); await Save(db);
+        await using var db = Database();
+        await Seed(db);
+        db.Add(PricedInstrument(1));
+        await Save(db);
         var owner = As(new InstrumentSellingPricesController(ControllerTestSender.Create(db, new Actor(1))), "BUSINESS_OWNER");
         await owner.SetPrice(new(1, "Used", 500), default);
         await owner.SetInstrumentPrice(1, new(450), default);
@@ -99,7 +124,8 @@ public partial class BusinessOperationsTests
     [Fact]
     public async Task InstrumentSellingPrice_MissingAmountAndUnknownInstrumentAreRejected()
     {
-        await using var db = Database(); await Seed(db);
+        await using var db = Database();
+        await Seed(db);
         var owner = As(new InstrumentSellingPricesController(ControllerTestSender.Create(db, new Actor(1))), "BUSINESS_OWNER");
         (await owner.SetPrice(new(1, "Used", null), default)).Should().BeOfType<BadRequestObjectResult>();
         (await owner.SetInstrumentPrice(999, new(null), default)).Should().BeOfType<BadRequestObjectResult>();
@@ -137,8 +163,10 @@ public partial class BusinessOperationsTests
     [Fact]
     public async Task InstrumentSellingPrice_GroupApiDoesNotHidePerInstrumentOverrides()
     {
-        await using var db = Database(); await Seed(db);
-        db.AddRange(PricedInstrument(1), PricedInstrument(2)); await Save(db);
+        await using var db = Database();
+        await Seed(db);
+        db.AddRange(PricedInstrument(1), PricedInstrument(2));
+        await Save(db);
         var owner = As(new InstrumentSellingPricesController(ControllerTestSender.Create(db, new Actor(1))), "BUSINESS_OWNER");
         await owner.SetPrice(new(1, "Used", 500), default);
         await owner.SetInstrumentPrice(1, new(450), default);
@@ -153,15 +181,24 @@ public partial class BusinessOperationsTests
     [Fact]
     public async Task InstrumentSellingPrice_ConfirmedOrderKeepsItsSnapshotAfterPriceChanges()
     {
-        await using var db = Database(); await Seed(db);
-        var instrument = PricedInstrument(1); db.Add(instrument); await Save(db);
+        await using var db = Database();
+        await Seed(db);
+        var instrument = PricedInstrument(1);
+        db.Add(instrument);
+        await Save(db);
         var owner = As(new InstrumentSellingPricesController(ControllerTestSender.Create(db, new Actor(1))), "BUSINESS_OWNER");
         await owner.SetPrice(new(1, "Used", 500), default);
         await owner.SetInstrumentPrice(1, new(450), default);
         await InstrumentSellingPrices.ApplyAsync(db, [instrument]);
-        var line = new OutboundOrderItem { Instrument = instrument, FromLocationId = 1, SalePrice = instrument.SellingPrice,
-            OutboundOrder = new OutboundOrder { OrderCode = "OVERRIDE-SNAPSHOT", Status = "Completed", CreatedBy = 1 } };
-        db.Add(line); await Save(db);
+        var line = new OutboundOrderItem
+        {
+            Instrument = instrument,
+            FromLocationId = 1,
+            SalePrice = instrument.SellingPrice,
+            OutboundOrder = new OutboundOrder { OrderCode = "OVERRIDE-SNAPSHOT", Status = "Completed", CreatedBy = 1 }
+        };
+        db.Add(line);
+        await Save(db);
         await owner.SetPrice(new(1, "Used", 700), default);
         await owner.SetInstrumentPrice(1, new(600), default);
         db.ChangeTracker.Clear();

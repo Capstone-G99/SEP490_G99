@@ -51,7 +51,18 @@ public sealed class ReceivingController : ControllerBase
     [ProducesResponseType(typeof(IReadOnlyList<ReceivingRecordDto>), StatusCodes.Status200OK)]
     public async Task<IActionResult> GetDetails([FromQuery] long[] ids, CancellationToken cancellationToken)
     {
-        if (ids.Length > 100) return BadRequest(new { error = new { code = ErrorCode, message = "Tá»‘i Ä‘a 100 phiáº¿u má»—i láº§n táº£i." } });
+        if (ids.Length > 100)
+        {
+            return BadRequest(new
+            {
+                error = new
+                {
+                    code = ErrorCode,
+                    message = "Tá»‘i Ä‘a 100 phiáº¿u má»—i láº§n táº£i."
+                }
+            });
+        }
+
         var result = await _mediator.Send(new GetReceivingRecordsByIdsQuery(ids), cancellationToken);
         return result.IsSuccess ? Ok(result.Data) : Failure(result.StatusCode, result.Error);
     }
@@ -278,6 +289,13 @@ public sealed class ReceivingController : ControllerBase
 
     private ActionResult Failure(int statusCode, string? message)
     {
-        return StatusCode(statusCode, new { error = new { code = ErrorCode, message } });
+        return StatusCode(statusCode, new
+        {
+            error = new
+            {
+                code = ErrorCode,
+                message
+            }
+        });
     }
 }

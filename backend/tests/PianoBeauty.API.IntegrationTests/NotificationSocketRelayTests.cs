@@ -37,7 +37,8 @@ public sealed class NotificationSocketRelayTests
         var attempts = 0;
         var handler = new CallbackHandler(_ =>
         {
-            if (Interlocked.Increment(ref attempts) == 1) throw new HttpRequestException("Gateway restarting");
+            if (Interlocked.Increment(ref attempts) == 1)
+                throw new HttpRequestException("Gateway restarting");
             delivered.TrySetResult();
             return new HttpResponseMessage(HttpStatusCode.NoContent);
         });
@@ -57,8 +58,13 @@ public sealed class NotificationSocketRelayTests
             ["Realtime:AutoStart"] = "false",
             ["Realtime:PublishKey"] = "test-publish-key-at-least-32-characters"
         }).Build();
-        return new NotificationSocketRelay(feed, configuration, new TestHostEnvironment(),
-            Options.Create(new JwtOptions()), NullLogger<NotificationSocketRelay>.Instance, new ClientFactory(handler));
+        return new NotificationSocketRelay(
+            feed,
+            configuration,
+            new TestHostEnvironment(),
+            Options.Create(new JwtOptions()),
+                NullLogger<NotificationSocketRelay>.Instance,
+                new ClientFactory(handler));
     }
 
     private sealed class ClientFactory(HttpMessageHandler handler) : IHttpClientFactory

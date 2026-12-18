@@ -211,7 +211,10 @@ public sealed class StockAdjustmentReviewCommandTests
         _currentUser.SetupGet(u => u.IsAuthenticated).Returns(false);
         var result = approve
             ? await new ApproveStockAdjustmentCommandHandler(_uow.Object, _currentUser.Object).Handle(new(AdjustmentId))
-            : await new RejectStockAdjustmentCommandHandler(_uow.Object, _currentUser.Object).Handle(new(AdjustmentId, new() { RejectionReason = "x" }));
+            : await new RejectStockAdjustmentCommandHandler(_uow.Object, _currentUser.Object).Handle(new(AdjustmentId, new()
+            {
+                RejectionReason = "x"
+            }));
         result.StatusCode.Should().Be(401);
         _adjustments.VerifyNoOtherCalls();
     }
@@ -224,7 +227,10 @@ public sealed class StockAdjustmentReviewCommandTests
         _adjustments.Setup(a => a.GetByIdWithDetailsAsync(AdjustmentId, default))
             .ReturnsAsync(status == null ? null : BuildAdjustment("Lost", status));
         var result = await new RejectStockAdjustmentCommandHandler(_uow.Object, _currentUser.Object)
-            .Handle(new(AdjustmentId, new() { RejectionReason = reason }));
+            .Handle(new(AdjustmentId, new()
+            {
+                RejectionReason = reason
+            }));
         result.StatusCode.Should().Be(code);
         _adjustments.Verify(a => a.UpdateAsync(It.IsAny<StockAdjustment>(), default), Times.Never);
         _transactions.Verify(t => t.AddAsync(It.IsAny<InventoryTransaction>(), default), Times.Never);
@@ -235,7 +241,10 @@ public sealed class StockAdjustmentReviewCommandTests
     [InlineData(" ")] // UT-ADJ-034
     public void Reject_ValidatesReasonBeforeDispatch(string reason)
     {
-        var command = new RejectStockAdjustmentCommand(AdjustmentId, new() { RejectionReason = reason });
+        var command = new RejectStockAdjustmentCommand(AdjustmentId, new()
+        {
+            RejectionReason = reason
+        });
         var validation = new RejectStockAdjustmentCommandValidator().Validate(command);
         validation.Errors.Should().ContainSingle().Which.PropertyName.Should().Be("Dto.RejectionReason");
     }

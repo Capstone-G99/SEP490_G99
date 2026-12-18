@@ -16,24 +16,72 @@ public sealed class UpdateCommercialInvoiceCommandHandler(IInboundDocumentReposi
     {
         var dto = request.Input;
         var invoice = await store.FindInvoiceAsync(request.Id, ct);
-        if (invoice == null) return Result<CommercialInvoiceDto>.Failure("Không tìm thấy hóa đơn", 404);
+        if (invoice == null)
+        {
+            return Result<CommercialInvoiceDto>.Failure("Không tìm thấy hóa đơn", 404);
+        }
+
         if (string.Equals(invoice.Status, "Cancelled", StringComparison.OrdinalIgnoreCase)
-            && ((!string.IsNullOrWhiteSpace(dto.Status) && !string.Equals(dto.Status, "Cancelled", StringComparison.OrdinalIgnoreCase))
-                || (!string.IsNullOrWhiteSpace(dto.ContractStatus) && !string.Equals(dto.ContractStatus, "Cancelled", StringComparison.OrdinalIgnoreCase))))
+                    && ((!string.IsNullOrWhiteSpace(dto.Status) && !string.Equals(dto.Status, "Cancelled", StringComparison.OrdinalIgnoreCase))
+                        || (!string.IsNullOrWhiteSpace(dto.ContractStatus) && !string.Equals(dto.ContractStatus, "Cancelled", StringComparison.OrdinalIgnoreCase))))
         {
             return Result<CommercialInvoiceDto>.Failure("Invoice đã bị hủy. Vui lòng import lại Invoice để đối chiếu.", 409);
         }
-        if (!string.IsNullOrWhiteSpace(dto.Status)) invoice.Status = dto.Status;
-        if (dto.FinalTotalAmount.HasValue) invoice.FinalTotalAmount = dto.FinalTotalAmount.Value;
-        if (dto.ShortageResolution != null) invoice.ShortageResolution = dto.ShortageResolution;
-        if (dto.ShortageDeductedAmount.HasValue) invoice.ShortageDeductedAmount = dto.ShortageDeductedAmount.Value;
-        if (dto.ExchangeRate.HasValue) invoice.ExchangeRate = dto.ExchangeRate.Value;
-        if (dto.ReceivingRecordId.HasValue) invoice.ReceivingRecordId = dto.ReceivingRecordId.Value;
-        if (!string.IsNullOrWhiteSpace(dto.ReceivingCode)) invoice.ReceivingCode = dto.ReceivingCode;
-        if (dto.CompensationStatus != null) invoice.CompensationStatus = dto.CompensationStatus;
-        if (dto.CompensationNote != null) invoice.CompensationNote = dto.CompensationNote;
-        if (dto.ReceivingRecordJson != null) invoice.ReceivingRecordJson = dto.ReceivingRecordJson;
-        if (dto.PaymentNoteJson != null) invoice.PaymentNoteJson = dto.PaymentNoteJson;
+        if (!string.IsNullOrWhiteSpace(dto.Status))
+        {
+            invoice.Status = dto.Status;
+        }
+
+        if (dto.FinalTotalAmount.HasValue)
+        {
+            invoice.FinalTotalAmount = dto.FinalTotalAmount.Value;
+        }
+
+        if (dto.ShortageResolution != null)
+        {
+            invoice.ShortageResolution = dto.ShortageResolution;
+        }
+
+        if (dto.ShortageDeductedAmount.HasValue)
+        {
+            invoice.ShortageDeductedAmount = dto.ShortageDeductedAmount.Value;
+        }
+
+        if (dto.ExchangeRate.HasValue)
+        {
+            invoice.ExchangeRate = dto.ExchangeRate.Value;
+        }
+
+        if (dto.ReceivingRecordId.HasValue)
+        {
+            invoice.ReceivingRecordId = dto.ReceivingRecordId.Value;
+        }
+
+        if (!string.IsNullOrWhiteSpace(dto.ReceivingCode))
+        {
+            invoice.ReceivingCode = dto.ReceivingCode;
+        }
+
+        if (dto.CompensationStatus != null)
+        {
+            invoice.CompensationStatus = dto.CompensationStatus;
+        }
+
+        if (dto.CompensationNote != null)
+        {
+            invoice.CompensationNote = dto.CompensationNote;
+        }
+
+        if (dto.ReceivingRecordJson != null)
+        {
+            invoice.ReceivingRecordJson = dto.ReceivingRecordJson;
+        }
+
+        if (dto.PaymentNoteJson != null)
+        {
+            invoice.PaymentNoteJson = dto.PaymentNoteJson;
+        }
+
         invoice.UpdatedAt = DateTime.UtcNow;
 
 

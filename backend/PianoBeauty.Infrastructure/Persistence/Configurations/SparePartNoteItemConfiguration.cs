@@ -12,11 +12,13 @@ public sealed class SparePartNoteItemConfiguration : IEntityTypeConfiguration<Sp
         builder.HasKey(i => i.SparePartNoteItemId);
         builder.Property(i => i.SparePartNoteItemId).ValueGeneratedOnAdd();
 
-        builder.Property(i => i.PartNameSnapshot)
+        builder
+            .Property(i => i.PartNameSnapshot)
             .IsRequired()
             .HasMaxLength(200);
 
-        builder.Property(i => i.UnitSnapshot)
+        builder
+            .Property(i => i.UnitSnapshot)
             .IsRequired()
             .HasMaxLength(50);
 
@@ -26,18 +28,21 @@ public sealed class SparePartNoteItemConfiguration : IEntityTypeConfiguration<Sp
         builder.Property(i => i.RecommendedQuantity)
             .IsRequired();
 
-        builder.Property(i => i.EstimatedUnitPrice)
+        builder
+            .Property(i => i.EstimatedUnitPrice)
             .IsRequired()
             .HasColumnType("decimal(18,2)");
 
         // FK: SparePartNote (Cascade — xóa Note xóa items)
-        builder.HasOne(i => i.SparePartNote)
+        builder
+            .HasOne(i => i.SparePartNote)
             .WithMany(n => n.Items)
             .HasForeignKey(i => i.SparePartNoteId)
             .OnDelete(DeleteBehavior.Cascade);
 
         // FK: SparePart (Restrict — không cho xóa SparePart nếu còn trong Note)
-        builder.HasOne(i => i.SparePart)
+        builder
+            .HasOne(i => i.SparePart)
             .WithMany()
             .HasForeignKey(i => i.SparePartId)
             .OnDelete(DeleteBehavior.Restrict);

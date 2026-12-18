@@ -16,8 +16,18 @@ public class AccessoryCommandTests
         var store = new Mock<IAccessoryRepository>();
         store.Setup(s => s.GetByIdAsync(5, default)).ReturnsAsync(item);
         var result = await new UpdateAccessoryCommandHandler(store.Object).Handle(new(5, new()
-        { AccessoryCode = " ACC ", AccessoryName = " Bench ", Category = " Seat ", Brand = " ", Unit = " Piece ",
-            StockQuantity = value, PurchasePrice = value, UnitPrice = value, LocationId = location, Notes = " note " }), default);
+        {
+            AccessoryCode = " ACC ",
+            AccessoryName = " Bench ",
+            Category = " Seat ",
+            Brand = " ",
+            Unit = " Piece ",
+            StockQuantity = value,
+            PurchasePrice = value,
+            UnitPrice = value,
+            LocationId = location,
+            Notes = " note "
+        }), default);
         result.Should().NotBeNull();
         item.AccessoryCode.Should().Be("ACC");
         item.AccessoryName.Should().Be("Bench");
@@ -35,14 +45,36 @@ public class AccessoryCommandTests
     [Fact]
     public async Task Update_OmittedFieldsPreservePersistedValues()
     {
-        var item = new Accessory { AccessoryCode = "ACC", AccessoryName = "Bench", Category = "Seat", Brand = "Yamaha",
-            Unit = "Piece", StockQuantity = 2, PurchasePrice = 100, UnitPrice = 200, LocationId = 8, Notes = "original" };
+        var item = new Accessory
+        {
+            AccessoryCode = "ACC",
+            AccessoryName = "Bench",
+            Category = "Seat",
+            Brand = "Yamaha",
+            Unit = "Piece",
+            StockQuantity = 2,
+            PurchasePrice = 100,
+            UnitPrice = 200,
+            LocationId = 8,
+            Notes = "original"
+        };
         var store = new Mock<IAccessoryRepository>();
         store.Setup(s => s.GetByIdAsync(5, default)).ReturnsAsync(item);
         var result = await new UpdateAccessoryCommandHandler(store.Object).Handle(new(5, new()), default);
         result.Should().NotBeNull();
-        item.Should().BeEquivalentTo(new { AccessoryCode = "ACC", AccessoryName = "Bench", Category = "Seat", Brand = "Yamaha",
-            Unit = "Piece", StockQuantity = 2, PurchasePrice = 100m, UnitPrice = 200m, LocationId = (long?)8, Notes = "original" });
+        item.Should().BeEquivalentTo(new
+        {
+            AccessoryCode = "ACC",
+            AccessoryName = "Bench",
+            Category = "Seat",
+            Brand = "Yamaha",
+            Unit = "Piece",
+            StockQuantity = 2,
+            PurchasePrice = 100m,
+            UnitPrice = 200m,
+            LocationId = (long?)8,
+            Notes = "original"
+        });
     }
 
     [Fact]
@@ -85,7 +117,13 @@ public class AccessoryCommandTests
             })
             .Returns(Task.CompletedTask);
         var result = await new CreateAccessoryCommandHandler(store.Object).Handle(new(new()
-        { AccessoryName = " Bench ", AccessoryCode = code, Brand = brand, Unit = unit, StockQuantity = 0 }), default);
+        {
+            AccessoryName = " Bench ",
+            AccessoryCode = code,
+            Brand = brand,
+            Unit = unit,
+            StockQuantity = 0
+        }), default);
         result.StatusCode.Should().Be(201);
         result.Data!.AccessoryName.Should().Be("Bench");
         result.Data.AccessoryId.Should().Be(accessoryId);

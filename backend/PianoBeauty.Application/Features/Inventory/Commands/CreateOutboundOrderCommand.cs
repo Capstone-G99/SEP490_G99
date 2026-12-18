@@ -30,26 +30,39 @@ public sealed class CreateOutboundOrderCommandHandler
     public async Task<Result<OutboundOrderSummaryDto>> Handle(CreateOutboundOrderCommand request, CancellationToken cancellationToken)
     {
         if (!_currentUser.IsAuthenticated || _currentUser.UserId is null)
+        {
             return Result<OutboundOrderSummaryDto>.Failure("Chưa đăng nhập", 401);
+        }
 
         // UC3.1 Sales Staff requests use the complete customer/item contract.
         // Keep the older assignment contract below until its separate screen is
         // retired, but route the sales use case through this command endpoint.
         if (request.Dto.Items.Count > 0)
+        {
             return await CreateSalesOrderAsync(request.Dto, cancellationToken);
+        }
 
         var code = request.Dto.ReferenceDocument!.Trim();
         if (await _uow.OutboundOrders.CodeExistsAsync(code, cancellationToken: cancellationToken))
+        {
             return Result<OutboundOrderSummaryDto>.Failure("Mã phiếu xuất đã tồn tại", 409);
+        }
 
         var ids = request.Dto.InstrumentIds.Distinct().ToArray();
         var instruments = new List<Instrument>(ids.Length);
         foreach (var id in ids)
         {
             var instrument = await _uow.Instruments.GetByIdAsync(id);
-            if (instrument is null) return Result<OutboundOrderSummaryDto>.Failure($"Không tìm thấy nhạc cụ ID {id}", 404);
+            if (instrument is null)
+            {
+                return Result<OutboundOrderSummaryDto>.Failure($"Không tìm thấy nhạc cụ ID {id}", 404);
+            }
+
             if (!InventoryLifecycle.CanIssue(instrument))
+            {
                 return Result<OutboundOrderSummaryDto>.Failure($"Nhạc cụ '{instrument.InventoryNumber}' không sẵn sàng để giao nhặt hàng", 409);
+            }
+
             instruments.Add(instrument);
         }
 
@@ -62,10 +75,14 @@ public sealed class CreateOutboundOrderCommandHandler
 
         var staff = await _users.GetByIdAsync(request.Dto.AssignedTo, cancellationToken);
         if (staff is null || !staff.IsActive)
+        {
             return Result<OutboundOrderSummaryDto>.Failure("Nhân viên được phân công không hợp lệ", 400);
+        }
 
         if (staff.Role.RoleCode is not ("WAREHOUSE_STAFF" or "STAFF" or "REPAIR_TECHNICIAN" or "TECHNICIAN"))
+        {
             return Result<OutboundOrderSummaryDto>.Failure("Nhân viên phụ trách đơn xuất phải là Nhân viên kho hoặc Kỹ thuật viên", 400);
+        }
 
         User? technician = null;
         if (hasUsedUnrepaired)
@@ -74,7 +91,9 @@ public sealed class CreateOutboundOrderCommandHandler
             {
                 technician = await _users.GetByIdAsync(request.Dto.TechnicianId.Value, cancellationToken);
                 if (technician is null || !technician.IsActive || technician.Role.RoleCode is not ("REPAIR_TECHNICIAN" or "TECHNICIAN"))
+                {
                     return Result<OutboundOrderSummaryDto>.Failure("Kỹ thuật viên sửa chữa được chỉ định không hợp lệ", 400);
+                }
             }
             else if (staff.Role.RoleCode is ("REPAIR_TECHNICIAN" or "TECHNICIAN"))
             {
@@ -85,7 +104,9 @@ public sealed class CreateOutboundOrderCommandHandler
                 var allUsers = await _users.GetAllAsync(cancellationToken);
                 technician = allUsers.FirstOrDefault(u => u.IsActive && u.Role.RoleCode is ("REPAIR_TECHNICIAN" or "TECHNICIAN"));
                 if (technician is null)
+                {
                     return Result<OutboundOrderSummaryDto>.Failure("Đơn xuất có đàn cũ chưa sửa chữa cần phân công Kỹ thuật viên sửa chữa (Repair Technician)", 400);
+                }
             }
         }
 
@@ -107,42 +128,42 @@ public sealed class CreateOutboundOrderCommandHandler
         {
             await _uow.ExecuteInTransactionAsync(async ct =>
             {
-            await _uow.OutboundOrders.AddAsync(order, ct);
-            foreach (var instrument in instruments)
-            {
-                var condNorm = InventoryLifecycle.NormalizeCondition(instrument.Condition);
-                var statusNorm = instrument.Status?.Trim().ToLowerInvariant() ?? "";
-                var isUsedUnrepaired = condNorm == "Used" && statusNorm is not ("repaired" or "đã sửa chữa");
-
-                long? repairOrderId = null;
-                if (isUsedUnrepaired)
+                await _uow.OutboundOrders.AddAsync(order, ct);
+                foreach (var instrument in instruments)
                 {
-                    var repairOrder = new RepairOrder
+                    var condNorm = InventoryLifecycle.NormalizeCondition(instrument.Condition);
+                    var statusNorm = instrument.Status?.Trim().ToLowerInvariant() ?? "";
+                    var isUsedUnrepaired = condNorm == "Used" && statusNorm is not ("repaired" or "đã sửa chữa");
+
+                    long? repairOrderId = null;
+                    if (isUsedUnrepaired)
+                    {
+                        var repairOrder = new RepairOrder
+                        {
+                            InstrumentId = instrument.InstrumentId,
+                            TechnicianId = technician!.UserId,
+                            Status = "PENDING",
+                            Notes = null,
+                            CreatedAt = now,
+                            UpdatedAt = now
+                        };
+                        await _uow.RepairOrders.AddAsync(repairOrder, ct);
+                        repairOrderId = repairOrder.RepairOrderId;
+                    }
+
+                    order.Items.Add(new OutboundOrderItem
                     {
                         InstrumentId = instrument.InstrumentId,
-                        TechnicianId = technician!.UserId,
-                        Status = "PENDING",
-                        Notes = null,
-                        CreatedAt = now,
-                        UpdatedAt = now
-                    };
-                    await _uow.RepairOrders.AddAsync(repairOrder, ct);
-                    repairOrderId = repairOrder.RepairOrderId;
+                        SalePrice = instrument.SellingPrice,
+                        FromLocationId = instrument.LocationId!.Value,
+                        RepairOrderId = repairOrderId
+                    });
+                    instrument.Status = "Reserved";
+                    instrument.UpdatedAt = now;
+                    await _uow.Instruments.UpdateAsync(instrument, ct);
                 }
 
-                order.Items.Add(new OutboundOrderItem
-                {
-                    InstrumentId = instrument.InstrumentId,
-                    SalePrice = instrument.SellingPrice,
-                    FromLocationId = instrument.LocationId!.Value,
-                    RepairOrderId = repairOrderId
-                });
-                instrument.Status = "Reserved";
-                instrument.UpdatedAt = now;
-                await _uow.Instruments.UpdateAsync(instrument, ct);
-            }
-
-            await _uow.SaveChangesAsync(ct);
+                await _uow.SaveChangesAsync(ct);
 
             }, cancellationToken);
         }
@@ -171,25 +192,39 @@ public sealed class CreateOutboundOrderCommandHandler
         {
             var instrument = await _uow.Instruments.GetByIdAsync(id);
             if (instrument is null)
+            {
                 return Result<OutboundOrderSummaryDto>.Failure($"Không tìm thấy nhạc cụ ID {id}", 404);
+            }
+
             if (!InventoryLifecycle.CanIssue(instrument))
+            {
                 return Result<OutboundOrderSummaryDto>.Failure(
-                    $"Nhạc cụ '{instrument.InventoryNumber}' không sẵn sàng để xuất kho", 409);
+                                $"Nhạc cụ '{instrument.InventoryNumber}' không sẵn sàng để xuất kho", 409);
+            }
+
             instruments.Add(instrument);
         }
 
-        var accessoryRequests = dto.Items.Where(item => item.AccessoryId.HasValue)
+        var accessoryRequests = dto.Items
+            .Where(item => item.AccessoryId.HasValue)
             .GroupBy(item => item.AccessoryId!.Value)
-            .Select(group => new { Id = group.Key, Quantity = group.Sum(item => item.Quantity) }).ToList();
+            .Select(group => new { Id = group.Key, Quantity = group.Sum(item => item.Quantity) })
+                .ToList();
         var accessories = new Dictionary<long, Accessory>();
         foreach (var request in accessoryRequests)
         {
             var accessory = await _uow.Accessories.GetByIdAsync(request.Id, cancellationToken);
             if (accessory is null)
+            {
                 return Result<OutboundOrderSummaryDto>.Failure($"Không tìm thấy phụ kiện ID {request.Id}", 404);
+            }
+
             if (accessory.StockQuantity < request.Quantity)
+            {
                 return Result<OutboundOrderSummaryDto>.Failure(
-                    $"Phụ kiện '{accessory.AccessoryName}' chỉ còn {accessory.StockQuantity} {accessory.Unit}.", 409);
+                                $"Phụ kiện '{accessory.AccessoryName}' chỉ còn {accessory.StockQuantity} {accessory.Unit}.", 409);
+            }
+
             accessories.Add(request.Id, accessory);
         }
 
@@ -197,7 +232,9 @@ public sealed class CreateOutboundOrderCommandHandler
         var actor = await _users.GetByIdAsync(_currentUser.UserId!.Value, cancellationToken);
         var outboundCode = $"PXK-{code}";
         if (!generateCode && await _uow.OutboundOrders.CodeExistsAsync(outboundCode, cancellationToken: cancellationToken))
+        {
             return Result<OutboundOrderSummaryDto>.Failure($"Mã đơn xuất '{code}' đã tồn tại", 409);
+        }
 
         var order = new OutboundOrder
         {
@@ -218,17 +255,24 @@ public sealed class CreateOutboundOrderCommandHandler
         };
         var deliveryDto = new CreateOrderHandoverDto
         {
-            CustomerName = dto.CustomerName!, CustomerPhone = dto.CustomerPhone,
-            DeliveryAddress = dto.DeliveryAddress, DeliveryInfo = dto.DeliveryInfo
+            CustomerName = dto.CustomerName!,
+            CustomerPhone = dto.CustomerPhone,
+            DeliveryAddress = dto.DeliveryAddress,
+            DeliveryInfo = dto.DeliveryInfo
         };
         order.WorkflowData = OrderHandoverDeliveryInfo.Apply(order.WorkflowData, deliveryDto);
         OutboundDeliverySchedule.Write(order, dto.ExpectedDeliveryDate);
         OutboundOrderPaymentDetailsMapping.Apply(order, dto.PaymentDetails);
         if (accessoryRequests.Count > 0)
         {
-            var accessoryData = dto.Items.Where(item => item.AccessoryId.HasValue).Select(item => new
+            var accessoryData = dto.Items
+                .Where(item => item.AccessoryId.HasValue)
+                .Select(item => new
             {
-                accessoryId = item.AccessoryId!.Value, item.Quantity, item.SalePrice, notes = item.Notes?.Trim()
+                accessoryId = item.AccessoryId!.Value,
+                item.Quantity,
+                item.SalePrice,
+                notes = item.Notes?.Trim()
             });
             order.WorkflowData += $"\n[ACCESSORY_ITEMS:{System.Text.Json.JsonSerializer.Serialize(accessoryData)}:ACCESSORY_ITEMS]";
         }
@@ -244,9 +288,14 @@ public sealed class CreateOutboundOrderCommandHandler
                     var sequence = order.OutboundOrderId;
                     var generated = $"PXK-{sequence:D4}";
                     while (await _uow.OutboundOrders.CodeExistsAsync(generated, order.OutboundOrderId, ct))
+                    {
                         generated = $"PXK-{++sequence:D4}";
+                    }
+
                     order.WorkflowData = order.WorkflowData?.Replace(
-                        $"[Bàn giao #{code} từ Sale:", $"[Bàn giao #{generated} từ Sale:", StringComparison.Ordinal);
+                                            $"[Bàn giao #{code} từ Sale:",
+                                                $"[Bàn giao #{generated} từ Sale:",
+                                                StringComparison.Ordinal);
                     order.OrderCode = generated;
                 }
                 foreach (var instrument in instruments)
@@ -307,8 +356,11 @@ public sealed class CreateOutboundOrderCommandValidator : AbstractValidator<Crea
                     && item.Quantity > 0
                     && (!item.InstrumentId.HasValue || item.Quantity == 1)))
                 .WithMessage("Mỗi dòng phải chọn đúng một sản phẩm; số lượng đàn phải bằng 1.");
-            RuleFor(x => x.Dto.Items).Must(items => items.Where(item => item.InstrumentId.HasValue)
-                    .Select(item => item.InstrumentId!.Value).Distinct().Count()
+            RuleFor(x => x.Dto.Items).Must(items => items
+                .Where(item => item.InstrumentId.HasValue)
+                    .Select(item => item.InstrumentId!.Value)
+                        .Distinct()
+                        .Count()
                     == items.Count(item => item.InstrumentId.HasValue))
                 .WithMessage("Không được chọn trùng nhạc cụ.");
             When(x => x.Dto.DeliveryInfo != null, () =>

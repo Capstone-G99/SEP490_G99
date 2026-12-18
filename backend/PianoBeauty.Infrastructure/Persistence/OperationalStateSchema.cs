@@ -15,13 +15,19 @@ public static class OperationalStateSchema
         ) CHARACTER SET utf8mb4;
         """;
 
-    public static void Configure(ModelBuilder model) => model.Entity<OperationalState>(b =>
+    public static void Configure(ModelBuilder model)
+    {
+        model.Entity<OperationalState>(b =>
     {
         b.ToTable("operational_states");
         b.HasKey(x => x.StateKey);
         b.Property(x => x.StateKey).HasColumnName("state_key").HasMaxLength(80);
-        b.Property(x => x.PayloadJson).HasColumnName("payload_json").HasColumnType("longtext");
+        b
+            .Property(x => x.PayloadJson)
+            .HasColumnName("payload_json")
+            .HasColumnType("longtext");
         b.Property(x => x.Revision).HasColumnName("revision").IsConcurrencyToken();
         b.Property(x => x.UpdatedAt).HasColumnName("updated_at");
     });
+    }
 }

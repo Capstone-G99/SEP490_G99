@@ -25,7 +25,10 @@ public class InventoryLifecycleMethodTests
     [InlineData("Used", "Reserved", false, "Used")]
     [InlineData("Unknown", "Available", false, null)]
     public void GetReplacementGroup_UsesConditionAndReservationContext(
-        string condition, string status, bool reservedForOrder, string? expected)
+        string condition,
+            string status,
+            bool reservedForOrder,
+            string? expected)
     {
         var instrument = new Instrument { Condition = condition, Status = status };
 
@@ -67,7 +70,10 @@ public class InventoryLifecycleMethodTests
     [InlineData("Unrepairable", "Chờ thanh lý", 5, true)]
     [InlineData("Unrepairable", "Available", 5, false)]
     public void CanIssue_RequiresLocationAndEligibleConditionStatus(
-        string condition, string status, int? locationId, bool expected)
+        string condition,
+            string status,
+            int? locationId,
+            bool expected)
     {
         var instrument = new Instrument { Condition = condition, Status = status, LocationId = locationId };
 

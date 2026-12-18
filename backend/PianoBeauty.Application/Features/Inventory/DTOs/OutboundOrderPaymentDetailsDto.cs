@@ -27,24 +27,38 @@ public sealed class OutboundOrderPaymentDetailsValidator : AbstractValidator<Out
             .WithMessage("Tỷ lệ chiết khấu phải từ 0 đến 100%, có tối đa 2 chữ số thập phân.");
     }
 
-    private static bool IsPercentage(decimal value) => value is >= 0 and <= 100 && decimal.Round(value, 2) == value;
+    private static bool IsPercentage(decimal value)
+    {
+        return value is >= 0 and <= 100 && decimal.Round(value, 2) == value;
+    }
 }
 
 public static class OutboundOrderPaymentDetailsMapping
 {
-    public static OutboundOrderPaymentDetailsDto? Read(OutboundOrder? order) => order?.PaymentDetails is { } details ? new()
+    public static OutboundOrderPaymentDetailsDto? Read(OutboundOrder? order)
     {
-        CustomerBankAccountNumber = details.CustomerBankAccountNumber,
-        CustomerBankName = details.CustomerBankName,
-        PaymentMethod = details.PaymentMethod,
-        TaxRate = details.TaxRate,
-        DiscountRate = details.DiscountRate,
-    } : null;
+        return order?.PaymentDetails is { } details ? new()
+        {
+            CustomerBankAccountNumber = details.CustomerBankAccountNumber,
+            CustomerBankName = details.CustomerBankName,
+            PaymentMethod = details.PaymentMethod,
+            TaxRate = details.TaxRate,
+            DiscountRate = details.DiscountRate,
+        } : null;
+    }
 
     public static void Apply(OutboundOrder order, OutboundOrderPaymentDetailsDto? input)
     {
-        if (input is null) return;
-        var details = order.PaymentDetails ??= new() { OutboundOrder = order, OutboundOrderId = order.OutboundOrderId };
+        if (input is null)
+        {
+            return;
+        }
+
+        var details = order.PaymentDetails ??= new()
+        {
+            OutboundOrder = order,
+            OutboundOrderId = order.OutboundOrderId
+        };
         details.CustomerBankAccountNumber = NullIfEmpty(input.CustomerBankAccountNumber);
         details.CustomerBankName = NullIfEmpty(input.CustomerBankName);
         details.PaymentMethod = input.PaymentMethod!;
@@ -52,5 +66,8 @@ public static class OutboundOrderPaymentDetailsMapping
         details.DiscountRate = input.DiscountRate;
     }
 
-    private static string? NullIfEmpty(string? value) => string.IsNullOrWhiteSpace(value) ? null : value.Trim();
+    private static string? NullIfEmpty(string? value)
+    {
+        return string.IsNullOrWhiteSpace(value) ? null : value.Trim();
+    }
 }

@@ -22,4 +22,3 @@ namespace PianoBeauty.Domain.Entities
         public ICollection<RepairPart> RepairParts { get; set; } = new List<RepairPart>();
     }
 }
-

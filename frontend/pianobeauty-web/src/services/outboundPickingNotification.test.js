@@ -4,7 +4,13 @@ import { buildSalePickingCompletedNotification } from './outboundPickingNotifica
 import { notificationBelongsToUser } from './notificationRules.js';
 
 test('notifies the sale creator when picking is completed', () => {
-  const order = { outboundOrderId: 17, createdBy: 7, status: 'Inspected', orderCode: 'X17', updatedAt: '2026-01-01T01:00:00Z' };
+  const order = {
+    outboundOrderId: 17,
+    createdBy: 7,
+    status: 'Inspected',
+    orderCode: 'X17',
+    updatedAt: '2026-01-01T01:00:00Z',
+  };
   const notification = buildSalePickingCompletedNotification(order);
   assert.equal(notification.targetUserId, 7);
   assert.match(notification.desc, /chờ duyệt xuất kho/);
@@ -14,6 +20,12 @@ test('notifies the sale creator when picking is completed', () => {
 });
 
 test('does not notify on partial picking or when the creator is unknown', () => {
-  assert.equal(buildSalePickingCompletedNotification({ outboundOrderId: 1, createdBy: 2, status: 'Picking' }), null);
-  assert.equal(buildSalePickingCompletedNotification({ outboundOrderId: 1, status: 'Inspected' }), null);
+  assert.equal(
+    buildSalePickingCompletedNotification({ outboundOrderId: 1, createdBy: 2, status: 'Picking' }),
+    null,
+  );
+  assert.equal(
+    buildSalePickingCompletedNotification({ outboundOrderId: 1, status: 'Inspected' }),
+    null,
+  );
 });

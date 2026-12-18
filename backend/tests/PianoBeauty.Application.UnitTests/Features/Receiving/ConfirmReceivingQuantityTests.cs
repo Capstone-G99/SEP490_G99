@@ -24,7 +24,10 @@ public class ConfirmReceivingQuantityTests
         var records = new Mock<IReceivingRecordRepository>();
         records.Setup(r => r.GetByIdWithDetailsAsync(1, default)).ReturnsAsync(record);
         var sender = new Mock<ISender>(MockBehavior.Strict);
-        var inspected = Result<ReceivingRecordDto>.Success(new() { Status = "Completed" });
+        var inspected = Result<ReceivingRecordDto>.Success(new()
+        {
+            Status = "Completed"
+        });
         sender.Setup(s => s.Send(It.Is<InspectReceivingRecordCommand>(c =>
                 c.ReceivingRecordId == 1 && !c.Dto.SkipMaterialisation && c.Dto.Result == "Passed"
                 && c.Dto.LineResults!.Count == 1 && c.Dto.LineResults[0].ReceivingInstrumentId == 7

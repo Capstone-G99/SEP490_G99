@@ -17,7 +17,11 @@ public class BusinessRulesTests
     [InlineData("Unrepairable", "Available", true, false)]
     [InlineData("New", "Reserved", false, false)]
     [InlineData("Repaired", "Sold", false, false)]
-    public void OnlyEligibleInstrumentsCanBeIssued(string condition, string status, bool liquidation, bool expected)
+    public void OnlyEligibleInstrumentsCanBeIssued(
+        string condition,
+        string status,
+        bool liquidation,
+        bool expected)
     {
         InventoryLifecycle.CanIssue(new Instrument { Condition = condition, Status = status, LocationId = 1 }, liquidation).Should().Be(expected);
     }
@@ -43,10 +47,29 @@ public class BusinessRulesTests
     [Fact]
     public void FifoUsesArrivalDateAcrossPriceVersions()
     {
-        var oldest = new Instrument { InstrumentId = 1, InventoryNumber = "OLD", ModelId = 2, Condition = "New", Status = "Available", LocationId = 1,
-            ReceivedAt = new DateTime(2026, 1, 1), InstrumentPriceVersionId = 10, PurchasePrice = 200 };
-        var newest = new Instrument { InstrumentId = 2, ModelId = 2, Condition = "New", Status = "Available", LocationId = 1,
-            ReceivedAt = new DateTime(2026, 2, 1), InstrumentPriceVersionId = 11, PurchasePrice = 100 };
+        var oldest = new Instrument
+        {
+            InstrumentId = 1,
+            InventoryNumber = "OLD",
+            ModelId = 2,
+            Condition = "New",
+            Status = "Available",
+            LocationId = 1,
+            ReceivedAt = new DateTime(2026, 1, 1),
+            InstrumentPriceVersionId = 10,
+            PurchasePrice = 200
+        };
+        var newest = new Instrument
+        {
+            InstrumentId = 2,
+            ModelId = 2,
+            Condition = "New",
+            Status = "Available",
+            LocationId = 1,
+            ReceivedAt = new DateTime(2026, 2, 1),
+            InstrumentPriceVersionId = 11,
+            PurchasePrice = 100
+        };
         InventoryLifecycle.FindFifoViolation([oldest, newest], [newest], false).Should().Be(oldest);
         InventoryLifecycle.FindFifoViolation([oldest, newest], [oldest], false).Should().BeNull();
     }

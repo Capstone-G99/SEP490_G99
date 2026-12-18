@@ -10,6 +10,10 @@ public interface IWarehouseTransferTasksRepository
     Task<OperationOutcome> ArrangementOptionsAsync(TransferCaller caller, CancellationToken ct);
     Task<OperationOutcome> AssignArrangementAsync(ArrangementAssignment input, TransferCaller caller, CancellationToken ct);
     Task<OperationOutcome> AssignAsync(Assignment input, TransferCaller caller, CancellationToken ct);
-    Task<OperationOutcome> CompleteAsync(string taskId, Completion input, TransferCaller caller, CancellationToken ct);
+    Task<OperationOutcome> CompleteAsync(
+        string taskId,
+        Completion input,
+        TransferCaller caller,
+        CancellationToken ct);
     Task<OperationOutcome> CancelAsync(string taskId, TransferCaller caller, CancellationToken ct);
 }

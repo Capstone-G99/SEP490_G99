@@ -22,7 +22,8 @@ public class AddressGeocodingTests
         public HttpClient CreateClient(string name) => new(this, disposeHandler: false);
         protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken ct)
         {
-            Calls++; LastUri = request.RequestUri;
+            Calls++;
+            LastUri = request.RequestUri;
             return Task.FromResult(new HttpResponseMessage(Status) { Content = new StringContent(Feature, Encoding.UTF8, "application/json") });
         }
     }
@@ -32,11 +33,13 @@ public class AddressGeocodingTests
     [Fact]
     public async Task AddressGeocoding_SearchEncodesVietnameseAndCachesResults()
     {
-        using var http = new FakeHttp(); using var service = Service(http);
+        using var http = new FakeHttp();
+        using var service = Service(http);
         var results = await service.SearchAsync("Nhà hát & phố", default);
         results.Should().ContainSingle();
         results[0].Label.Should().Be("Nhà hát Thành phố, 7 Công Trường Lam Sơn, Hồ Chí Minh, Việt Nam");
-        results[0].Latitude.Should().Be(10.776); results[0].Longitude.Should().Be(106.703);
+        results[0].Latitude.Should().Be(10.776);
+        results[0].Longitude.Should().Be(106.703);
         http.LastUri!.Query.Should().Contain("countrycode=VN").And.Contain("%26");
         (await service.SearchAsync("Nhà hát & phố", default)).Should().BeEquivalentTo(results);
         http.Calls.Should().Be(1);
@@ -45,7 +48,8 @@ public class AddressGeocodingTests
     [Fact]
     public async Task AddressGeocoding_ControllerRejectsInvalidInputsWithoutCallingProvider()
     {
-        using var http = new FakeHttp(); using var service = Service(http);
+        using var http = new FakeHttp();
+        using var service = Service(http);
         var controller = new AddressesController(ControllerTestSender.ForAddresses(service));
         (await controller.Search("ab", default)).Should().BeOfType<OkObjectResult>();
         (await controller.Search(new string('a', 201), default)).Should().BeOfType<BadRequestObjectResult>();
@@ -58,7 +62,8 @@ public class AddressGeocodingTests
     [Fact]
     public async Task AddressGeocoding_ReverseUsesInvariantCoordinatesAndHandlesUnavailableService()
     {
-        using var http = new FakeHttp(); using var service = Service(http);
+        using var http = new FakeHttp();
+        using var service = Service(http);
         (await new AddressesController(ControllerTestSender.ForAddresses(service)).Reverse(10.776, 106.703, default)).Should().BeOfType<OkObjectResult>();
         http.LastUri!.AbsolutePath.Should().Be("/reverse");
         http.LastUri.Query.Should().Contain("lat=10.776000").And.Contain("lon=106.703000");

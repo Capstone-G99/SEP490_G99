@@ -19,10 +19,17 @@ public partial class BusinessOperationsTests
         repair.Instrument.LocationId = 1;
         repair.IsMaterialsIssued = received;
         repair.Notes = "Tiếp tục kiểm định độc lập sau khi Sale xóa đàn khỏi đơn bàn giao BG-20261104-7687.";
-        if (!needsParts) db.RepairParts.RemoveRange(db.RepairParts);
+        if (!needsParts)
+            db.RepairParts.RemoveRange(db.RepairParts);
         var outbound = new OutboundOrder { OutboundOrderId = 1, OrderCode = "OUT-1", Status = "Assigned", CreatedBy = 1 };
-        db.Add(new OrderHandover { HandoverCode = "BG-20261104-7687", CustomerName = "Customer",
-            SaleStaffId = 1, Status = "WAITING_PICKING", OutboundOrder = outbound });
+        db.Add(new OrderHandover
+        {
+            HandoverCode = "BG-20261104-7687",
+            CustomerName = "Customer",
+            SaleStaffId = 1,
+            Status = "WAITING_PICKING",
+            OutboundOrder = outbound
+        });
         await Save(db);
         var recovery = new DetachedRepairRecovery(db, new RepairPartRepository(db));
 
@@ -45,9 +52,15 @@ public partial class BusinessOperationsTests
         await SeedRepairInventory(db);
         var repair = await db.RepairOrders.SingleAsync();
         repair.Notes = "Tiếp tục kiểm định độc lập sau khi Sale xóa đàn khỏi đơn bàn giao BG-1.";
-        db.Add(new OrderHandover { HandoverCode = "BG-1", CustomerName = "Customer", SaleStaffId = 1,
-            Status = "WAITING_PICKING", OutboundOrder = new OutboundOrder { OrderCode = "OUT-1", CreatedBy = 1 },
-            Items = [new() { InstrumentId = repair.InstrumentId, Quantity = 1 }] });
+        db.Add(new OrderHandover
+        {
+            HandoverCode = "BG-1",
+            CustomerName = "Customer",
+            SaleStaffId = 1,
+            Status = "WAITING_PICKING",
+            OutboundOrder = new OutboundOrder { OrderCode = "OUT-1", CreatedBy = 1 },
+            Items = [new() { InstrumentId = repair.InstrumentId, Quantity = 1 }]
+        });
         await Save(db);
 
         (await new DetachedRepairRecovery(db, new RepairPartRepository(db)).RunAsync()).Should().Be(0);

@@ -16,7 +16,9 @@ public class GetAllWarehousesQueryHandler : IRequestHandler<GetAllWarehousesQuer
         _repository = repository;
     }
 
-    public async Task<Result<IReadOnlyList<WarehouseDto>>> Handle(GetAllWarehousesQuery request, CancellationToken cancellationToken = default)
+    public async Task<Result<IReadOnlyList<WarehouseDto>>> Handle(
+        GetAllWarehousesQuery request,
+        CancellationToken cancellationToken = default)
     {
         IReadOnlyList<Domain.Entities.Warehouse> warehouses;
 
@@ -29,7 +31,8 @@ public class GetAllWarehousesQueryHandler : IRequestHandler<GetAllWarehousesQuer
             warehouses = await _repository.GetAllAsync();
         }
 
-        var dtos = warehouses.Select(w => new WarehouseDto
+        var dtos = warehouses
+            .Select(w => new WarehouseDto
         {
             WarehouseId = w.WarehouseId,
             WarehouseCode = w.WarehouseCode,
@@ -38,7 +41,8 @@ public class GetAllWarehousesQueryHandler : IRequestHandler<GetAllWarehousesQuer
             Status = w.Status,
             CreatedAt = w.CreatedAt,
             UpdatedAt = w.UpdatedAt
-        }).ToList();
+        })
+            .ToList();
 
         return Result<IReadOnlyList<WarehouseDto>>.Success(dtos);
     }

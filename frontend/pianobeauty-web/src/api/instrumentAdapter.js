@@ -36,8 +36,15 @@ const normalizedStatusLabels = Object.fromEntries(
 );
 
 export function getInstrumentStatusLabel(status, { sentenceCase = false } = {}) {
-  const label = normalizedStatusLabels[String(status || '').trim().toLowerCase()];
-  if (!label) return status;
+  const label =
+    normalizedStatusLabels[
+      String(status || '')
+        .trim()
+        .toLowerCase()
+    ];
+  if (!label) {
+    return status;
+  }
   return sentenceCase ? label.charAt(0) + label.slice(1).toLocaleLowerCase('vi-VN') : label;
 }
 
@@ -49,12 +56,19 @@ export function toInstrumentView(item, catalogs) {
   const workspaceName = REPAIR_WORKSPACE_NAMES[locationCode];
   const locationName = location?.locationName || item.locationName || workspaceName || '';
 
-  const statusStr = String(item.status || '').trim().toLowerCase();
-  const condStr = String(item.condition || '').trim().toLowerCase();
-  const isUsed = ['used', 'cũ', 'đã qua sử dụng', 'đàn cũ', 'repaired', 'đã sửa chữa'].includes(condStr);
+  const statusStr = String(item.status || '')
+    .trim()
+    .toLowerCase();
+  const condStr = String(item.condition || '')
+    .trim()
+    .toLowerCase();
+  const isUsed = ['used', 'cũ', 'đã qua sử dụng', 'đàn cũ', 'repaired', 'đã sửa chữa'].includes(
+    condStr,
+  );
   const isAvailable = ['available', 'có sẵn', ''].includes(statusStr);
-  const isRepaired = ['repaired', 'đã sửa chữa'].includes(statusStr)
-    || (isAvailable && ['repaired', 'đã sửa chữa'].includes(condStr));
+  const isRepaired =
+    ['repaired', 'đã sửa chữa'].includes(statusStr) ||
+    (isAvailable && ['repaired', 'đã sửa chữa'].includes(condStr));
   const isUnderRepair = ['under-repair', 'in-repair', 'đang sửa chữa'].includes(statusStr);
 
   const isUnrepairable = condStr === 'unrepairable' || condStr === 'không thể sửa chữa';
@@ -71,20 +85,30 @@ export function toInstrumentView(item, catalogs) {
   const isAlreadyAtLiquidation =
     Number(item.locationId) === 21 ||
     String(location?.locationCode || '').startsWith('TL') ||
-    String(location?.locationName || '').toLowerCase().includes('thanh lý') ||
-    String(location?.zone || '').toLowerCase().includes('thanh lý');
+    String(location?.locationName || '')
+      .toLowerCase()
+      .includes('thanh lý') ||
+    String(location?.zone || '')
+      .toLowerCase()
+      .includes('thanh lý');
 
-  const pendingTransfer = !isAlreadyAtLiquidation && (
-    warehouseTransferService.getPendingTaskForInstrument?.(item.instrumentId) ||
-    warehouseTransferService.getPendingTaskForInstrument?.(item.id) ||
-    warehouseTransferService.getPendingTaskForInstrument?.(item.inventoryNumber) ||
-    warehouseTransferService.getPendingTaskForInstrument?.(item.serialNumber)
-  );
+  const pendingTransfer =
+    !isAlreadyAtLiquidation &&
+    (warehouseTransferService.getPendingTaskForInstrument?.(item.instrumentId) ||
+      warehouseTransferService.getPendingTaskForInstrument?.(item.id) ||
+      warehouseTransferService.getPendingTaskForInstrument?.(item.inventoryNumber) ||
+      warehouseTransferService.getPendingTaskForInstrument?.(item.serialNumber));
 
   if (pendingTransfer) {
     displayStatus = 'CHỜ ĐIỀU CHUYỂN THANH LÝ';
   } else if (isUnrepairable) {
-    if (isAvailable || !statusStr || statusStr === 'pendingdisposal' || statusStr === 'chờ thanh lý' || isAlreadyAtLiquidation) {
+    if (
+      isAvailable ||
+      !statusStr ||
+      statusStr === 'pendingdisposal' ||
+      statusStr === 'chờ thanh lý' ||
+      isAlreadyAtLiquidation
+    ) {
       displayStatus = 'CHỜ THANH LÝ';
     }
   }
@@ -99,10 +123,11 @@ export function toInstrumentView(item, catalogs) {
   }
 
   const notes = String(item.notes || '');
-  const contractMatch = notes.match(/(?:contract|hợp đồng|hd)[\s:#_-]+([A-Za-z0-9_-]+)/i)
-    || notes.match(/Invoice:\s*([A-Za-z0-9_-]+)/i)
-    || notes.match(/REC-([A-Za-z0-9_-]+)/i);
-  const contractNo = contractMatch ? contractMatch[1] : (item.contractNo || item.contract_no || '');
+  const contractMatch =
+    notes.match(/(?:contract|hợp đồng|hd)[\s:#_-]+([A-Za-z0-9_-]+)/i) ||
+    notes.match(/Invoice:\s*([A-Za-z0-9_-]+)/i) ||
+    notes.match(/REC-([A-Za-z0-9_-]+)/i);
+  const contractNo = contractMatch ? contractMatch[1] : item.contractNo || item.contract_no || '';
 
   return {
     id: item.inventoryNumber,
@@ -118,7 +143,11 @@ export function toInstrumentView(item, catalogs) {
     condition: displayCondition,
     status: displayStatus,
     sellingPrice: item.sellingPrice,
-    location: (location?.rack ? (String(location.rack).startsWith('Ô') ? location.rack : ('Ô ' + location.rack)) : (locationName || locationCode)),
+    location: location?.rack
+      ? String(location.rack).startsWith('Ô')
+        ? location.rack
+        : 'Ô ' + location.rack
+      : locationName || locationCode,
     locationCode,
     locationName,
     isRepairWorkspace: Boolean(workspaceName),

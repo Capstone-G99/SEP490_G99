@@ -30,7 +30,14 @@ public class SuppliersController : ControllerBase
         var result = await _mediator.Send(new GetAllSuppliersQuery(status, search));
         return result.IsSuccess
             ? Ok(result.Data)
-            : StatusCode(result.StatusCode, new { error = new { code = "SUPPLIER_ERROR", message = result.Error } });
+            : StatusCode(result.StatusCode, new
+            {
+                error = new
+                {
+                    code = "SUPPLIER_ERROR",
+                    message = result.Error
+                }
+            });
     }
 
     [HttpGet("{id}")]
@@ -40,7 +47,14 @@ public class SuppliersController : ControllerBase
         var result = await _mediator.Send(new GetSupplierByIdQuery(id));
         return result.IsSuccess
             ? Ok(result.Data)
-            : StatusCode(result.StatusCode, new { error = new { code = "SUPPLIER_ERROR", message = result.Error } });
+            : StatusCode(result.StatusCode, new
+            {
+                error = new
+                {
+                    code = "SUPPLIER_ERROR",
+                    message = result.Error
+                }
+            });
     }
 
     [HttpPost]
@@ -51,7 +65,14 @@ public class SuppliersController : ControllerBase
         var result = await _mediator.Send(new CreateSupplierCommand(dto));
         return result.IsSuccess
             ? StatusCode(result.StatusCode, result.Data)
-            : StatusCode(result.StatusCode, new { error = new { code = "SUPPLIER_ERROR", message = result.Error } });
+            : StatusCode(result.StatusCode, new
+            {
+                error = new
+                {
+                    code = "SUPPLIER_ERROR",
+                    message = result.Error
+                }
+            });
     }
 
     [HttpPut("{id}")]
@@ -62,7 +83,14 @@ public class SuppliersController : ControllerBase
         var result = await _mediator.Send(new UpdateSupplierCommand(id, dto));
         return result.IsSuccess
             ? Ok(result.Data)
-            : StatusCode(result.StatusCode, new { error = new { code = "SUPPLIER_ERROR", message = result.Error } });
+            : StatusCode(result.StatusCode, new
+            {
+                error = new
+                {
+                    code = "SUPPLIER_ERROR",
+                    message = result.Error
+                }
+            });
     }
 
     [HttpDelete("{id}")]
@@ -73,6 +101,13 @@ public class SuppliersController : ControllerBase
         var result = await _mediator.Send(new DeleteSupplierCommand(id));
         return result.IsSuccess
             ? NoContent()
-            : StatusCode(result.StatusCode, new { error = new { code = "SUPPLIER_ERROR", message = result.Error } });
+            : StatusCode(result.StatusCode, new
+            {
+                error = new
+                {
+                    code = "SUPPLIER_ERROR",
+                    message = result.Error
+                }
+            });
     }
 }

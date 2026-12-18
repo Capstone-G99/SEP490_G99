@@ -16,7 +16,11 @@ public sealed class WarehouseLocationLabelTests : IDisposable
     [InlineData("INSTRUMENT", "A3", " vị trí hai ", "Tên vị trí hiển thị")]
     [InlineData("SPARE_PART", " a2 ", "Tên mới", "Tên kệ")]
     [InlineData("SPARE_PART", "A3", " vị trí hai ", "Tên vị trí hiển thị")]
-    public async Task UpdateLabels_RejectsEachDuplicateWithinSameAisle(string type, string rack, string name, string field)
+    public async Task UpdateLabels_RejectsEachDuplicateWithinSameAisle(
+        string type,
+        string rack,
+        string name,
+        string field)
     {
         var first = Location(1, "Khu A", "Dãy A", "A1", "Vị trí một");
         var second = Location(2, " khu a ", " dãy a ", "A2", "Vị trí hai");
@@ -72,7 +76,13 @@ public sealed class WarehouseLocationLabelTests : IDisposable
         Assert.True(saved.IsActive);
     }
 
-    private static WarehouseLocation Location(long id, string zone, string aisle, string rack, string name, bool isActive = true) => new()
+    private static WarehouseLocation Location(
+        long id,
+        string zone,
+        string aisle,
+        string rack,
+        string name,
+        bool isActive = true) => new()
     {
         LocationId = id,
         LocationCode = $"LOC-{id}",

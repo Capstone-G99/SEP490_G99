@@ -7,7 +7,7 @@ namespace PianoBeauty.Infrastructure.Persistence.Configurations
     public class BrandConfiguration : IEntityTypeConfiguration<Brand>
     {
         public void Configure(EntityTypeBuilder<Brand> builder)
-    {
+        {
             builder.HasKey(e => e.BrandId);
             builder.Property(e => e.BrandName).HasMaxLength(150).IsRequired();
 
@@ -15,4 +15,3 @@ namespace PianoBeauty.Infrastructure.Persistence.Configurations
         }
     }
 }
-

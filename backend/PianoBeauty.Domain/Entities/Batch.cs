@@ -28,4 +28,3 @@ namespace PianoBeauty.Domain.Entities
         public ICollection<BatchItem> BatchItems { get; set; } = new List<BatchItem>();
     }
 }
-

@@ -36,7 +36,8 @@ public class OutboundWarehouseRepairGateTests
         var handler = new UpdateOutboundOrderCommandHandler(new UnitOfWork(db), new Actor(), new UserRepository(db));
         var result = await handler.Handle(new(order.OutboundOrderId, new UpdateOutboundOrderDto
         {
-            OrderCode = order.OrderCode, Status = "Picking",
+            OrderCode = order.OrderCode,
+            Status = "Picking",
             Items = [new UpdateOutboundOrderItemDto { OutboundOrderItemId = item.OutboundOrderItemId, Status = "pass" }]
         }), default);
         Assert.Equal(409, result.StatusCode);

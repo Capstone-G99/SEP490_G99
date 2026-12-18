@@ -165,8 +165,8 @@ public sealed class UpdateOutboundOrderCommandHandlerTests
         var order = Order();
         order.Status = "Assigned";
         order.Items = [
-            new OutboundOrderItem { InstrumentId = 12, Instrument = new Instrument { InstrumentId = 12, Status = "Available" } },
-            new OutboundOrderItem { InstrumentId = 13, Instrument = new Instrument { InstrumentId = 13, Status = "Available" } }
+            new OutboundOrderItem { InstrumentId = 12, Instrument = new Instrument { InstrumentId = 12, Status = "Available", Condition = "New" } },
+            new OutboundOrderItem { InstrumentId = 13, Instrument = new Instrument { InstrumentId = 13, Status = "Available", Condition = "New" } }
         ];
         order.WorkflowData = "[ACCESSORY_ITEMS:[{\"accessoryId\":5,\"quantity\":2,\"notes\":\"[ATTACHED_TO_INSTRUMENT:12]\"},{\"accessoryId\":5,\"quantity\":1,\"notes\":\"[ATTACHED_TO_INSTRUMENT:13]\"}]:ACCESSORY_ITEMS]";
         var accessory = new Accessory { AccessoryId = 5, AccessoryName = "Ghế đàn", StockQuantity = 7 };
@@ -232,11 +232,17 @@ public sealed class UpdateOutboundOrderCommandHandlerTests
 
     private static UpdateOutboundOrderDto Dto() => new()
     {
-        OrderCode = "PXK-NEW", OutboundDate = DateTime.UtcNow, Status = "Assigned", AssignedTo = 10
+        OrderCode = "PXK-NEW",
+        OutboundDate = DateTime.UtcNow,
+        Status = "Assigned",
+        AssignedTo = 10
     };
 
     private static OutboundOrder Order() => new()
     {
-        OutboundOrderId = 1, OrderCode = "PXK-001", Status = "PendingReview", Items = []
+        OutboundOrderId = 1,
+        OrderCode = "PXK-001",
+        Status = "PendingReview",
+        Items = []
     };
 }

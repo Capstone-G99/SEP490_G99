@@ -8,8 +8,14 @@ namespace PianoBeauty.Application.Common.Interfaces;
 public interface ICurrentUserService
 {
     /// <summary>The authenticated user's <c>UserId</c>, or <c>null</c> if no JWT is attached.</summary>
-    long? UserId { get; }
+    long? UserId
+    {
+        get;
+    }
 
     /// <summary>True when a JWT is attached and the user id can be resolved.</summary>
-    bool IsAuthenticated { get; }
+    bool IsAuthenticated
+    {
+        get;
+    }
 }

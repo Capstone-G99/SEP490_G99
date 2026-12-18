@@ -25,7 +25,9 @@ public class CreateInstrumentModelCommandHandler : IRequestHandler<CreateInstrum
         _typeRepository = typeRepository;
     }
 
-    public async Task<Result<InstrumentModelDto>> Handle(CreateInstrumentModelCommand request, CancellationToken cancellationToken = default)
+    public async Task<Result<InstrumentModelDto>> Handle(
+        CreateInstrumentModelCommand request,
+        CancellationToken cancellationToken = default)
     {
         var brand = await _brandRepository.GetByIdAsync(request.Dto.BrandId);
         if (brand == null)

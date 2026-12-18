@@ -15,4 +15,3 @@ namespace PianoBeauty.Domain.Entities
         public DateTime UpdatedAt { get; set; }
     }
 }
-

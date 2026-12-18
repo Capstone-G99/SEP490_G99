@@ -2,7 +2,11 @@ using MediatR;
 
 namespace PianoBeauty.Application.Features.Addresses;
 
-public record AddressSuggestion(string Id, string Label, double Latitude, double Longitude);
+public record AddressSuggestion(
+    string Id,
+    string Label,
+    double Latitude,
+    double Longitude);
 
 public interface IAddressRepository
 {

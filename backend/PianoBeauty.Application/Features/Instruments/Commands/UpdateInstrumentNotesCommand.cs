@@ -21,7 +21,9 @@ public class UpdateInstrumentNotesCommandHandler : IRequestHandler<UpdateInstrum
     {
         var instrument = await _repository.GetByIdAsync(request.Id);
         if (instrument == null)
+        {
             return Result<InstrumentDto>.Failure("Không tìm thấy nhạc cụ", 404);
+        }
 
         instrument.Notes = string.IsNullOrWhiteSpace(request.Dto.Notes) ? null : request.Dto.Notes.Trim();
         await _repository.UpdateNotesAsync(instrument, cancellationToken);

@@ -76,7 +76,10 @@ builder.Services.AddHttpClient("AddressGeocoding", client =>
 builder.Services.AddSingleton<NotificationChangeFeed>();
 builder.Services.AddHttpClient(nameof(NotificationSocketRelay));
 if (!builder.Environment.IsEnvironment("Testing"))
+{
     builder.Services.AddHostedService<NotificationSocketRelay>();
+}
+
 builder.Services.AddScoped<PianoBeauty.Application.Common.Interfaces.ICurrentUserService, PianoBeauty.API.Services.CurrentUserService>();
 builder.Services.AddApplicationServices();
 builder.Services.AddInfrastructure(builder.Configuration);
@@ -227,13 +230,21 @@ using (var schemaScope = app.Services.CreateScope())
         schemaScope.ServiceProvider.GetRequiredService<PianoBeauty.Application.Common.Interfaces.IRepairPartRepository>())
         .RunAsync();
     if (recoveredRepairs > 0)
+    {
         app.Logger.LogInformation("Recovered {Count} repair orders detached by Sale removal", recoveredRepairs);
+    }
+
     var recoveredPicking = await new OutboundPickingRecovery(schemaDb, app.Logger).RunAsync();
     if (recoveredPicking > 0)
+    {
         app.Logger.LogInformation("Released {Count} outbound orders blocked by removed repairs", recoveredPicking);
+    }
+
     var recoveredInspectionAssignments = await new OutboundInspectionTechnicianRecovery(schemaDb, app.Logger).RunAsync();
     if (recoveredInspectionAssignments > 0)
+    {
         app.Logger.LogInformation("Recovered {Count} outbound inspection technician assignments", recoveredInspectionAssignments);
+    }
 }
 
 // Prepare development-only compatibility schemas without automatically inserting demo data.
@@ -293,7 +304,9 @@ app.Use(async (context, next) =>
         && !context.Request.Path.StartsWithSegments("/api/v1/auth")
         && context.Request.Method is "POST" or "PUT" or "PATCH" or "DELETE"
         && context.Response.StatusCode is >= 200 and < 300)
+    {
         context.RequestServices.GetRequiredService<NotificationChangeFeed>().Publish();
+    }
 });
 
 app.MapControllers();
@@ -314,7 +327,10 @@ app.Run();
 
 public class UtcDateTimeJsonConverter : JsonConverter<DateTime>
 {
-    public override DateTime Read(ref Utf8JsonReader reader, Type typeToConvert, JsonSerializerOptions options)
+    public override DateTime Read(
+        ref Utf8JsonReader reader,
+        Type typeToConvert,
+        JsonSerializerOptions options)
     {
         return reader.GetDateTime();
     }
@@ -331,9 +347,16 @@ public class UtcDateTimeJsonConverter : JsonConverter<DateTime>
 
 public class NullableUtcDateTimeJsonConverter : JsonConverter<DateTime?>
 {
-    public override DateTime? Read(ref Utf8JsonReader reader, Type typeToConvert, JsonSerializerOptions options)
+    public override DateTime? Read(
+        ref Utf8JsonReader reader,
+        Type typeToConvert,
+        JsonSerializerOptions options)
     {
-        if (reader.TokenType == JsonTokenType.Null) return null;
+        if (reader.TokenType == JsonTokenType.Null)
+        {
+            return null;
+        }
+
         return reader.GetDateTime();
     }
 

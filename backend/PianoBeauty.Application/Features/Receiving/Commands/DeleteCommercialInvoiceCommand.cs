@@ -12,7 +12,11 @@ public sealed class DeleteCommercialInvoiceCommandHandler(IInboundDocumentReposi
     public async Task<bool> Handle(DeleteCommercialInvoiceCommand request, CancellationToken ct)
     {
         var invoice = await store.FindInvoiceAsync(request.Id, ct);
-        if (invoice == null) return false;
+        if (invoice == null)
+        {
+            return false;
+        }
+
         store.RemoveInvoice(invoice);
         await store.SaveAsync(ct);
         return true;

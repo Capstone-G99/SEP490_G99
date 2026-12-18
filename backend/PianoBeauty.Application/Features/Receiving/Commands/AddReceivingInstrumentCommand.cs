@@ -125,30 +125,33 @@ public class AddReceivingInstrumentCommandHandler : IRequestHandler<AddReceiving
         return Result<ReceivingInstrumentDto>.Success(MapToDto(created), 201);
     }
 
-    private static ReceivingInstrumentDto MapToDto(ReceivingInstrument i) => new()
+    private static ReceivingInstrumentDto MapToDto(ReceivingInstrument i)
     {
-        ReceivingInstrumentId = i.ReceivingInstrumentId,
-        ReceivingRecordId = i.ReceivingRecordId,
-        InstrumentTypeId = i.InstrumentTypeId,
-        ModelId = i.ModelId,
-        SerialNumber = i.SerialNumber,
-        Color = i.Color,
-        Size = i.Size,
-        Year = i.Year,
-        Origin = i.Origin,
-        LocationId = i.LocationId,
-        LocationCode = i.Location?.LocationCode,
-        LocationName = i.Location?.LocationName,
-        Condition = i.Condition,
-        PurchasePrice = i.PurchasePrice,
-        CurrentCostPrice = i.CurrentCostPrice,
-        InspectionResult = i.InspectionResult,
-        DiscrepancyReason = i.DiscrepancyReason,
-        Notes = i.Notes,
-        MaterialisedInstrumentId = i.MaterialisedInstrumentId,
-        CreatedAt = i.CreatedAt,
-        UpdatedAt = i.UpdatedAt
-    };
+        return new()
+        {
+            ReceivingInstrumentId = i.ReceivingInstrumentId,
+            ReceivingRecordId = i.ReceivingRecordId,
+            InstrumentTypeId = i.InstrumentTypeId,
+            ModelId = i.ModelId,
+            SerialNumber = i.SerialNumber,
+            Color = i.Color,
+            Size = i.Size,
+            Year = i.Year,
+            Origin = i.Origin,
+            LocationId = i.LocationId,
+            LocationCode = i.Location?.LocationCode,
+            LocationName = i.Location?.LocationName,
+            Condition = i.Condition,
+            PurchasePrice = i.PurchasePrice,
+            CurrentCostPrice = i.CurrentCostPrice,
+            InspectionResult = i.InspectionResult,
+            DiscrepancyReason = i.DiscrepancyReason,
+            Notes = i.Notes,
+            MaterialisedInstrumentId = i.MaterialisedInstrumentId,
+            CreatedAt = i.CreatedAt,
+            UpdatedAt = i.UpdatedAt
+        };
+    }
 }
 
 public class AddReceivingInstrumentCommandValidator : AbstractValidator<AddReceivingInstrumentCommand>

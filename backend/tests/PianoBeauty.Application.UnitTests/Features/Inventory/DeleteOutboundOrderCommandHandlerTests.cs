@@ -63,6 +63,9 @@ public sealed class DeleteOutboundOrderCommandHandlerTests
 
     private static OutboundOrder Order() => new()
     {
-        OutboundOrderId = 1, OrderCode = "PXK-1", Status = "Assigned", Items = []
+        OutboundOrderId = 1,
+        OrderCode = "PXK-1",
+        Status = "Assigned",
+        Items = []
     };
 }

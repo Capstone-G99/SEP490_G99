@@ -16,7 +16,9 @@ public class DeleteWarehouseCommandHandler : IRequestHandler<DeleteWarehouseComm
         _repository = repository;
     }
 
-    public async Task<Result> Handle(DeleteWarehouseCommand request, CancellationToken cancellationToken = default)
+    public async Task<Result> Handle(
+        DeleteWarehouseCommand request,
+        CancellationToken cancellationToken = default)
     {
         var warehouse = await _repository.GetByIdAsync(request.Id);
         if (warehouse == null)

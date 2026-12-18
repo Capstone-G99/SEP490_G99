@@ -32,12 +32,21 @@ public class GetAllBatchesQueryHandler : IRequestHandler<GetAllBatchesQuery, Res
         static bool HasIncompleteDescendant(long batchId, IReadOnlyList<Domain.Entities.Batch> all)
         {
             var children = all.Where(x => x.ParentBatchId == batchId).ToList();
-            if (children.Count == 0) return false;
-            if (children.Any(c => c.Status != "Completed")) return true;
+            if (children.Count == 0)
+            {
+                return false;
+            }
+
+            if (children.Any(c => c.Status != "Completed"))
+            {
+                return true;
+            }
+
             return children.Any(c => HasIncompleteDescendant(c.BatchId, all));
         }
 
-        var dtos = batches.Select(b =>
+        var dtos = batches
+            .Select(b =>
         {
             var instCount = b.BatchItems
                 ?.Where(bi => !bi.IsSparePart && !bi.SparePartId.HasValue && bi.SparePart == null)
@@ -72,7 +81,8 @@ public class GetAllBatchesQueryHandler : IRequestHandler<GetAllBatchesQuery, Res
                 ParentBatchId = b.ParentBatchId,
                 ParentBatchCode = b.ParentBatch?.BatchCode
             };
-        }).ToList();
+        })
+            .ToList();
 
         return Result<IReadOnlyList<BatchDto>>.Success(dtos);
     }

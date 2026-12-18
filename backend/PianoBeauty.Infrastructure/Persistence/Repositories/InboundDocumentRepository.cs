@@ -11,7 +11,10 @@ public sealed class InboundDocumentRepository(PianoBeautyDbContext db) : IInboun
         if (long.TryParse(id, out var numericId))
         {
             var byId = await db.SalesContracts.FindAsync([numericId], ct);
-            if (byId != null) return byId;
+            if (byId != null)
+            {
+                return byId;
+            }
         }
 
         return await db.SalesContracts
@@ -26,19 +29,28 @@ public sealed class InboundDocumentRepository(PianoBeautyDbContext db) : IInboun
         if (long.TryParse(id, out var numericId))
         {
             var byId = await db.CommercialInvoices.FindAsync([numericId], ct);
-            if (byId != null) return byId;
+            if (byId != null)
+            {
+                return byId;
+            }
         }
         return await db.CommercialInvoices.FirstOrDefaultAsync(i => i.InvoiceNo.ToLower() == id.ToLower(), ct);
     }
 
     public Task<bool> SupplierExistsAsync(string name, CancellationToken ct)
-        => db.Suppliers.AnyAsync(s => s.SupplierName.ToLower() == name.ToLower(), ct);
+    {
+        return db.Suppliers.AnyAsync(s => s.SupplierName.ToLower() == name.ToLower(), ct);
+    }
 
     public Task<bool> SupplierCodeExistsAsync(string code, CancellationToken ct)
-        => db.Suppliers.AnyAsync(s => s.SupplierCode == code, ct);
+    {
+        return db.Suppliers.AnyAsync(s => s.SupplierCode == code, ct);
+    }
 
     public void AddSupplier(Supplier supplier)
-        => db.Suppliers.Add(supplier);
+    {
+        db.Suppliers.Add(supplier);
+    }
 
     public async Task<SalesContract?> FindContractForSaveAsync(SalesContract contract, CancellationToken ct)
     {
@@ -62,7 +74,9 @@ public sealed class InboundDocumentRepository(PianoBeautyDbContext db) : IInboun
     }
 
     public void AddContract(SalesContract contract)
-        => db.SalesContracts.Add(contract);
+    {
+        db.SalesContracts.Add(contract);
+    }
 
     public async Task<CommercialInvoice?> FindInvoiceForImportAsync(CommercialInvoice invoice, CancellationToken ct)
     {
@@ -88,64 +102,118 @@ public sealed class InboundDocumentRepository(PianoBeautyDbContext db) : IInboun
     }
 
     public void AddInvoice(CommercialInvoice invoice)
-        => db.CommercialInvoices.Add(invoice);
+    {
+        db.CommercialInvoices.Add(invoice);
+    }
 
     public async Task<SalesContract?> GetContractByIdAsync(long id, CancellationToken ct)
-        => await db.SalesContracts.FindAsync([id], ct);
+    {
+        return await db.SalesContracts.FindAsync([id], ct);
+    }
 
     public Task<SalesContract?> GetContractByNumberAsync(string? number, CancellationToken ct)
-        => db.SalesContracts.Where(c => number != null && c.ContractNo.ToLower() == number.ToLower())
-        .OrderBy(c => c.Status.ToLower() == "cancelled" ? 1 : 0).ThenByDescending(c => c.CreatedAt).FirstOrDefaultAsync(ct);
+    {
+        return db.SalesContracts
+            .Where(c => number != null && c.ContractNo.ToLower() == number.ToLower())
+            .OrderBy(c => c.Status.ToLower() == "cancelled" ? 1 : 0)
+                .ThenByDescending(c => c.CreatedAt)
+                .FirstOrDefaultAsync(ct);
+    }
 
     public Task SaveAsync(CancellationToken ct)
-        => db.SaveChangesAsync(ct);
+    {
+        return db.SaveChangesAsync(ct);
+    }
 
     public Task<CommercialInvoice?> GetReceiptInvoiceAsync(string invoiceNo, long recordId, CancellationToken ct)
-        => db.CommercialInvoices.AsNoTracking().FirstOrDefaultAsync(i => i.InvoiceNo == invoiceNo && i.ReceivingRecordId == recordId, ct);
+    {
+        return db.CommercialInvoices
+            .AsNoTracking()
+            .FirstOrDefaultAsync(i => i.InvoiceNo == invoiceNo && i.ReceivingRecordId == recordId, ct);
+    }
 
     public async Task StorePdfAsync(SalesContractOriginalPdf pdf, CancellationToken ct)
     {
         var stored = await db.SalesContractOriginalPdfs.FindAsync([pdf.ContractId], ct);
-        if (stored == null) db.SalesContractOriginalPdfs.Add(pdf);
-        else db.Entry(stored).CurrentValues.SetValues(pdf);
+        if (stored == null)
+        {
+            db.SalesContractOriginalPdfs.Add(pdf);
+        }
+        else
+        {
+            db.Entry(stored).CurrentValues.SetValues(pdf);
+        }
+
         await db.SaveChangesAsync(ct);
     }
 
     public Task<List<SalesContract>> ListContractsAsync(CancellationToken ct)
-        => db.SalesContracts.AsNoTracking().OrderByDescending(c => c.CreatedAt).ToListAsync(ct);
+    {
+        return db.SalesContracts
+            .AsNoTracking()
+            .OrderByDescending(c => c.CreatedAt)
+            .ToListAsync(ct);
+    }
 
     public Task<List<CommercialInvoice>> ListInvoicesAsync(string? contractNo, bool newestFirst, CancellationToken ct)
     {
         var query = db.CommercialInvoices.AsNoTracking();
         if (contractNo != null)
+        {
             query = query.Where(i => i.ContractNo != null && i.ContractNo.ToLower() == contractNo.ToLower());
-        if (newestFirst) query = query.OrderByDescending(i => i.CreatedAt);
+        }
+
+        if (newestFirst)
+        {
+            query = query.OrderByDescending(i => i.CreatedAt);
+        }
+
         return query.ToListAsync(ct);
     }
 
     public Task<SalesContractOriginalPdf?> GetOriginalPdfAsync(long contractId, CancellationToken ct)
-        => db.SalesContractOriginalPdfs.AsNoTracking().SingleOrDefaultAsync(p => p.ContractId == contractId, ct);
+    {
+        return db.SalesContractOriginalPdfs
+            .AsNoTracking()
+            .SingleOrDefaultAsync(p => p.ContractId == contractId, ct);
+    }
 
     public async Task<bool> DeleteContractAsync(string id, CancellationToken ct)
     {
         var contract = long.TryParse(id, out var key) ? await db.SalesContracts.FindAsync([key], ct) : null;
         contract ??= await db.SalesContracts.FirstOrDefaultAsync(c => c.ContractNo.ToLower() == id.ToLower(), ct);
-        if (contract == null) return false;
+        if (contract == null)
+        {
+            return false;
+        }
+
         db.SalesContracts.Remove(contract);
         await db.SaveChangesAsync(ct);
         return true;
     }
 
-    public void RemoveInvoice(CommercialInvoice invoice) => db.CommercialInvoices.Remove(invoice);
+    public void RemoveInvoice(CommercialInvoice invoice)
+    {
+        db.CommercialInvoices.Remove(invoice);
+    }
 
     public Task<ReceivingRecord?> FindReceiptByCodeAsync(string code, CancellationToken ct)
-        => db.ReceivingRecords.FirstOrDefaultAsync(r => r.ReceivingCode.ToLower() == code.ToLower(), ct);
+    {
+        return db.ReceivingRecords.FirstOrDefaultAsync(r => r.ReceivingCode.ToLower() == code.ToLower(), ct);
+    }
 
     public Task<long?> FindSupplierIdAsync(string? name, CancellationToken ct)
-        => db.Suppliers.Where(s => name != null && s.SupplierName.ToLower() == name.ToLower())
-            .Select(s => (long?)s.SupplierId).FirstOrDefaultAsync(ct);
+    {
+        return db.Suppliers
+            .Where(s => name != null && s.SupplierName.ToLower() == name.ToLower())
+                .Select(s => (long?)s.SupplierId)
+                    .FirstOrDefaultAsync(ct);
+    }
 
-    public void AddReceipt(ReceivingRecord receipt) => db.ReceivingRecords.Add(receipt);
+    public void AddReceipt(ReceivingRecord receipt)
+    {
+        db.ReceivingRecords.Add(receipt);
+    }
 
     public async Task<(int deletedContracts, int deletedInvoices, int deletedReceivings, int detachedReturns, int deletedInstruments, int deletedTransactions)> ClearWorkflowAsync(CancellationToken ct)
     {

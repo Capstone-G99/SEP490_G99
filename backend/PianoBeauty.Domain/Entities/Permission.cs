@@ -12,4 +12,3 @@ namespace PianoBeauty.Domain.Entities
         public ICollection<RolePermission> RolePermissions { get; set; } = new List<RolePermission>();
     }
 }
-

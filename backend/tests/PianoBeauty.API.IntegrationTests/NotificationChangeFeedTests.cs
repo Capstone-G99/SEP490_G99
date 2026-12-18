@@ -23,7 +23,8 @@ public sealed class NotificationChangeFeedTests
     {
         var feed = new NotificationChangeFeed();
         var connection = feed.Subscribe();
-        for (var i = 0; i < 1000; i++) feed.Publish();
+        for (var i = 0; i < 1000; i++)
+            feed.Publish();
         connection.Reader.TryRead(out _).Should().BeTrue();
         connection.Reader.TryRead(out _).Should().BeFalse();
         feed.Unsubscribe(connection.Id);

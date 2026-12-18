@@ -15,7 +15,15 @@ public sealed class PasswordResetRequestConfiguration : IEntityTypeConfiguration
         builder.Property(x => x.TokenHash).HasMaxLength(64);
         builder.HasIndex(x => x.TokenHash).IsUnique();
         builder.HasIndex(x => new { x.Status, x.RequestedAt });
-        builder.HasOne(x => x.User).WithMany().HasForeignKey(x => x.UserId).OnDelete(DeleteBehavior.Restrict);
-        builder.HasOne(x => x.ProcessedByUser).WithMany().HasForeignKey(x => x.ProcessedByUserId).OnDelete(DeleteBehavior.Restrict);
+        builder
+            .HasOne(x => x.User)
+            .WithMany()
+            .HasForeignKey(x => x.UserId)
+            .OnDelete(DeleteBehavior.Restrict);
+        builder
+            .HasOne(x => x.ProcessedByUser)
+            .WithMany()
+            .HasForeignKey(x => x.ProcessedByUserId)
+            .OnDelete(DeleteBehavior.Restrict);
     }
 }

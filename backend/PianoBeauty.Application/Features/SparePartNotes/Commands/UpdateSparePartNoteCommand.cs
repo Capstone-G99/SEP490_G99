@@ -42,11 +42,15 @@ public sealed class UpdateSparePartNoteCommandHandler
     {
         var existing = await _noteRepository.GetByIdAsync(request.Id, cancellationToken);
         if (existing is null)
+        {
             return Result<SparePartNoteDto>.Failure("Không tìm thấy Note", 404);
+        }
 
         if (request.Dto.PreferredSupplierId.HasValue &&
             !await _supplierRepository.ExistsAsync(request.Dto.PreferredSupplierId.Value))
+        {
             return Result<SparePartNoteDto>.Failure("Không tìm thấy nhà cung cấp", 404);
+        }
 
         existing.Title = request.Dto.Title.Trim();
         existing.Description = string.IsNullOrWhiteSpace(request.Dto.Description)
@@ -61,8 +65,10 @@ public sealed class UpdateSparePartNoteCommandHandler
             {
                 var sp = await _sparePartRepository.GetByIdAsync(item.SparePartId, cancellationToken);
                 if (sp is null)
+                {
                     return Result<SparePartNoteDto>.Failure(
-                        $"Không tìm thấy linh kiện #{item.SparePartId}", 404);
+                                        $"Không tìm thấy linh kiện #{item.SparePartId}", 404);
+                }
 
                 existing.Items.Add(new SparePartNoteItem
                 {

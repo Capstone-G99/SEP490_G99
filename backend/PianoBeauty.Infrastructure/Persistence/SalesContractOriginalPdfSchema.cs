@@ -25,11 +25,23 @@ public static class SalesContractOriginalPdfSchema
             entity.ToTable("sales_contract_original_pdfs");
             entity.HasKey(item => item.ContractId);
             entity.Property(item => item.ContractId).HasColumnName("contract_id");
-            entity.Property(item => item.FileName).HasColumnName("file_name").HasMaxLength(255);
-            entity.Property(item => item.ContentType).HasColumnName("content_type").HasMaxLength(100);
-            entity.Property(item => item.Content).HasColumnName("content").HasColumnType("longblob");
+            entity
+                .Property(item => item.FileName)
+                .HasColumnName("file_name")
+                .HasMaxLength(255);
+            entity
+                .Property(item => item.ContentType)
+                .HasColumnName("content_type")
+                .HasMaxLength(100);
+            entity
+                .Property(item => item.Content)
+                .HasColumnName("content")
+                .HasColumnType("longblob");
             entity.Property(item => item.UpdatedAt).HasColumnName("updated_at");
-            entity.HasOne(item => item.Contract).WithOne().HasForeignKey<SalesContractOriginalPdf>(item => item.ContractId)
+            entity
+                .HasOne(item => item.Contract)
+                .WithOne()
+                .HasForeignKey<SalesContractOriginalPdf>(item => item.ContractId)
                 .OnDelete(DeleteBehavior.Cascade);
         });
     }

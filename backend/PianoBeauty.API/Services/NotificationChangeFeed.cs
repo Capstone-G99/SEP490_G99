@@ -23,11 +23,17 @@ public sealed class NotificationChangeFeed
 
     public void Unsubscribe(Guid id)
     {
-        if (subscribers.TryRemove(id, out var channel)) channel.Writer.TryComplete();
+        if (subscribers.TryRemove(id, out var channel))
+        {
+            channel.Writer.TryComplete();
+        }
     }
 
     public void Publish()
     {
-        foreach (var channel in subscribers.Values) channel.Writer.TryWrite(true);
+        foreach (var channel in subscribers.Values)
+        {
+            channel.Writer.TryWrite(true);
+        }
     }
 }

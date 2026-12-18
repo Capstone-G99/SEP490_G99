@@ -295,17 +295,25 @@ public sealed class BusinessInventoryController(ISender sender) : ControllerBase
         return MapResponse(result);
     }
 
-
     private bool CanAssessOthers()
     {
-        return User.IsInRole("ADMIN") || User.IsInRole("BUSINESS_OWNER")
-            || User.IsInRole("MANAGER") || User.IsInRole("WAREHOUSE_MANAGER");
+        return User.IsInRole("ADMIN")
+            || User.IsInRole("BUSINESS_OWNER")
+            || User.IsInRole("MANAGER")
+            || User.IsInRole("WAREHOUSE_MANAGER");
     }
 
     private IActionResult MapResponse(Result<BusinessInventoryResponseDto> result)
     {
         if (result.IsSuccess)
-            return result.Data!.IsEmpty ? Ok() : Ok(result.Data.Value);
+        {
+            if (result.Data!.IsEmpty)
+            {
+                return Ok();
+            }
+
+            return Ok(result.Data.Value);
+        }
 
         return result.StatusCode switch
         {

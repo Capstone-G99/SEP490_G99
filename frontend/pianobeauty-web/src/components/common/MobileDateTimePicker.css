@@ -1,10 +1,47 @@
-.mobile-datetime-picker { display: grid; gap: 8px; width: 100%; min-width: 0; }
-.mobile-datetime-time { display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr); align-items: start; gap: 8px; min-width: 0; }
-.mobile-datetime-time > span { display: grid; place-items: center; min-height: 48px; color: #475569; font-weight: 700; }
+.mobile-datetime-picker {
+  display: grid;
+  gap: 8px;
+  width: 100%;
+  min-width: 0;
+}
+.mobile-datetime-time {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
+  align-items: start;
+  gap: 8px;
+  min-width: 0;
+}
+.mobile-datetime-time > span {
+  display: grid;
+  place-items: center;
+  min-height: 48px;
+  color: #475569;
+  font-weight: 700;
+}
 .mobile-datetime-picker .mobile-date-trigger,
-.mobile-datetime-picker .sc-mobile-status-trigger { min-width: 0; min-height: 48px; font-size: 16px; }
-.mobile-datetime-picker .sc-mobile-status-menu { position: static; width: 100%; max-height: min(240px, 35dvh); margin-top: 6px; }
-.mobile-datetime-picker .sc-mobile-status-option > span { min-width: 0; }
-.mobile-datetime-picker .mobile-date-nav { grid-template-columns: 44px minmax(0, 1fr) 76px 44px; }
-.mobile-datetime-picker .mobile-date-nav :is(input, select) { padding: 0 6px; font-size: 16px; }
-.mobile-datetime-hint { color: #64748b; font-size: 12px; line-height: 1.5; }
+.mobile-datetime-picker .sc-mobile-status-trigger {
+  min-width: 0;
+  min-height: 48px;
+  font-size: 16px;
+}
+.mobile-datetime-picker .sc-mobile-status-menu {
+  position: static;
+  width: 100%;
+  max-height: min(240px, 35dvh);
+  margin-top: 6px;
+}
+.mobile-datetime-picker .sc-mobile-status-option > span {
+  min-width: 0;
+}
+.mobile-datetime-picker .mobile-date-nav {
+  grid-template-columns: 44px minmax(0, 1fr) 76px 44px;
+}
+.mobile-datetime-picker .mobile-date-nav :is(input, select) {
+  padding: 0 6px;
+  font-size: 16px;
+}
+.mobile-datetime-hint {
+  color: #64748b;
+  font-size: 12px;
+  line-height: 1.5;
+}

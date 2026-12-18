@@ -40,4 +40,3 @@ namespace PianoBeauty.Domain.Entities
         public WarehouseLocation? Location { get; set; }
     }
 }
-

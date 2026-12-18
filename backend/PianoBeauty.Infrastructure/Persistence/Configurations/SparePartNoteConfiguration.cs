@@ -12,26 +12,30 @@ public sealed class SparePartNoteConfiguration : IEntityTypeConfiguration<SpareP
         builder.HasKey(n => n.SparePartNoteId);
         builder.Property(n => n.SparePartNoteId).ValueGeneratedOnAdd();
 
-        builder.Property(n => n.Title)
+        builder
+            .Property(n => n.Title)
             .IsRequired()
             .HasMaxLength(200);
 
         builder.Property(n => n.Description)
             .HasMaxLength(2000);
 
-        builder.Property(n => n.Status)
+        builder
+            .Property(n => n.Status)
             .IsRequired()
             .HasMaxLength(50)
             .HasDefaultValue("Draft");
 
         // FK: User (Restrict)
-        builder.HasOne(n => n.Creator)
+        builder
+            .HasOne(n => n.Creator)
             .WithMany()
             .HasForeignKey(n => n.CreatedBy)
             .OnDelete(DeleteBehavior.Restrict);
 
         // FK: Supplier (optional, Restrict)
-        builder.HasOne(n => n.PreferredSupplier)
+        builder
+            .HasOne(n => n.PreferredSupplier)
             .WithMany()
             .HasForeignKey(n => n.PreferredSupplierId)
             .OnDelete(DeleteBehavior.Restrict);

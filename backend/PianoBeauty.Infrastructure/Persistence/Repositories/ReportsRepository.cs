@@ -16,23 +16,46 @@ public sealed class ReportsRepository : IReportsRepository
         _auditStore = auditStore;
     }
 
-    private static string Text(JsonObject value, string key) => value[key]?.ToString() ?? "";
+    private static string Text(JsonObject value, string key)
+    {
+        return value[key]?.ToString() ?? "";
+    }
     private static DateTime? JsonDate(JsonObject value, params string[] keys)
     {
         foreach (var key in keys)
-            if (DateTime.TryParse(Text(value, key), out var parsed)) return parsed;
+        {
+            if (DateTime.TryParse(Text(value, key), out var parsed))
+            {
+                return parsed;
+            }
+        }
+
         return null;
     }
 
-    public async Task<OperationOutcome> GetInventorySummaryAsync(DateTime from, DateTime to, string groupBy, CancellationToken cancellationToken)
+    public async Task<OperationOutcome> GetInventorySummaryAsync(
+        DateTime from,
+        DateTime to,
+        string groupBy,
+        CancellationToken cancellationToken)
     {
         if (from == default || to == default || from.Date > to.Date)
-            return OperationOutcome.Invalid(new { error = new { code = "INVALID_DATE_RANGE", message = "Khoảng ngày không hợp lệ" } });
+        {
+            return OperationOutcome.Invalid(new
+            {
+                error = new
+                {
+                    code = "INVALID_DATE_RANGE",
+                    message = "Khoảng ngày không hợp lệ"
+                }
+            });
+        }
 
         var fromDate = from.Date;
         var toExclusive = to.Date.AddDays(1);
 
-        var receivedByDay = await _db.ReceivingQuantityEntries.AsNoTracking()
+        var receivedByDay = await _db.ReceivingQuantityEntries
+            .AsNoTracking()
             .Where(entry => entry.ReceivingRecord.ReceivedDate >= fromDate
                 && entry.ReceivingRecord.ReceivedDate < toExclusive)
             .GroupBy(entry => entry.ReceivingRecord.ReceivedDate.Date)
@@ -41,7 +64,8 @@ public sealed class ReportsRepository : IReportsRepository
 
         // Older receiving data predates quantity entries. Count its materialised
         // instruments only when the record has no physical-arrival entries.
-        var legacyReceivedByDay = await _db.ReceivingInstruments.AsNoTracking()
+        var legacyReceivedByDay = await _db.ReceivingInstruments
+            .AsNoTracking()
             .Where(item => item.MaterialisedInstrumentId != null
                 && !item.ReceivingRecord.QuantityEntries.Any()
                 && item.ReceivingRecord.ReceivedDate >= fromDate
@@ -51,9 +75,12 @@ public sealed class ReportsRepository : IReportsRepository
             .ToListAsync(cancellationToken);
 
         foreach (var legacy in legacyReceivedByDay)
+        {
             receivedByDay[legacy.Date] = receivedByDay.GetValueOrDefault(legacy.Date) + legacy.Count;
+        }
 
-        var outboundByDay = await _db.OutboundOrderItems.AsNoTracking()
+        var outboundByDay = await _db.OutboundOrderItems
+            .AsNoTracking()
             .Where(item => item.ReplacedByItemId == null
                 && item.OutboundOrder.Status == "Completed"
                 && item.OutboundOrder.OutboundDate >= fromDate
@@ -66,11 +93,13 @@ public sealed class ReportsRepository : IReportsRepository
         var receivedCount = receivedByDay.Values.Sum();
         var outboundCount = outboundByDay.Values.Sum();
 
-        var usedWaitingRepairCount = await _db.Instruments.AsNoTracking()
+        var usedWaitingRepairCount = await _db.Instruments
+            .AsNoTracking()
             .CountAsync(instrument => instrument.Condition == "Used"
                 && instrument.Status == "Out-for-repair", cancellationToken);
 
-        var instrumentStockGroups = await _db.Instruments.AsNoTracking()
+        var instrumentStockGroups = await _db.Instruments
+            .AsNoTracking()
             .Where(instrument => instrument.Status != "Sold"
                 && instrument.Status != "Scrapped"
                 && instrument.Status != "Lost")
@@ -79,17 +108,26 @@ public sealed class ReportsRepository : IReportsRepository
             .OrderByDescending(group => group.Count)
             .ToListAsync(cancellationToken);
 
-        var sparePartStock = await _db.SpareParts.AsNoTracking()
+        var sparePartStock = await _db.SpareParts
+            .AsNoTracking()
             .SumAsync(part => (int?)part.StockQuantity, cancellationToken) ?? 0;
 
         var stockComposition = instrumentStockGroups
             .Select(group => new { name = group.Name, count = group.Count })
             .ToList();
         if (sparePartStock > 0)
-            stockComposition.Add(new { name = "Linh kiện", count = sparePartStock });
+        {
+            stockComposition.Add(new
+            {
+                name = "Linh kiện",
+                count = sparePartStock
+            });
+        }
+
         var stockTotal = stockComposition.Sum(group => group.count);
 
-        var receivingActivities = await _db.ReceivingRecords.AsNoTracking()
+        var receivingActivities = await _db.ReceivingRecords
+            .AsNoTracking()
             .Where(record => record.ReceivedDate >= fromDate && record.ReceivedDate < toExclusive)
             .Select(record => new
             {
@@ -98,9 +136,11 @@ public sealed class ReportsRepository : IReportsRepository
                 description = (record.ContainerName ?? "Phiếu nhập kho") + " · " + record.QuantityEntries.Sum(entry => (int?)entry.Quantity).GetValueOrDefault() + " sản phẩm",
                 occurredAt = record.ReceivedDate,
                 status = record.Status
-            }).ToListAsync(cancellationToken);
+            })
+                .ToListAsync(cancellationToken);
 
-        var outboundActivities = await _db.OutboundOrders.AsNoTracking()
+        var outboundActivities = await _db.OutboundOrders
+            .AsNoTracking()
             .Where(order => order.OutboundDate >= fromDate && order.OutboundDate < toExclusive)
             .Select(order => new
             {
@@ -109,9 +149,11 @@ public sealed class ReportsRepository : IReportsRepository
                 description = order.SalesChannel + " · " + order.Items.Count(item => item.ReplacedByItemId == null) + " sản phẩm",
                 occurredAt = order.OutboundDate,
                 status = order.Status
-            }).ToListAsync(cancellationToken);
+            })
+                .ToListAsync(cancellationToken);
 
-        var repairActivities = await _db.RepairOrders.AsNoTracking()
+        var repairActivities = await _db.RepairOrders
+            .AsNoTracking()
             .Where(order => order.CreatedAt >= fromDate && order.CreatedAt < toExclusive)
             .Select(order => new
             {
@@ -120,7 +162,8 @@ public sealed class ReportsRepository : IReportsRepository
                 description = order.Instrument.Model.ModelName + " · SN " + (order.Instrument.SerialNumber ?? "—"),
                 occurredAt = order.CreatedAt,
                 status = order.Status
-            }).ToListAsync(cancellationToken);
+            })
+                .ToListAsync(cancellationToken);
 
         var repairTotal = repairActivities.Count;
         var repairCompleted = repairActivities.Count(item => item.status is "Completed" or "Đã hoàn thành");
@@ -128,13 +171,20 @@ public sealed class ReportsRepository : IReportsRepository
 
         var auditData = await _auditStore.Access(state =>
         {
-            var tasks = state.Tasks.Select(task => new { task, date = JsonDate(task, "createdAt") })
-                .Where(item => item.date >= fromDate && item.date < toExclusive).ToList();
-            var activities = tasks.Select(item => new
+            var tasks = state.Tasks
+                .Select(task => new { task, date = JsonDate(task, "createdAt") })
+                .Where(item => item.date >= fromDate && item.date < toExclusive)
+                    .ToList();
+            var activities = tasks
+                .Select(item => new
             {
-                code = Text(item.task, "id"), type = "Kiểm kê", description = Text(item.task, "title"),
-                occurredAt = item.date!.Value, status = Text(item.task, "status")
-            }).ToList();
+                code = Text(item.task, "id"),
+                type = "Kiểm kê",
+                description = Text(item.task, "title"),
+                occurredAt = item.date!.Value,
+                status = Text(item.task, "status")
+            })
+                .ToList();
             return Task.FromResult(new
             {
                 total = tasks.Count,
@@ -148,7 +198,8 @@ public sealed class ReportsRepository : IReportsRepository
             });
         });
 
-        var activities = receivingActivities.Select(item => new { item.code, item.type, item.description, item.occurredAt, item.status })
+        var activities = receivingActivities
+            .Select(item => new { item.code, item.type, item.description, item.occurredAt, item.status })
             .Concat(outboundActivities.Select(item => new { item.code, item.type, item.description, item.occurredAt, item.status }))
             .Concat(repairActivities.Select(item => new { item.code, item.type, item.description, item.occurredAt, item.status }))
             .Concat(auditData.activities.Select(item => new { item.code, item.type, item.description, item.occurredAt, item.status }))
@@ -165,10 +216,31 @@ public sealed class ReportsRepository : IReportsRepository
             usedWaitingRepairCount,
             operations = new
             {
-                inbound = new { records = receivingActivities.Count, quantity = receivedCount, completed = receivingActivities.Count(item => item.status == "Completed") },
-                outbound = new { records = outboundActivities.Count, quantity = outboundCount, completed = outboundActivities.Count(item => item.status == "Completed") },
-                repair = new { total = repairTotal, completed = repairCompleted, inProgress = repairInProgress },
-                audit = new { auditData.total, auditData.completed, auditData.pendingReview, auditData.overdue }
+                inbound = new
+                {
+                    records = receivingActivities.Count,
+                    quantity = receivedCount,
+                    completed = receivingActivities.Count(item => item.status == "Completed")
+                },
+                outbound = new
+                {
+                    records = outboundActivities.Count,
+                    quantity = outboundCount,
+                    completed = outboundActivities.Count(item => item.status == "Completed")
+                },
+                repair = new
+                {
+                    total = repairTotal,
+                    completed = repairCompleted,
+                    inProgress = repairInProgress
+                },
+                audit = new
+                {
+                    auditData.total,
+                    auditData.completed,
+                    auditData.pendingReview,
+                    auditData.overdue
+                }
             },
             activities,
             flow,
@@ -225,11 +297,20 @@ public sealed class ReportsRepository : IReportsRepository
         {
             inbound.TryGetValue(cursor, out var received);
             outbound.TryGetValue(cursor, out var shipped);
-            result.Add(new { label = $"{cursor:dd/MM}", inbound = received, outbound = shipped });
+            result.Add(new
+            {
+                label = $"{cursor:dd/MM}",
+                inbound = received,
+                outbound = shipped
+            });
         }
         return result;
     }
 
-    private static int SumRange(IReadOnlyDictionary<DateTime, int> values, DateTime from, DateTime to) =>
-        values.Where(item => item.Key >= from && item.Key <= to).Sum(item => item.Value);
+    private static int SumRange(IReadOnlyDictionary<DateTime, int> values, DateTime from, DateTime to)
+    {
+        return values
+            .Where(item => item.Key >= from && item.Key <= to)
+            .Sum(item => item.Value);
+    }
 }

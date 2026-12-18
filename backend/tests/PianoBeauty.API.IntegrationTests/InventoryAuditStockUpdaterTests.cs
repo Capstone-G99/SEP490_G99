@@ -20,25 +20,47 @@ public sealed class InventoryAuditStockUpdaterTests : IDisposable
             new SparePart { SparePartId = 2, PartCode = "P2", PartName = "Part 2", Unit = "Cái", StockQuantity = 143 });
         var quantities = new[] { 33, 44, 55, 66, 77 };
         for (var index = 0; index < quantities.Length; index++)
-            db.SparePartLots.Add(new SparePartLot { SparePartLotId = index + 1, SparePartId = index < 3 ? 1 : 2,
-                LocationId = 44, ContainerName = $"BOX-{index + 1}", ReceivedQuantity = quantities[index], RemainingQuantity = quantities[index] });
-        db.SparePartLots.Add(new SparePartLot { SparePartLotId = 6, SparePartId = 1, LocationId = 45,
-            ContainerName = "OTHER-RACK", ReceivedQuantity = 10, RemainingQuantity = 10 });
+            db.SparePartLots.Add(new SparePartLot
+            {
+                SparePartLotId = index + 1,
+                SparePartId = index < 3 ? 1 : 2,
+                LocationId = 44,
+                ContainerName = $"BOX-{index + 1}",
+                ReceivedQuantity = quantities[index],
+                RemainingQuantity = quantities[index]
+            });
+        db.SparePartLots.Add(new SparePartLot
+        {
+            SparePartLotId = 6,
+            SparePartId = 1,
+            LocationId = 45,
+            ContainerName = "OTHER-RACK",
+            ReceivedQuantity = 10,
+            RemainingQuantity = 10
+        });
         db.Accessories.Add(new Accessory { AccessoryId = 1, AccessoryCode = "A1", AccessoryName = "Bench", Unit = "Cái", StockQuantity = 60, LocationId = 43 });
         await db.SaveChangesAsync();
         var items = new JsonArray();
-        for (var index = 0; index < quantities.Length; index++) items.Add(new JsonObject
-        {
-            ["type"] = "SPARE_PART_CONTAINER", ["containerId"] = $"LOT-{index + 1}", ["locationId"] = 44,
-            ["sparePartId"] = index < 3 ? 1 : 2, ["expectedQuantity"] = quantities[index]
-        });
+        for (var index = 0; index < quantities.Length; index++)
+            items.Add(new JsonObject
+            {
+                ["type"] = "SPARE_PART_CONTAINER",
+                ["containerId"] = $"LOT-{index + 1}",
+                ["locationId"] = 44,
+                ["sparePartId"] = index < 3 ? 1 : 2,
+                ["expectedQuantity"] = quantities[index]
+            });
         items.Add(new JsonObject { ["type"] = "ACCESSORY", ["accessoryId"] = 1, ["locationId"] = 43, ["expectedQuantity"] = 60 });
-        return new JsonObject { ["id"] = "RP-STOCK", ["items"] = items,
+        return new JsonObject
+        {
+            ["id"] = "RP-STOCK",
+            ["items"] = items,
             ["containerResults"] = JsonNode.Parse("""
                 {"LOT-1":{"status":"good","actualQuantity":33},"LOT-2":{"status":"shortage","actualQuantity":33},
                  "LOT-3":{"status":"surplus","actualQuantity":66},"LOT-4":{"status":"damaged_box","actualQuantity":66},
                  "LOT-5":{"status":"lost","actualQuantity":0},"1":{"status":"shortage","actualQuantity":50}}
-                """) };
+                """)
+        };
     }
 
     [Fact]
@@ -47,9 +69,15 @@ public sealed class InventoryAuditStockUpdaterTests : IDisposable
         var report = await SeedReport();
         var application = await new InventoryAuditStockUpdater(db).Apply(TaskData, report, 7);
         db.ChangeTracker.Clear();
-        (await db.SparePartLots.OrderBy(l => l.SparePartLotId).Select(l => l.RemainingQuantity).ToListAsync())
+        (await db.SparePartLots
+            .OrderBy(l => l.SparePartLotId)
+            .Select(l => l.RemainingQuantity)
+            .ToListAsync())
             .Should().Equal(33, 33, 66, 66, 0, 10);
-        (await db.SparePartLots.OrderBy(l => l.SparePartLotId).Select(l => l.ReceivedQuantity).ToListAsync())
+        (await db.SparePartLots
+            .OrderBy(l => l.SparePartLotId)
+            .Select(l => l.ReceivedQuantity)
+            .ToListAsync())
             .Should().Equal(33, 44, 55, 66, 77, 10);
         (await db.SpareParts.FindAsync(1L))!.StockQuantity.Should().Be(142);
         (await db.SpareParts.FindAsync(2L))!.StockQuantity.Should().Be(66);
@@ -80,7 +108,10 @@ public sealed class InventoryAuditStockUpdaterTests : IDisposable
         results["LOT-5"] = new JsonObject { ["status"] = "", ["actualQuantity"] = 0 };
         results.Remove("1");
         var application = await new InventoryAuditStockUpdater(db).Apply(TaskData, report, 1);
-        (await db.SparePartLots.OrderBy(l => l.SparePartLotId).Select(l => l.RemainingQuantity).ToListAsync())
+        (await db.SparePartLots
+            .OrderBy(l => l.SparePartLotId)
+            .Select(l => l.RemainingQuantity)
+            .ToListAsync())
             .Should().Equal(33, 33, 55, 66, 77, 10);
         (await db.Accessories.FindAsync(1L))!.StockQuantity.Should().Be(60);
         JsonNode.Parse(application.ChangesJson)!.AsArray().Should().HaveCount(2);
@@ -93,7 +124,8 @@ public sealed class InventoryAuditStockUpdaterTests : IDisposable
         var updater = new InventoryAuditStockUpdater(db);
         await updater.Apply(TaskData, report, 7);
         var lot = await db.SparePartLots.FindAsync(3L);
-        lot!.RemainingQuantity -= 5; lot.Revision++;
+        lot!.RemainingQuantity -= 5;
+        lot.Revision++;
         (await db.SpareParts.FindAsync(1L))!.StockQuantity -= 5;
         await db.SaveChangesAsync();
         await updater.Apply(TaskData, report, 7);

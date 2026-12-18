@@ -10,7 +10,10 @@ public sealed class InboundFileRepository(IWebHostEnvironment environment) : IIn
         var directory = GetOriginalFileDirectory();
         var filePath = Directory.GetFiles(directory, $"{invoiceId}.*")
             .FirstOrDefault(path => !string.Equals(Path.GetExtension(path), ".name", StringComparison.OrdinalIgnoreCase));
-        if (filePath == null) return null;
+        if (filePath == null)
+        {
+            return null;
+        }
 
         var namePath = Path.Combine(directory, $"{invoiceId}.name");
         var downloadName = System.IO.File.Exists(namePath)

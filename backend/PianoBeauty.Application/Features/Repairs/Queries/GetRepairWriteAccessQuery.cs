@@ -3,7 +3,10 @@ using PianoBeauty.Application.Common.Interfaces;
 
 namespace PianoBeauty.Application.Features.Repairs.Queries;
 
-public enum RepairWriteAccess { Forbidden, Overdue, Allowed }
+public enum RepairWriteAccess
+{
+    Forbidden, Overdue, Allowed
+}
 public sealed record GetRepairWriteAccessQuery(RepairTarget Target, long Id) : IRequest<RepairWriteAccess>;
 
 public sealed class GetRepairWriteAccessQueryHandler(IRepairAccessRepository orders, ICurrentUserService actor)
@@ -14,8 +17,15 @@ public sealed class GetRepairWriteAccessQueryHandler(IRepairAccessRepository ord
         var order = await orders.FindOrderAsync(request.Target, request.Id, ct);
         // Existing detail and part writes also support legacy orders without an assignment.
         if (request.Target != RepairTarget.Order && order?.AssignmentItem == null)
+        {
             return RepairWriteAccess.Allowed;
-        if (order?.IsAssignedTo(actor.UserId) != true) return RepairWriteAccess.Forbidden;
+        }
+
+        if (order?.IsAssignedTo(actor.UserId) != true)
+        {
+            return RepairWriteAccess.Forbidden;
+        }
+
         return order.IsOverdue(DateTime.UtcNow) ? RepairWriteAccess.Overdue : RepairWriteAccess.Allowed;
     }
 }

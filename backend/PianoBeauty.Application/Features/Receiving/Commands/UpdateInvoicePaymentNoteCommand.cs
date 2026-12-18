@@ -13,7 +13,11 @@ public sealed class UpdateInvoicePaymentNoteCommandHandler(IInboundDocumentRepos
     public async Task<CommercialInvoiceDto?> Handle(UpdateInvoicePaymentNoteCommand request, CancellationToken ct)
     {
         var invoice = await store.FindInvoiceAsync(request.Id, ct);
-        if (invoice == null) return null;
+        if (invoice == null)
+        {
+            return null;
+        }
+
         invoice.PaymentNoteJson = request.Note;
         invoice.UpdatedAt = DateTime.UtcNow;
         await store.SaveAsync(ct);

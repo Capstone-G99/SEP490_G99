@@ -1,7 +1,13 @@
-import { floorCategory, isOpenFloorStorage, openFloorZoneName } from '../utils/warehouseFloorPlan.js';
+import {
+  floorCategory,
+  isOpenFloorStorage,
+  openFloorZoneName,
+} from '../utils/warehouseFloorPlan.js';
 
 const identity = (value) => {
-  const text = String(value ?? '').trim().toUpperCase();
+  const text = String(value ?? '')
+    .trim()
+    .toUpperCase();
   return ['', '—', '-', 'CHƯA CÓ'].includes(text) ? '' : text;
 };
 
@@ -12,10 +18,14 @@ const findReceivedItem = (items, instrument) => {
   const serialNumber = identity(instrument.serialNumber);
   // IDs and inventory numbers remain usable when the receipt had no serial
   // and the warehouse generated one when materialising the instrument.
-  return items.find((item) => instrumentId && identity(item.instrumentId) === instrumentId)
-    || items.find((item) => accessoryId && identity(item.accessoryId) === accessoryId)
-    || items.find((item) => inventoryNumber && identity(item.inventoryNumber) === inventoryNumber)
-    || items.find((item) => serialNumber && identity(item.serialNo || item.serialNumber) === serialNumber);
+  return (
+    items.find((item) => instrumentId && identity(item.instrumentId) === instrumentId) ||
+    items.find((item) => accessoryId && identity(item.accessoryId) === accessoryId) ||
+    items.find((item) => inventoryNumber && identity(item.inventoryNumber) === inventoryNumber) ||
+    items.find(
+      (item) => serialNumber && identity(item.serialNo || item.serialNumber) === serialNumber,
+    )
+  );
 };
 
 export const getReceivingCondition = (instrument, receiptItems = [], invoiceItems = []) => {
@@ -39,19 +49,31 @@ export const getReceivingLocation = (instrument, receiptItems = [], invoiceItems
 export const formatReceivingLocation = (item, locations = []) => {
   if (item.locationLabelAtReceiving) {
     const zone = item.locationLabelAtReceiving.split('›')[0].trim();
-    const category = item.category === 'ACCESSORY' || item.accessoryId ? 'ACCESSORY' : floorCategory({ zone });
-    return isOpenFloorStorage(category) ? openFloorZoneName({ zone }, category) : item.locationLabelAtReceiving;
+    const category =
+      item.category === 'ACCESSORY' || item.accessoryId ? 'ACCESSORY' : floorCategory({ zone });
+    return isOpenFloorStorage(category)
+      ? openFloorZoneName({ zone }, category)
+      : item.locationLabelAtReceiving;
   }
-  if (item.locationId == null) return 'Chưa ghi nhận';
+  if (item.locationId == null) {
+    return 'Chưa ghi nhận';
+  }
   const loc = locations.find((entry) => Number(entry.locationId) === Number(item.locationId));
-  if (!loc) return `Vị trí #${item.locationId}`;
-  const category = item.category === 'ACCESSORY' || item.accessoryId ? 'ACCESSORY' : floorCategory(loc);
-  if (isOpenFloorStorage(category)) return openFloorZoneName(loc, category);
-  return `${loc.zone || 'Kho'} › ${loc.aisle || 'Dãy chung'} › ${loc.rack ? 'Ô ' + loc.rack : (loc.locationName || loc.locationCode || 'Ô 01')}`;
+  if (!loc) {
+    return `Vị trí #${item.locationId}`;
+  }
+  const category =
+    item.category === 'ACCESSORY' || item.accessoryId ? 'ACCESSORY' : floorCategory(loc);
+  if (isOpenFloorStorage(category)) {
+    return openFloorZoneName(loc, category);
+  }
+  return `${loc.zone || 'Kho'} › ${loc.aisle || 'Dãy chung'} › ${loc.rack ? 'Ô ' + loc.rack : loc.locationName || loc.locationCode || 'Ô 01'}`;
 };
 
 export const snapshotReceivingLocation = (item, locations = []) => ({
   ...item,
   locationLabelAtReceiving: formatReceivingLocation(item, locations),
-  ...(Array.isArray(item.boxes) ? { boxes: item.boxes.map((box) => snapshotReceivingLocation(box, locations)) } : {}),
+  ...(Array.isArray(item.boxes)
+    ? { boxes: item.boxes.map((box) => snapshotReceivingLocation(box, locations)) }
+    : {}),
 });

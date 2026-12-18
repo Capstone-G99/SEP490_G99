@@ -40,14 +40,19 @@ import RepairHistoryModal from '../../components/repairs/RepairHistoryModal';
 import { isRepairOverdue, useRepairClock } from '../../utils/repairDeadline';
 import './RepairManagement.css';
 
-
 const MOBILE_QUERY = '(max-width: 768px)';
 const STATUS_FILTER_ID = 'repair-instrument-status-filter';
-const repairGroupKey = repair => {
-  if (repair.repairAssignmentId) return `assignment-${repair.repairAssignmentId}`;
+const repairGroupKey = (repair) => {
+  if (repair.repairAssignmentId) {
+    return `assignment-${repair.repairAssignmentId}`;
+  }
   const handoverCode = String(repair.sourceHandoverCode || '').trim();
-  if (handoverCode) return `handover-${handoverCode}`;
-  return repair.sourceOutboundOrderId ? `outbound-${repair.sourceOutboundOrderId}` : `repair-${repair.repairOrderId}`;
+  if (handoverCode) {
+    return `handover-${handoverCode}`;
+  }
+  return repair.sourceOutboundOrderId
+    ? `outbound-${repair.sourceOutboundOrderId}`
+    : `repair-${repair.repairOrderId}`;
 };
 
 const STATUS_CONFIG = {
@@ -85,7 +90,8 @@ const STATUS_OPTIONS = [
 ];
 
 const CLOSED_STATUSES = ['COMPLETED', 'CANCELLED', 'REJECTED', 'UNREPAIRABLE'];
-const technicianName = repair => repair.technicianName || repair.technicianUsername || 'Chưa phân công';
+const technicianName = (repair) =>
+  repair.technicianName || repair.technicianUsername || 'Chưa phân công';
 
 function RepairGroupCard({ group, now, onChanged, onShowHistory, onCancel, renderStatus }) {
   const [showDeadlineActions, setShowDeadlineActions] = useState(false);
@@ -93,42 +99,87 @@ function RepairGroupCard({ group, now, onChanged, onShowHistory, onCancel, rende
   const { allRepairs, visibleRepairs } = group;
   const first = allRepairs[0];
   const hasOutbound = first.sourceHandoverCode || first.sourceOutboundOrderId;
-  const code = first.repairAssignmentId ? `SC-${first.repairAssignmentId}` : `#${first.repairOrderId}`;
-  const title = hasOutbound && !first.repairAssignmentId
-    ? `Sửa chữa theo đơn xuất ${first.sourceHandoverCode || first.sourceOutboundOrderCode || `#${first.sourceOutboundOrderId}`}`
-    : `Đơn sửa chữa ${code}`;
-  const open = allRepairs.filter(repair => !CLOSED_STATUSES.includes(repair.status));
+  const code = first.repairAssignmentId
+    ? `SC-${first.repairAssignmentId}`
+    : `#${first.repairOrderId}`;
+  const title =
+    hasOutbound && !first.repairAssignmentId
+      ? `Sửa chữa theo đơn xuất ${first.sourceHandoverCode || first.sourceOutboundOrderCode || `#${first.sourceOutboundOrderId}`}`
+      : `Đơn sửa chữa ${code}`;
+  const open = allRepairs.filter((repair) => !CLOSED_STATUSES.includes(repair.status));
   const assigned = [...new Set((open.length ? open : allRepairs).map(technicianName))];
-  const overdue = open.find(repair => isRepairOverdue(repair, now));
-  const overdueLabel = overdue?.isUnassigned ? 'Chưa phân công KTV'
-    : overdue?.overdueRequestedAt ? 'Quá hạn · Chờ Owner xử lý' : 'Quá hạn · Chờ KTV gửi lý do';
-  const completed = allRepairs.filter(repair => repair.status === 'COMPLETED').length;
-  const earliest = allRepairs.reduce((oldest, repair) => Date.parse(repair.createdAt) < Date.parse(oldest.createdAt) ? repair : oldest, first);
+  const overdue = open.find((repair) => isRepairOverdue(repair, now));
+  const overdueLabel = overdue?.isUnassigned
+    ? 'Chưa phân công KTV'
+    : overdue?.overdueRequestedAt
+      ? 'Quá hạn · Chờ Owner xử lý'
+      : 'Quá hạn · Chờ KTV gửi lý do';
+  const completed = allRepairs.filter((repair) => repair.status === 'COMPLETED').length;
+  const earliest = allRepairs.reduce(
+    (oldest, repair) =>
+      Date.parse(repair.createdAt) < Date.parse(oldest.createdAt) ? repair : oldest,
+    first,
+  );
   const headingId = `repair-group-${first.repairOrderId}`;
   const contentId = `${headingId}-content`;
 
   return (
-    <article className="repair-order-group" aria-labelledby={headingId}>
+    <article
+      className="repair-order-group"
+      aria-labelledby={headingId}
+    >
       <header className="repair-order-group-header">
         <div className="repair-order-group-title">
           <h3 id={headingId}>{title}</h3>
           <span>{allRepairs.length} nhạc cụ</span>
-          {allRepairs.length > 1 && <span className="repair-order-progress">{completed}/{allRepairs.length} hoàn thành</span>}
+          {allRepairs.length > 1 && (
+            <span className="repair-order-progress">
+              {completed}/{allRepairs.length} hoàn thành</span>
+          )}
         </div>
         <div className="repair-order-group-actions">
-          {!hasOutbound && first.repairAssignmentId && open.length > 0 && open.every(repair => repair.status === 'PENDING') && (
-            <button type="button" className="repair-handover-group-link repair-icon-danger" title="Hủy đơn sửa chữa" aria-label="Hủy đơn sửa chữa" onClick={() => onCancel(first, null)}>
-              <X size={16} aria-hidden="true" />
-            </button>
-          )}
+          {!hasOutbound &&
+            first.repairAssignmentId &&
+            open.length > 0 &&
+            open.every((repair) => repair.status === 'PENDING') && (
+              <button
+                type="button"
+                className="repair-handover-group-link repair-icon-danger"
+                title="Hủy đơn sửa chữa"
+                aria-label="Hủy đơn sửa chữa"
+                onClick={() => onCancel(first, null)}
+              >
+                <X
+                  size={16}
+                  aria-hidden="true"
+                />
+              </button>
+            )}
           {(first.repairAssignmentId || allRepairs.length === 1) && (
-            <button type="button" className="repair-handover-group-link" title="Lịch sử đơn" aria-label="Lịch sử đơn" onClick={() => onShowHistory(first)}>
-              <History size={16} aria-hidden="true" />
+            <button
+              type="button"
+              className="repair-handover-group-link"
+              title="Lịch sử đơn"
+              aria-label="Lịch sử đơn"
+              onClick={() => onShowHistory(first)}
+            >
+              <History
+                size={16}
+                aria-hidden="true"
+              />
             </button>
           )}
           {hasOutbound && first.sourceOutboundOrderId && (
-            <Link className="repair-handover-group-link" title="Xem đơn xuất" aria-label="Xem đơn xuất" to={`/outbound-orders/${first.sourceOutboundOrderId}`}>
-              <ExternalLink size={16} aria-hidden="true" />
+            <Link
+              className="repair-handover-group-link"
+              title="Xem đơn xuất"
+              aria-label="Xem đơn xuất"
+              to={`/outbound-orders/${first.sourceOutboundOrderId}`}
+            >
+              <ExternalLink
+                size={16}
+                aria-hidden="true"
+              />
             </Link>
           )}
           <button
@@ -138,76 +189,184 @@ function RepairGroupCard({ group, now, onChanged, onShowHistory, onCancel, rende
             title={isCollapsed ? 'Mở rộng' : 'Thu gọn'}
             aria-label={isCollapsed ? 'Mở rộng' : 'Thu gọn'}
             aria-controls={contentId}
-            onClick={() => setIsCollapsed(current => !current)}
+            onClick={() => setIsCollapsed((current) => !current)}
           >
-            {isCollapsed
-              ? <ChevronDown size={16} aria-hidden="true" />
-              : <ChevronUp size={16} aria-hidden="true" />}
+            {isCollapsed ? (
+              <ChevronDown
+                size={16}
+                aria-hidden="true"
+              />
+            ) : (
+              <ChevronUp
+                size={16}
+                aria-hidden="true"
+              />
+            )}
           </button>
         </div>
         <dl className="repair-order-group-meta">
-          <div><dt>KTV phụ trách</dt><dd>{assigned.join(', ')}</dd></div>
-          <div><dt>Tiếp nhận</dt><dd>{formatDateTime(earliest.createdAt)}</dd></div>
-          {first.deadline && <div><dt>Hạn hoàn thành</dt><dd>{formatDateTime(first.deadline)}</dd></div>}
+          <div>
+            <dt>KTV phụ trách</dt>
+            <dd>{assigned.join(', ')}</dd>
+          </div>
+          <div>
+            <dt>Tiếp nhận</dt>
+            <dd>{formatDateTime(earliest.createdAt)}</dd>
+          </div>
+          {first.deadline && (
+            <div>
+              <dt>Hạn hoàn thành</dt>
+              <dd>{formatDateTime(first.deadline)}</dd>
+            </div>
+          )}
         </dl>
         {overdue && (
-          <details className="repair-overdue-disclosure" onToggle={event => setShowDeadlineActions(event.currentTarget.open)}>
-            <summary><AlertTriangle size={15} aria-hidden="true" /> {overdueLabel}
-              <span>{showDeadlineActions ? 'Thu gọn' : overdue.isUnassigned ? 'Phân công KTV' : 'Xử lý quá hạn'}</span>
+          <details
+            className="repair-overdue-disclosure"
+            onToggle={(event) => setShowDeadlineActions(event.currentTarget.open)}
+          >
+            <summary>
+              <AlertTriangle
+                size={15}
+                aria-hidden="true"
+              /> {overdueLabel}
+              <span>
+                {showDeadlineActions
+                  ? 'Thu gọn'
+                  : overdue.isUnassigned
+                    ? 'Phân công KTV'
+                    : 'Xử lý quá hạn'}
+              </span>
             </summary>
-            {showDeadlineActions && <RepairDeadlinePanel order={overdue} owner now={now} onChanged={onChanged} showHeading={false} />}
+            {showDeadlineActions && (
+              <RepairDeadlinePanel
+                order={overdue}
+                owner
+                now={now}
+                onChanged={onChanged}
+                showHeading={false}
+              />
+            )}
           </details>
         )}
       </header>
 
-      <div id={contentId} hidden={isCollapsed}>
-      {visibleRepairs.length < allRepairs.length && (
-        <p className="repair-order-filtered-count">Đang hiển thị {visibleRepairs.length}/{allRepairs.length} nhạc cụ theo bộ lọc</p>
-      )}
-      <div className="repair-table-wrap">
-        <table className="repair-table" role="table" aria-label={`Nhạc cụ trong ${title}`}>
-          <thead role="rowgroup">
-            <tr role="row">
-              <th scope="col">Nhạc cụ</th>
-              <th scope="col">Kỹ thuật viên</th>
-              <th scope="col">Trạng thái</th>
-              <th scope="col">Ghi chú yêu cầu</th>
-              <th scope="col" className="repair-actions-column">Thao tác</th>
-            </tr>
-          </thead>
-          <tbody role="rowgroup">
-            {visibleRepairs.map(repair => {
-              const serial = repair.serialNumber || repair.inventoryNumber || `Đàn #${repair.instrumentId}`;
-              const instrumentName = [repair.makerName, repair.modelName].filter(Boolean).join(' ');
-              const notes = getRepairRequestNotes(repair.notes);
-              return (
-                <tr className="repair-list-row" role="row" key={repair.repairOrderId}>
-                  <td role="cell" data-label="Nhạc cụ" className="repair-list-instrument">
-                    <div className="repair-instrument-cell">
-                      <strong>{instrumentName || serial}</strong>
-                      {instrumentName && <small>{repair.serialNumber ? 'Serial' : 'Mã nhạc cụ'} {serial}</small>}
-                      {allRepairs.length > 1 && <small>Hạng mục #{repair.repairOrderId}</small>}
-                      {repair.createdAt !== earliest.createdAt && <small>Tiếp nhận {formatDateTime(repair.createdAt)}</small>}
-                    </div>
-                  </td>
-                  <td role="cell" data-label="Kỹ thuật viên">{technicianName(repair)}</td>
-                  <td role="cell" data-label="Trạng thái">{renderStatus(repair)}</td>
-                  <td role="cell" data-label="Ghi chú yêu cầu" className="repair-list-notes"><span className="repair-request-notes">{notes || '—'}</span></td>
-                  <td role="cell" className="repair-list-actions"><div className="repair-row-action-buttons">
-                    <Link className="repair-action-btn" title="Xem chi tiết" aria-label={`Xem chi tiết ${serial}, hạng mục ${repair.repairOrderId}`} to={`/repair/${repair.repairOrderId}`}>
-                      <Eye size={16} aria-hidden="true" />
-                    </Link>
-                    {!hasOutbound && first.repairAssignmentId && repair.status === 'PENDING' && (
-                      <button type="button" className="repair-action-btn repair-icon-danger" title="Hủy sửa chữa đàn" onClick={() => onCancel(first, repair)}
-                        aria-label={`Hủy sửa chữa ${serial}`}><X size={16} aria-hidden="true" /></button>
-                    )}
-                  </div></td>
-                </tr>
-              );
-            })}
-          </tbody>
-        </table>
-      </div>
+      <div
+        id={contentId}
+        hidden={isCollapsed}
+      >
+        {visibleRepairs.length < allRepairs.length && (
+          <p className="repair-order-filtered-count">Đang hiển thị {visibleRepairs.length}/{allRepairs.length} nhạc cụ theo bộ lọc</p>
+        )}
+        <div className="repair-table-wrap">
+          <table
+            className="repair-table"
+            role="table"
+            aria-label={`Nhạc cụ trong ${title}`}
+          >
+            <thead role="rowgroup">
+              <tr role="row">
+                <th scope="col">Nhạc cụ</th>
+                <th scope="col">Kỹ thuật viên</th>
+                <th scope="col">Trạng thái</th>
+                <th scope="col">Ghi chú yêu cầu</th>
+                <th
+                  scope="col"
+                  className="repair-actions-column"
+                >Thao tác</th>
+              </tr>
+            </thead>
+            <tbody role="rowgroup">
+              {visibleRepairs.map((repair) => {
+                const serial =
+                  repair.serialNumber || repair.inventoryNumber || `Đàn #${repair.instrumentId}`;
+                const instrumentName = [repair.makerName, repair.modelName]
+                  .filter(Boolean)
+                  .join(' ');
+                const notes = getRepairRequestNotes(repair.notes);
+                return (
+                  <tr
+                    className="repair-list-row"
+                    role="row"
+                    key={repair.repairOrderId}
+                  >
+                    <td
+                      role="cell"
+                      data-label="Nhạc cụ"
+                      className="repair-list-instrument"
+                    >
+                      <div className="repair-instrument-cell">
+                        <strong>{instrumentName || serial}</strong>
+                        {instrumentName && (
+                          <small>
+                            {repair.serialNumber ? 'Serial' : 'Mã nhạc cụ'} {serial}
+                          </small>
+                        )}
+                        {allRepairs.length > 1 && <small>Hạng mục #{repair.repairOrderId}</small>}
+                        {repair.createdAt !== earliest.createdAt && (
+                          <small>Tiếp nhận {formatDateTime(repair.createdAt)}</small>
+                        )}
+                      </div>
+                    </td>
+                    <td
+                      role="cell"
+                      data-label="Kỹ thuật viên"
+                    >
+                      {technicianName(repair)}
+                    </td>
+                    <td
+                      role="cell"
+                      data-label="Trạng thái"
+                    >
+                      {renderStatus(repair)}
+                    </td>
+                    <td
+                      role="cell"
+                      data-label="Ghi chú yêu cầu"
+                      className="repair-list-notes"
+                    >
+                      <span className="repair-request-notes">{notes || '—'}</span>
+                    </td>
+                    <td
+                      role="cell"
+                      className="repair-list-actions"
+                    >
+                      <div className="repair-row-action-buttons">
+                        <Link
+                          className="repair-action-btn"
+                          title="Xem chi tiết"
+                          aria-label={`Xem chi tiết ${serial}, hạng mục ${repair.repairOrderId}`}
+                          to={`/repair/${repair.repairOrderId}`}
+                        >
+                          <Eye
+                            size={16}
+                            aria-hidden="true"
+                          />
+                        </Link>
+                        {!hasOutbound &&
+                          first.repairAssignmentId &&
+                          repair.status === 'PENDING' && (
+                            <button
+                              type="button"
+                              className="repair-action-btn repair-icon-danger"
+                              title="Hủy sửa chữa đàn"
+                              onClick={() => onCancel(first, repair)}
+                              aria-label={`Hủy sửa chữa ${serial}`}
+                            >
+                              <X
+                                size={16}
+                                aria-hidden="true"
+                              />
+                            </button>
+                          )}
+                      </div>
+                    </td>
+                  </tr>
+                );
+              })}
+            </tbody>
+          </table>
+        </div>
       </div>
     </article>
   );
@@ -275,10 +434,16 @@ export default function RepairManagement() {
         instrumentModelService.getAll({ page: 1, pageSize: 1000 }).catch(() => ({ items: [] })),
         brandService.getAll({ page: 1, pageSize: 1000 }).catch(() => ({ items: [] })),
       ]);
-      const instrumentList = Array.isArray(instruments) ? instruments : (instruments?.items || []);
-      const modelList = Array.isArray(modelsResponse) ? modelsResponse : (modelsResponse?.items || []);
-      const brandList = Array.isArray(brandsResponse) ? brandsResponse : (brandsResponse?.items || []);
-      const instrumentById = new Map(instrumentList.map((item) => [String(item.instrumentId), item]));
+      const instrumentList = Array.isArray(instruments) ? instruments : instruments?.items || [];
+      const modelList = Array.isArray(modelsResponse)
+        ? modelsResponse
+        : modelsResponse?.items || [];
+      const brandList = Array.isArray(brandsResponse)
+        ? brandsResponse
+        : brandsResponse?.items || [];
+      const instrumentById = new Map(
+        instrumentList.map((item) => [String(item.instrumentId), item]),
+      );
       const modelById = new Map(modelList.map((item) => [String(item.modelId), item]));
       const brandById = new Map(brandList.map((item) => [String(item.brandId), item]));
 
@@ -289,7 +454,12 @@ export default function RepairManagement() {
         return {
           ...repair,
           modelName: repair.modelName || instrument?.modelName || model?.modelName || null,
-          makerName: repair.makerName || instrument?.makerName || instrument?.brandName || maker?.brandName || null,
+          makerName:
+            repair.makerName ||
+            instrument?.makerName ||
+            instrument?.brandName ||
+            maker?.brandName ||
+            null,
         };
       });
       setRepairs(enrichedRepairs);
@@ -301,7 +471,9 @@ export default function RepairManagement() {
   }, []);
 
   useEffect(() => {
-    if (role && !isOwner) return;
+    if (role && !isOwner) {
+      return;
+    }
     loadRepairs();
   }, [role, isOwner, loadRepairs]);
 
@@ -330,15 +502,30 @@ export default function RepairManagement() {
   const formatDate = (value) => formatDateTime(value);
 
   const handleCancel = async (first, repair) => {
-    const reason = await modal.prompt({ title: repair ? 'Hủy sửa chữa đàn' : 'Hủy đơn sửa chữa',
-      message: repair ? 'Nhập lý do hủy sửa chữa nhạc cụ này.' : 'Nhập lý do hủy tất cả nhạc cụ đang chờ kiểm định trong phiếu.',
-      placeholder: 'Lý do hủy...', required: true, confirmText: 'Xác nhận hủy', variant: 'danger' });
-    if (!reason?.trim()) return;
+    const reason = await modal.prompt({
+      title: repair ? 'Hủy sửa chữa đàn' : 'Hủy đơn sửa chữa',
+      message: repair
+        ? 'Nhập lý do hủy sửa chữa nhạc cụ này.'
+        : 'Nhập lý do hủy tất cả nhạc cụ đang chờ kiểm định trong phiếu.',
+      placeholder: 'Lý do hủy...',
+      required: true,
+      confirmText: 'Xác nhận hủy',
+      variant: 'danger',
+    });
+    if (!reason?.trim()) {
+      return;
+    }
     try {
-      await repairService.cancelAssignment(first.repairAssignmentId, reason.trim(), repair?.repairOrderId ?? null);
+      await repairService.cancelAssignment(
+        first.repairAssignmentId,
+        reason.trim(),
+        repair?.repairOrderId ?? null,
+      );
       await loadRepairs();
     } catch (error) {
-      await modal.alert(apiErrorMessage(error, 'Không thể hủy sửa chữa.'), 'Không thể hủy', { variant: 'danger' });
+      await modal.alert(apiErrorMessage(error, 'Không thể hủy sửa chữa.'), 'Không thể hủy', {
+        variant: 'danger',
+      });
     }
   };
 
@@ -355,29 +542,45 @@ export default function RepairManagement() {
 
   const formatRepairStatus = (repair) => (
     <span style={{ display: 'inline-flex', flexWrap: 'wrap', gap: 6 }}>
-      {repair.isSourceCancelled && !['CANCELLED', 'UNREPAIRABLE'].includes(repair.status) && formatStatusPill('CANCELLED')}
+      {repair.isSourceCancelled &&
+        !['CANCELLED', 'UNREPAIRABLE'].includes(repair.status) &&
+        formatStatusPill('CANCELLED')}
       {formatStatusPill(getRepairDisplayStatus(repair))}
-      {repair.isSourceCancelled && repair.canContinueAfterCancellation
-        && !['COMPLETED', 'CANCELLED', 'UNREPAIRABLE'].includes(repair.status) && (
-          <span className="repair-status-pill in_progress"><Wrench size={12} /> Tiếp tục sửa</span>
+      {repair.isSourceCancelled &&
+        repair.canContinueAfterCancellation &&
+        !['COMPLETED', 'CANCELLED', 'UNREPAIRABLE'].includes(repair.status) && (
+          <span className="repair-status-pill in_progress">
+            <Wrench size={12} /> Tiếp tục sửa</span>
         )}
     </span>
   );
 
-  const overdueRepairs = useMemo(() => repairs.filter(repair => isRepairOverdue(repair, now)), [repairs, now]);
+  const overdueRepairs = useMemo(
+    () => repairs.filter((repair) => isRepairOverdue(repair, now)),
+    [repairs, now],
+  );
   const filteredRepairs = useMemo(() => {
     const term = search.trim().toLowerCase().replace(/^#/, '');
-    return repairs.filter(repair => {
-      const matchesStatus = statusFilter === 'ALL' || (statusFilter === 'OVERDUE'
-        ? overdueRepairs.includes(repair) : getRepairDisplayStatus(repair) === statusFilter);
-      const matchesCode = !term || [String(repair.repairOrderId || ''),
-        repair.repairAssignmentId ? `sc-${repair.repairAssignmentId}` : '',
-        repair.repairAssignmentId ? String(repair.repairAssignmentId) : '',
-        repair.sourceHandoverCode || '', repair.sourceOutboundOrderCode || '',
-        repair.sourceOutboundOrderId ? String(repair.sourceOutboundOrderId) : '']
-        .some(code => code.toLowerCase().includes(term));
+    return repairs.filter((repair) => {
+      const matchesStatus =
+        statusFilter === 'ALL' ||
+        (statusFilter === 'OVERDUE'
+          ? overdueRepairs.includes(repair)
+          : getRepairDisplayStatus(repair) === statusFilter);
+      const matchesCode =
+        !term ||
+        [
+          String(repair.repairOrderId || ''),
+          repair.repairAssignmentId ? `sc-${repair.repairAssignmentId}` : '',
+          repair.repairAssignmentId ? String(repair.repairAssignmentId) : '',
+          repair.sourceHandoverCode || '',
+          repair.sourceOutboundOrderCode || '',
+          repair.sourceOutboundOrderId ? String(repair.sourceOutboundOrderId) : '',
+        ].some((code) => code.toLowerCase().includes(term));
       const outbound = Boolean(repair.sourceOutboundOrderId || repair.sourceHandoverCode);
-      const matchesSource = sourceFilter === 'ALL' || (sourceFilter === 'OUTBOUND' ? outbound : !outbound && !!repair.repairAssignmentId);
+      const matchesSource =
+        sourceFilter === 'ALL' ||
+        (sourceFilter === 'OUTBOUND' ? outbound : !outbound && !!repair.repairAssignmentId);
       return matchesStatus && matchesCode && matchesSource;
     });
   }, [repairs, overdueRepairs, statusFilter, sourceFilter, search]);
@@ -397,12 +600,16 @@ export default function RepairManagement() {
     const groups = new Map();
     for (const repair of repairs) {
       const key = repairGroupKey(repair);
-      if (!groups.has(key)) groups.set(key, { key, allRepairs: [], visibleRepairs: [] });
+      if (!groups.has(key)) {
+        groups.set(key, { key, allRepairs: [], visibleRepairs: [] });
+      }
       const group = groups.get(key);
       group.allRepairs.push(repair);
-      if (visible.has(repair)) group.visibleRepairs.push(repair);
+      if (visible.has(repair)) {
+        group.visibleRepairs.push(repair);
+      }
     }
-    return [...groups.values()].filter(group => group.visibleRepairs.length > 0);
+    return [...groups.values()].filter((group) => group.visibleRepairs.length > 0);
   }, [repairs, filteredRepairs]);
 
   const totalPages = Math.max(1, Math.ceil(groupedRepairs.length / GROUPS_PER_PAGE));
@@ -415,7 +622,9 @@ export default function RepairManagement() {
   }, [statusFilter, sourceFilter, search]);
 
   useEffect(() => {
-    if (page > totalPages) setPage(totalPages);
+    if (page > totalPages) {
+      setPage(totalPages);
+    }
   }, [page, totalPages]);
 
   if (role && !isOwner) {
@@ -428,7 +637,6 @@ export default function RepairManagement() {
       <main className="personnel-main repair-page">
         <Header />
         <div className="repair-content">
-
           {/* Heading */}
           <header className="repair-heading">
             <div>
@@ -479,7 +687,10 @@ export default function RepairManagement() {
                 <p className="repair-linked-message">Đang tải chi tiết đơn sửa chữa...</p>
               )}
               {linkedOrderError && (
-                <p className="repair-linked-error" role="alert">
+                <p
+                  className="repair-linked-error"
+                  role="alert"
+                >
                   {linkedOrderError}
                 </p>
               )}
@@ -488,7 +699,11 @@ export default function RepairManagement() {
                   <div className="repair-linked-grid">
                     <div>
                       <span>Nhạc cụ (Serial)</span>
-                      <strong>{linkedOrder.serialNumber || linkedOrder.inventoryNumber || `#${linkedOrder.instrumentId}`}</strong>
+                      <strong>
+                        {linkedOrder.serialNumber ||
+                          linkedOrder.inventoryNumber ||
+                          `#${linkedOrder.instrumentId}`}
+                      </strong>
                       {linkedOrder.serialNumber && linkedOrder.inventoryNumber && (
                         <div style={{ fontSize: '11px', color: '#64748b' }}>
                           Mã định danh: {linkedOrder.inventoryNumber}
@@ -497,7 +712,11 @@ export default function RepairManagement() {
                     </div>
                     <div>
                       <span>Kỹ thuật viên phụ trách</span>
-                      <strong>{linkedOrder.technicianName || linkedOrder.technicianUsername || 'Chưa phân công'}</strong>
+                      <strong>
+                        {linkedOrder.technicianName ||
+                          linkedOrder.technicianUsername ||
+                          'Chưa phân công'}
+                      </strong>
                     </div>
                     <div>
                       <span>Trạng thái đơn</span>
@@ -544,40 +763,83 @@ export default function RepairManagement() {
             </div>
           )}
 
-          <section className="repair-card" aria-labelledby="repair-list-title" aria-busy={repairsLoading}>
+          <section
+            className="repair-card"
+            aria-labelledby="repair-list-title"
+            aria-busy={repairsLoading}
+          >
             <div className="repair-toolbar">
               <div className="repair-toolbar-heading">
                 <div className="repair-toolbar-title">
-                  <span className="repair-toolbar-icon"><ClipboardList size={17} aria-hidden="true" /></span>
+                  <span className="repair-toolbar-icon">
+                    <ClipboardList
+                      size={17}
+                      aria-hidden="true"
+                    />
+                  </span>
                   <h2 id="repair-list-title">Danh sách đơn sửa chữa</h2>
                 </div>
                 <div className="repair-toolbar-actions">
                   <label className="repair-code-search">
-                    <Search size={16} aria-hidden="true" />
-                    <input type="search" value={search} onChange={event => setSearch(event.target.value)}
-                      placeholder="Tìm mã sửa chữa, đơn xuất" aria-label="Tìm mã phiếu sửa chữa hoặc đơn xuất" />
+                    <Search
+                      size={16}
+                      aria-hidden="true"
+                    />
+                    <input
+                      type="search"
+                      value={search}
+                      onChange={(event) => setSearch(event.target.value)}
+                      placeholder="Tìm mã sửa chữa, đơn xuất"
+                      aria-label="Tìm mã phiếu sửa chữa hoặc đơn xuất"
+                    />
                   </label>
                   <div className="repair-status-filter">
-                    <label className="repair-filter-label" htmlFor="repair-source-filter">Nguồn đơn sửa</label>
-                    <select id="repair-source-filter" value={sourceFilter} onChange={event => setSourceFilter(event.target.value)}>
+                    <label
+                      className="repair-filter-label"
+                      htmlFor="repair-source-filter"
+                    >Nguồn đơn sửa</label>
+                    <select
+                      id="repair-source-filter"
+                      value={sourceFilter}
+                      onChange={(event) => setSourceFilter(event.target.value)}
+                    >
                       <option value="ALL">Tất cả nguồn đơn</option>
                       <option value="OWNER">Sửa chữa nội bộ</option>
                       <option value="OUTBOUND">Theo đơn xuất</option>
                     </select>
                   </div>
                   <div className="repair-status-filter">
-                    <label className="repair-filter-label" htmlFor={STATUS_FILTER_ID}>Trạng thái nhạc cụ</label>
-                    {isMobile ? <MobileSelect id={STATUS_FILTER_ID} label="Trạng thái nhạc cụ"
-                      value={statusFilter} onChange={setStatusFilter}
-                      options={STATUS_OPTIONS.map(({ value, label }) => ({ value,
-                        label: `${label} (${value === 'ALL' ? repairs.length : (statusCounts.get(value) ?? 0)})`,
-                      }))} /> : <select id={STATUS_FILTER_ID} value={statusFilter} onChange={(event) => setStatusFilter(event.target.value)}>
-                      {STATUS_OPTIONS.map(({ value, label }) => (
-                        <option key={value} value={value}>
-                          {label} ({value === 'ALL' ? repairs.length : (statusCounts.get(value) ?? 0)})
+                    <label
+                      className="repair-filter-label"
+                      htmlFor={STATUS_FILTER_ID}
+                    >Trạng thái nhạc cụ</label>
+                    {isMobile ? (
+                      <MobileSelect
+                        id={STATUS_FILTER_ID}
+                        label="Trạng thái nhạc cụ"
+                        value={statusFilter}
+                        onChange={setStatusFilter}
+                        options={STATUS_OPTIONS.map(({ value, label }) => ({
+                          value,
+                          label: `${label} (${value === 'ALL' ? repairs.length : (statusCounts.get(value) ?? 0)})`,
+                        }))}
+                      />
+                    ) : (
+                      <select
+                        id={STATUS_FILTER_ID}
+                        value={statusFilter}
+                        onChange={(event) => setStatusFilter(event.target.value)}
+                      >
+                        {STATUS_OPTIONS.map(({ value, label }) => (
+                          <option
+                            key={value}
+                            value={value}
+                          >
+                            {label} ({value === 'ALL' ? repairs.length : (statusCounts.get(value) ?? 0)})
                         </option>
-                      ))}
-                    </select>}
+                        ))}
+                      </select>
+                    )}
                   </div>
                   <span className="repair-toolbar-counter">
                     <strong>{groupedRepairs.length}</strong> đơn/nhóm · {filteredRepairs.length} nhạc cụ
@@ -590,29 +852,59 @@ export default function RepairManagement() {
               {repairsLoading ? (
                 <UnifiedLoading message="Đang tải danh sách đơn sửa chữa..." />
               ) : pagedRepairGroups.length === 0 ? (
-                !repairsError && <div className="repair-empty"><PackageOpen size={36} aria-hidden="true" />
-                  <p>Không tìm thấy đơn sửa chữa phù hợp.</p></div>
-              ) : pagedRepairGroups.map(group => (
-                <RepairGroupCard key={group.key} group={group} now={now} onChanged={loadRepairs}
-                  onShowHistory={setHistoryOrder} onCancel={handleCancel} renderStatus={formatRepairStatus} />
-              ))}
+                !repairsError && (
+                  <div className="repair-empty">
+                    <PackageOpen
+                      size={36}
+                      aria-hidden="true"
+                    />
+                    <p>Không tìm thấy đơn sửa chữa phù hợp.</p>
+                  </div>
+                )
+              ) : (
+                pagedRepairGroups.map((group) => (
+                  <RepairGroupCard
+                    key={group.key}
+                    group={group}
+                    now={now}
+                    onChanged={loadRepairs}
+                    onShowHistory={setHistoryOrder}
+                    onCancel={handleCancel}
+                    renderStatus={formatRepairStatus}
+                  />
+                ))
+              )}
             </div>
 
             {/* Pagination */}
             {!repairsLoading && filteredRepairs.length > 0 && (
               <footer className="repair-pagination">
-                <PaginationSummary count={Math.min(GROUPS_PER_PAGE, Math.max(0, groupedRepairs.length - (page - 1) * GROUPS_PER_PAGE))} total={groupedRepairs.length} label="đơn sửa chữa" />
+                <PaginationSummary
+                  count={Math.min(
+                    GROUPS_PER_PAGE,
+                    Math.max(0, groupedRepairs.length - (page - 1) * GROUPS_PER_PAGE),
+                  )}
+                  total={groupedRepairs.length}
+                  label="đơn sửa chữa"
+                />
 
-                <Pagination page={page} totalPages={totalPages} onChange={setPage} />
+                <Pagination
+                  page={page}
+                  totalPages={totalPages}
+                  onChange={setPage}
+                />
               </footer>
             )}
-
           </section>
-
         </div>
       </main>
-      {historyOrder && <RepairHistoryModal repairOrderId={historyOrder.repairOrderId}
-        repairAssignmentId={historyOrder.repairAssignmentId} onClose={() => setHistoryOrder(null)} />}
+      {historyOrder && (
+        <RepairHistoryModal
+          repairOrderId={historyOrder.repairOrderId}
+          repairAssignmentId={historyOrder.repairAssignmentId}
+          onClose={() => setHistoryOrder(null)}
+        />
+      )}
     </div>
   );
 }

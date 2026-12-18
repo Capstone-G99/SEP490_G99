@@ -34,7 +34,11 @@ public class DecideQuantityDiscrepancyTests
     [InlineData("RequestSupplement", "SupplementRequired", "WaitingSupplemental")] // UT-DIS-019
     public async Task ManagerDecision_UpdatesReportRecordAndPurchaseOrder(string decision, string reportStatus, string receivingStatus)
     {
-        var result = await _handler.Handle(new(1, new() { Decision = decision, Notes = " " }), default);
+        var result = await _handler.Handle(new(1, new()
+        {
+            Decision = decision,
+            Notes = " "
+        }), default);
         result.StatusCode.Should().Be(200);
         result.Data!.Status.Should().Be(reportStatus);
         result.Data.DecisionNotes.Should().BeNull();
@@ -63,13 +67,24 @@ public class DecideQuantityDiscrepancyTests
     [InlineData(true, 1, "PendingManager", 999, 10, "AcceptActual", 404)] // UT-DIS-024
     [InlineData(true, 1, "PendingManager", 5, 999, "AcceptActual", 404)] // UT-DIS-025
     [InlineData(true, 1, "PendingManager", 5, 10, "Reject", 400)] // UT-DIS-026
-    public async Task InvalidDecisionContext_DoesNotSave(bool loggedIn, int id, string status, int recordId, int batchId, string decision, int code)
+    public async Task InvalidDecisionContext_DoesNotSave(
+        bool loggedIn,
+        int id,
+        string status,
+        int recordId,
+        int batchId,
+        string decision,
+        int code)
     {
-        if (!loggedIn) _user.SetupGet(u => u.UserId).Returns((long?)null);
+        if (!loggedIn)
+            _user.SetupGet(u => u.UserId).Returns((long?)null);
         _report.Status = status;
         _report.ReceivingRecordId = recordId;
         _report.BatchId = batchId;
-        var result = await _handler.Handle(new(id, new() { Decision = decision }), default);
+        var result = await _handler.Handle(new(id, new()
+        {
+            Decision = decision
+        }), default);
         result.StatusCode.Should().Be(code);
         _report.Status.Should().Be(status);
         _reports.Verify(r => r.UpdateAsync(It.IsAny<DiscrepancyReport>(), default), Times.Never);
@@ -79,7 +94,10 @@ public class DecideQuantityDiscrepancyTests
     public async Task MatchedQuantities_CannotCreateSupplement()
     {
         _record.QuantityEntries.Add(new ReceivingQuantityEntry { BatchItemId = 3, Quantity = 5 });
-        var result = await _handler.Handle(new(1, new() { Decision = "RequestSupplement" }), default);
+        var result = await _handler.Handle(new(1, new()
+        {
+            Decision = "RequestSupplement"
+        }), default);
         result.StatusCode.Should().Be(409);
         _report.Status.Should().Be("PendingManager");
         _batches.Verify(r => r.AddAsync(It.IsAny<Batch>()), Times.Never);
@@ -90,9 +108,17 @@ public class DecideQuantityDiscrepancyTests
     [InlineData(1, "AcceptActual", 2000, null)] // UT-DIS-028
     [InlineData(1, "AcceptActual", 2001, "Dto.Notes")] // UT-DIS-029
     [InlineData(0, "AcceptActual", 0, "ReportId")] // UT-DIS-036
-    public async Task DecisionRequest_ValidatesIdDecisionAndNotes(int id, string decision, int length, string? field)
+    public async Task DecisionRequest_ValidatesIdDecisionAndNotes(
+        int id,
+        string decision,
+        int length,
+        string? field)
     {
-        var command = new DecideQuantityDiscrepancyCommand(id, new() { Decision = decision, Notes = new string('N', length) });
+        var command = new DecideQuantityDiscrepancyCommand(id, new()
+        {
+            Decision = decision,
+            Notes = new string('N', length)
+        });
         var validation = new DecideQuantityDiscrepancyCommandValidator().Validate(command);
         if (field != null)
         {

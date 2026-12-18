@@ -32,7 +32,10 @@ public static class RepairAssignmentSchema
 
     public static async Task EnsureAsync(PianoBeautyDbContext db)
     {
-        if (!db.Database.IsRelational()) return;
+        if (!db.Database.IsRelational())
+        {
+            return;
+        }
 
         await db.Database.ExecuteSqlRawAsync(AssignmentsSql);
         await db.Database.ExecuteSqlRawAsync(ItemsSql);
@@ -43,7 +46,9 @@ public static class RepairAssignmentSchema
             await using var command = db.Database.GetDbConnection().CreateCommand();
             command.CommandText = UnassignedColumnQuery;
             if (Convert.ToInt64(await command.ExecuteScalarAsync()) == 0)
+            {
                 await db.Database.ExecuteSqlRawAsync(AddUnassignedColumnSql);
+            }
         }
         finally
         {

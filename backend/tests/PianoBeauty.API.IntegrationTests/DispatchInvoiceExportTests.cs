@@ -15,12 +15,19 @@ public partial class BusinessOperationsTests
     [Theory]
     [InlineData("8", "0001234567", "8", null, "38")]
     [InlineData("7.25", "000123456789", "-3", "7.25", "34.44")]
-    public async Task DispatchInvoiceExport_FillsTemplateUsingOnlyShippedProducts(string taxRate, string buyerIdentifier,
-        string expectedTaxCode, string? expectedOtherTax, string expectedFirstLineTax)
+    public async Task DispatchInvoiceExport_FillsTemplateUsingOnlyShippedProducts(
+        string taxRate,
+        string buyerIdentifier,
+        string expectedTaxCode,
+            string? expectedOtherTax,
+            string expectedFirstLineTax)
     {
         await using var db = Database();
         var id = await SeedDispatch(db, "PendingDispatch", "New", "Used", "New");
-        var dispatch = await db.DispatchOrders.Include(d => d.OutboundOrder).ThenInclude(o => o.Items).SingleAsync();
+        var dispatch = await db.DispatchOrders
+            .Include(d => d.OutboundOrder)
+            .ThenInclude(o => o.Items)
+            .SingleAsync();
         var order = dispatch.OutboundOrder;
         var items = order.Items.OrderBy(item => item.OutboundOrderItemId).ToArray();
         items[1].Notes = "[REMOVED_FROM_HANDOVER]";
@@ -34,14 +41,21 @@ public partial class BusinessOperationsTests
         });
         order.WorkflowData = OrderHandoverDeliveryInfo.Write($"[ACCESSORY_ITEMS:{accessoryRows}:ACCESSORY_ITEMS]", new()
         {
-            RecipientName = "Khách thử", CompanyName = "Công ty thử", RecipientPhone = "0912345678",
-            RecipientAddress = "18 Đường thử", TaxOrCccd = buyerIdentifier, RecipientEmail = "buyer@example.test",
+            RecipientName = "Khách thử",
+            CompanyName = "Công ty thử",
+            RecipientPhone = "0912345678",
+            RecipientAddress = "18 Đường thử",
+            TaxOrCccd = buyerIdentifier,
+            RecipientEmail = "buyer@example.test",
             DeliveryNotes = "=Số cổng 2",
         });
         OutboundOrderPaymentDetailsMapping.Apply(order, new()
         {
-            PaymentMethod = "BankTransfer", CustomerBankAccountNumber = "0010123456", CustomerBankName = "ACB",
-            TaxRate = decimal.Parse(taxRate, CultureInfo.InvariantCulture), DiscountRate = 5,
+            PaymentMethod = "BankTransfer",
+            CustomerBankAccountNumber = "0010123456",
+            CustomerBankName = "ACB",
+            TaxRate = decimal.Parse(taxRate, CultureInfo.InvariantCulture),
+            DiscountRate = 5,
         });
         await Save(db);
         var controller = As(DispatchControllerFactory.Create(db, new Actor(1)), "SALE_STAFF");
@@ -60,8 +74,11 @@ public partial class BusinessOperationsTests
         var guide = ReadWorkbookXml(archive, "xl/worksheets/sheet2.xml");
         var book = ReadWorkbookXml(archive, "xl/workbook.xml");
         XNamespace sheet = "http://schemas.openxmlformats.org/spreadsheetml/2006/main";
-        book.Descendants(sheet + "sheet").Select(element => (string?)element.Attribute("name"))
-            .Should().Equal("Hóa đơn", "Nghiệp vụ", "Mã quốc gia");
+        book
+            .Descendants(sheet + "sheet")
+            .Select(element => (string?)element.Attribute("name"))
+            .Should()
+                .Equal("Hóa đơn", "Nghiệp vụ", "Mã quốc gia");
         invoice.Descendants(sheet + "row").Should().HaveCount(2);
         InvoiceCell(invoice, "A2").Should().Be("DISPATCH-FLOW");
         InvoiceCell(invoice, "B2").Should().Be("20/11/2026");
@@ -127,11 +144,13 @@ public partial class BusinessOperationsTests
         dispatch.DispatchedAt = DateTime.UtcNow;
         dispatch.OutboundOrder.WorkflowData = OrderHandoverDeliveryInfo.Write(null, new()
         {
-            RecipientName = "Khách thử", RecipientAddress = "18 Đường thử",
+            RecipientName = "Khách thử",
+            RecipientAddress = "18 Đường thử",
         });
         OutboundOrderPaymentDetailsMapping.Apply(dispatch.OutboundOrder, new()
         {
-            PaymentMethod = "Cash", TaxRate = 8,
+            PaymentMethod = "Cash",
+            TaxRate = 8,
             DiscountRate = discountRate is null ? null : decimal.Parse(discountRate, CultureInfo.InvariantCulture),
         });
         await Save(db);
@@ -155,7 +174,8 @@ public partial class BusinessOperationsTests
         dispatch.DispatchedAt = DateTime.UtcNow;
         dispatch.OutboundOrder.WorkflowData = OrderHandoverDeliveryInfo.Write(null, new()
         {
-            RecipientName = "Khách", RecipientAddress = "Địa chỉ",
+            RecipientName = "Khách",
+            RecipientAddress = "Địa chỉ",
         });
         await Save(db);
         (await As(DispatchControllerFactory.Create(db, new Actor(1)), "BUSINESS_OWNER").ExportInvoice(id, default))

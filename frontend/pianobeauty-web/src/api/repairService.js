@@ -13,12 +13,16 @@ const repairService = {
   },
 
   async getHistory(repairOrderId) {
-    const { data } = await axiosClient.get(`${API_ENDPOINTS.repairOrders}/${repairOrderId}/history`);
+    const { data } = await axiosClient.get(
+      `${API_ENDPOINTS.repairOrders}/${repairOrderId}/history`,
+    );
     return data;
   },
 
   async getAssignmentHistory(assignmentId) {
-    const { data } = await axiosClient.get(`${API_ENDPOINTS.repairOrders}/assignments/${assignmentId}/history`);
+    const { data } = await axiosClient.get(
+      `${API_ENDPOINTS.repairOrders}/assignments/${assignmentId}/history`,
+    );
     return data;
   },
 
@@ -33,32 +37,50 @@ const repairService = {
   },
 
   async cancelAssignment(assignmentId, reason, repairOrderId = null) {
-    const { data } = await axiosClient.post(`${API_ENDPOINTS.repairOrders}/assignments/${assignmentId}/cancel`, { reason, repairOrderId });
+    const { data } = await axiosClient.post(
+      `${API_ENDPOINTS.repairOrders}/assignments/${assignmentId}/cancel`,
+      { reason, repairOrderId },
+    );
     return data;
   },
 
   async requestOverdue(assignmentId, reason) {
-    const { data } = await axiosClient.post(`${API_ENDPOINTS.repairOrders}/assignments/${assignmentId}/overdue-request`, { reason });
+    const { data } = await axiosClient.post(
+      `${API_ENDPOINTS.repairOrders}/assignments/${assignmentId}/overdue-request`,
+      { reason },
+    );
     return data;
   },
 
   async resolveOverdue(assignmentId, payload) {
-    const { data } = await axiosClient.post(`${API_ENDPOINTS.repairOrders}/assignments/${assignmentId}/overdue-resolution`, payload);
+    const { data } = await axiosClient.post(
+      `${API_ENDPOINTS.repairOrders}/assignments/${assignmentId}/overdue-resolution`,
+      payload,
+    );
     return data;
   },
 
   async updateOrder(repairOrderId, payload) {
-    const { data } = await axiosClient.put(`${API_ENDPOINTS.repairOrders}/${repairOrderId}`, payload);
+    const { data } = await axiosClient.put(
+      `${API_ENDPOINTS.repairOrders}/${repairOrderId}`,
+      payload,
+    );
     return data;
   },
 
   async completeOrder(repairOrderId, payload = {}) {
-    const { data } = await axiosClient.post(`${API_ENDPOINTS.repairOrders}/${repairOrderId}/complete`, payload);
+    const { data } = await axiosClient.post(
+      `${API_ENDPOINTS.repairOrders}/${repairOrderId}/complete`,
+      payload,
+    );
     return data;
   },
 
   async submitRepairableReport(repairOrderId, payload) {
-    const { data } = await axiosClient.post(`${API_ENDPOINTS.repairOrders}/${repairOrderId}/repairable-report`, payload);
+    const { data } = await axiosClient.post(
+      `${API_ENDPOINTS.repairOrders}/${repairOrderId}/repairable-report`,
+      payload,
+    );
     return data;
   },
 
@@ -83,12 +105,16 @@ const repairService = {
   },
 
   async getCostByInstrument(instrumentId) {
-    const { data } = await axiosClient.get(`${API_ENDPOINTS.repairCosts}/instruments/${instrumentId}`);
+    const { data } = await axiosClient.get(
+      `${API_ENDPOINTS.repairCosts}/instruments/${instrumentId}`,
+    );
     return data;
   },
 
   async getCostByOrder(repairOrderId) {
-    const { data } = await axiosClient.get(`${API_ENDPOINTS.repairCosts}/repair-orders/${repairOrderId}`);
+    const { data } = await axiosClient.get(
+      `${API_ENDPOINTS.repairCosts}/repair-orders/${repairOrderId}`,
+    );
     return data;
   },
 };

@@ -18,7 +18,9 @@ public class UpdateWarehouseLocationCommandHandler : IRequestHandler<UpdateWareh
         _locationRepository = locationRepository;
     }
 
-    public async Task<Result<WarehouseLocationDto>> Handle(UpdateWarehouseLocationCommand request, CancellationToken cancellationToken = default)
+    public async Task<Result<WarehouseLocationDto>> Handle(
+        UpdateWarehouseLocationCommand request,
+        CancellationToken cancellationToken = default)
     {
         var location = await _locationRepository.GetByIdAsync(request.Id);
         if (location == null)
@@ -33,12 +35,16 @@ public class UpdateWarehouseLocationCommandHandler : IRequestHandler<UpdateWareh
         {
             var holds = await _locationRepository.GetInstrumentHoldsAsync(cancellationToken);
             if (holds?.ContainsKey(location.LocationId) == true)
+            {
                 return Result<WarehouseLocationDto>.Failure("Không thể ngừng sử dụng ô đang giữ chỗ cho đàn.", 409);
+            }
         }
 
         if (!request.Dto.IsActive && location.IsActive &&
             await _locationRepository.HasStockOrPendingMovementAsync([location.LocationId], cancellationToken))
+        {
             return Result<WarehouseLocationDto>.Failure("Không thể xóa vị trí đang chứa hàng hoặc có giao dịch chưa hoàn tất.", 409);
+        }
 
         location.LocationName = request.Dto.LocationName?.Trim();
         location.Description = request.Dto.Description?.Trim();

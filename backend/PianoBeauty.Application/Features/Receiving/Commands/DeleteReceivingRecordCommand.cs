@@ -43,12 +43,16 @@ public sealed class DeleteReceivingRecordCommandHandler
         CancellationToken cancellationToken)
     {
         if (!_currentUser.IsAuthenticated || _currentUser.UserId is null)
+        {
             return Result<bool>.Failure("Chưa đăng nhập", 401);
+        }
 
         var record = await _uow.ReceivingRecords.GetByIdWithDetailsAsync(
             request.ReceivingRecordId, cancellationToken);
         if (record is null)
+        {
             return Result<bool>.Failure("Không tìm thấy phiếu nhập", 404);
+        }
 
         // Chỉ cho xoá phiếu còn ở bước ghi nhận ban đầu. Mọi trạng thái sau đó
         // đều đã/đang đưa đàn vào kho nên phải đi tiếp luồng xếp kho.

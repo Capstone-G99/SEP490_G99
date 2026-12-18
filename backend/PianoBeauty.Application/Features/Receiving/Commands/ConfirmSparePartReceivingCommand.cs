@@ -64,12 +64,16 @@ public sealed class ConfirmSparePartReceivingCommandHandler
         CancellationToken cancellationToken)
     {
         if (!_currentUser.IsAuthenticated || _currentUser.UserId is null)
+        {
             return Result<ConfirmSparePartReceivingResultDto>.Failure("Chưa đăng nhập", 401);
+        }
 
         var record = await _uow.ReceivingRecords.GetByIdWithDetailsAsync(
             request.ReceivingRecordId, cancellationToken);
         if (record is null)
+        {
             return Result<ConfirmSparePartReceivingResultDto>.Failure("Không tìm thấy phiếu nhập", 404);
+        }
 
         if (!string.Equals(record.Status, "Draft", StringComparison.Ordinal) &&
             !string.Equals(record.Status, "Inspecting", StringComparison.Ordinal) &&
@@ -80,25 +84,33 @@ public sealed class ConfirmSparePartReceivingCommandHandler
         }
 
         if (record.Instruments.Any(i => !i.MaterialisedInstrumentId.HasValue))
+        {
             return Result<ConfirmSparePartReceivingResultDto>.Failure(
-                "Hãy hoàn tất phiếu nhập để ghi nhận nhạc cụ và linh kiện cùng lúc.", 409);
+                        "Hãy hoàn tất phiếu nhập để ghi nhận nhạc cụ và linh kiện cùng lúc.", 409);
+        }
 
         // Load batch with SparePart items
         if (!record.BatchId.HasValue)
+        {
             return Result<ConfirmSparePartReceivingResultDto>.Failure(
-                "Phiếu nhập này không liên kết với đơn đặt hàng nào", 400);
+                        "Phiếu nhập này không liên kết với đơn đặt hàng nào", 400);
+        }
 
         var batch = await _uow.Batches.GetByIdWithInstrumentsAsync(record.BatchId.Value);
         if (batch is null)
+        {
             return Result<ConfirmSparePartReceivingResultDto>.Failure("Không tìm thấy đơn đặt hàng", 404);
+        }
 
         var sparePartItems = batch.BatchItems
             .Where(bi => bi.IsSparePart)
             .ToList();
 
         if (sparePartItems.Count == 0)
+        {
             return Result<ConfirmSparePartReceivingResultDto>.Failure(
-                "Đơn đặt hàng không chứa linh kiện nào", 400);
+                        "Đơn đặt hàng không chứa linh kiện nào", 400);
+        }
 
         // Validate all SparePart items are fully received
         var comparisons = PianoBeauty.Application.Features.Receiving.Queries
@@ -124,14 +136,19 @@ public sealed class ConfirmSparePartReceivingCommandHandler
             .Select(bi => bi.SparePartId)
             .Where(id => id.HasValue)
             .Select(id => id!.Value)
-            .Distinct().ToList();
+            .Distinct()
+                .ToList();
 
         // Load SpareParts
         var spareParts = new Dictionary<long, PianoBeauty.Domain.Entities.SparePart>();
         foreach (var id in sparePartIds.Distinct())
         {
             var part = await _uow.SpareParts.GetByIdAsync(id, cancellationToken);
-            if (part is null) return Result<ConfirmSparePartReceivingResultDto>.Failure("Linh kiện trong PO không còn tồn tại", 409);
+            if (part is null)
+            {
+                return Result<ConfirmSparePartReceivingResultDto>.Failure("Linh kiện trong PO không còn tồn tại", 409);
+            }
+
             spareParts[id] = part;
         }
 
@@ -144,8 +161,15 @@ public sealed class ConfirmSparePartReceivingCommandHandler
             foreach (var comparison in sparePartComparisons)
             {
                 var batchItem = sparePartItems.FirstOrDefault(bi => bi.BatchItemId == comparison.BatchItemId);
-                if (batchItem?.SparePartId is null) continue;
-                if (!spareParts.TryGetValue(batchItem.SparePartId.Value, out var sparePart)) continue;
+                if (batchItem?.SparePartId is null)
+                {
+                    continue;
+                }
+
+                if (!spareParts.TryGetValue(batchItem.SparePartId.Value, out var sparePart))
+                {
+                    continue;
+                }
 
                 var receivedQty = comparison.ActualQuantity;
                 var newStock = sparePart.StockQuantity + receivedQty;

@@ -45,13 +45,25 @@ public static class ReceivingMaterialisation
             return;
         }
 
-        var targetIds = passedLines.Select(line => line.LocationId).OfType<long>().OrderBy(id => id).ToList();
+        var targetIds = passedLines
+            .Select(line => line.LocationId)
+            .OfType<long>()
+            .OrderBy(id => id)
+            .ToList();
         if (targetIds.Count != targetIds.Distinct().Count())
+        {
             throw new PianoBeauty.Domain.BusinessRuleException("Mỗi ô lưu kho chỉ được xếp một cây đàn.");
+        }
+
         foreach (var id in targetIds)
+        {
             await uow.WarehouseLocations.GetByIdForUpdateAsync(id, cancellationToken);
+        }
+
         if (targetIds.Count > 0 && (await uow.Instruments.GetOccupiedLocationIdsAsync(targetIds, cancellationToken: cancellationToken))?.Count > 0)
+        {
             throw new PianoBeauty.Domain.BusinessRuleException("Một ô đích đang có đàn hoặc đang giữ chỗ. Vui lòng chọn ô khác.");
+        }
 
         var now = DateTime.UtcNow;
         var todayCount = await uow.Instruments.CountForDateAsync(
@@ -100,9 +112,11 @@ public static class ReceivingMaterialisation
             var poCondition = isUnrepairable ? "Used" : normalizedCondition;
 
             var key = (line.ModelId, poCondition);
-            var poItems = record.Batch?.BatchItems.Where(i => !i.IsSparePart && i.ModelId == line.ModelId
+            var poItems = record.Batch?.BatchItems
+                .Where(i => !i.IsSparePart && i.ModelId == line.ModelId
                 && (PianoBeauty.Domain.InventoryLifecycle.NormalizeCondition(i.Condition) == targetCondition
-                    || PianoBeauty.Domain.InventoryLifecycle.NormalizeCondition(i.Condition) == poCondition)).ToList();
+                    || PianoBeauty.Domain.InventoryLifecycle.NormalizeCondition(i.Condition) == poCondition))
+                        .ToList();
 
             // Phiếu nhập không gắn PO (luồng hóa đơn thương mại) không có bảng giá
             // PO để đối chiếu: giữ nguyên giá nhập đã khai trên dòng và không đánh

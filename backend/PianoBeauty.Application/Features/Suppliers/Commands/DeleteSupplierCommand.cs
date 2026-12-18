@@ -16,7 +16,9 @@ public class DeleteSupplierCommandHandler : IRequestHandler<DeleteSupplierComman
         _repository = repository;
     }
 
-    public async Task<Result> Handle(DeleteSupplierCommand request, CancellationToken cancellationToken = default)
+    public async Task<Result> Handle(
+        DeleteSupplierCommand request,
+        CancellationToken cancellationToken = default)
     {
         var supplier = await _repository.GetByIdAsync(request.Id);
         if (supplier == null)

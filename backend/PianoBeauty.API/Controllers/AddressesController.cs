@@ -15,8 +15,16 @@ public sealed class AddressesController(ISender sender) : ControllerBase
     public async Task<IActionResult> Search([FromQuery] string? query, CancellationToken cancellationToken)
     {
         query = query?.Trim();
-        if (string.IsNullOrWhiteSpace(query) || query.Length < 3) return Ok(Array.Empty<AddressSuggestion>());
-        if (query.Length > 200) return BadRequest("Địa chỉ tìm kiếm không được vượt quá 200 ký tự.");
+        if (string.IsNullOrWhiteSpace(query) || query.Length < 3)
+        {
+            return Ok(Array.Empty<AddressSuggestion>());
+        }
+
+        if (query.Length > 200)
+        {
+            return BadRequest("Địa chỉ tìm kiếm không được vượt quá 200 ký tự.");
+        }
+
         try
         {
             var results = await sender.Send(new SearchAddressesQuery(query), cancellationToken);
@@ -28,11 +36,17 @@ public sealed class AddressesController(ISender sender) : ControllerBase
     }
 
     [HttpGet("reverse")]
-    public async Task<IActionResult> Reverse([FromQuery] double? latitude, [FromQuery] double? longitude, CancellationToken cancellationToken)
+    public async Task<IActionResult> Reverse(
+        [FromQuery] double? latitude,
+        [FromQuery] double? longitude,
+        CancellationToken cancellationToken)
     {
         if (!latitude.HasValue || !longitude.HasValue || !double.IsFinite(latitude.Value) || !double.IsFinite(longitude.Value)
             || latitude is < -90 or > 90 || longitude is < -180 or > 180)
+        {
             return BadRequest("Tọa độ không hợp lệ.");
+        }
+
         try
         {
             var result = await sender.Send(new ReverseAddressQuery(latitude.Value, longitude.Value), cancellationToken);
@@ -45,6 +59,9 @@ public sealed class AddressesController(ISender sender) : ControllerBase
 
     private ObjectResult Unavailable()
     {
-        return StatusCode(503, new { message = "Dịch vụ địa chỉ chưa phản hồi. Bạn vẫn có thể nhập địa chỉ thủ công." });
+        return StatusCode(503, new
+        {
+            message = "Dịch vụ địa chỉ chưa phản hồi. Bạn vẫn có thể nhập địa chỉ thủ công."
+        });
     }
 }

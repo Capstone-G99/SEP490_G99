@@ -28,7 +28,10 @@ public sealed class MySqlContainerFixture : IAsyncLifetime
 
     private MySqlContainer? _container;
 
-    public bool IsDockerAvailable { get; private set; }
+    public bool IsDockerAvailable
+    {
+        get; private set;
+    }
 
     public string ConnectionString { get; private set; } = string.Empty;
 

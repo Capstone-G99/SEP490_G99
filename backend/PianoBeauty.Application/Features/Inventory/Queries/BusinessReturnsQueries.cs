@@ -10,6 +10,8 @@ public sealed record GetCustomerReturnsQuery() : IRequest<Result<BusinessInvento
 public sealed class GetCustomerReturnsQueryHandler(IBusinessInventoryRepository repository)
     : IRequestHandler<GetCustomerReturnsQuery, Result<BusinessInventoryResponseDto>>
 {
-    public Task<Result<BusinessInventoryResponseDto>> Handle(GetCustomerReturnsQuery request, CancellationToken ct) =>
-        repository.GetCustomerReturnsAsync(ct);
+    public Task<Result<BusinessInventoryResponseDto>> Handle(GetCustomerReturnsQuery request, CancellationToken ct)
+    {
+        return repository.GetCustomerReturnsAsync(ct);
+    }
 }

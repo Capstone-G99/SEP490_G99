@@ -32,7 +32,9 @@ public sealed record ClearInventoryTestDataCommand() : IRequest<OperationOutcome
 public sealed class ClearInventoryTestDataCommandHandler(IWarehouseLocationMaintenanceRepository repository)
     : IRequestHandler<ClearInventoryTestDataCommand, OperationOutcome>
 {
-    public Task<OperationOutcome> Handle(ClearInventoryTestDataCommand request, CancellationToken cancellationToken)
+    public Task<OperationOutcome> Handle(
+        ClearInventoryTestDataCommand request,
+        CancellationToken cancellationToken)
     {
         return repository.ClearInventoryTestDataAsync();
     }

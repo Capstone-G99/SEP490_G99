@@ -47,12 +47,16 @@ public sealed class RepairPartRepository : IRepairPartRepository
         IReadOnlyCollection<long> repairOrderIds,
         CancellationToken cancellationToken = default)
     {
-        if (repairOrderIds.Count == 0) return [];
+        if (repairOrderIds.Count == 0)
+        {
+            return [];
+        }
+
         return await BuildPartQuery(asNoTracking: true)
-            .Where(part => repairOrderIds.Contains(part.RepairDetail.RepairOrderId))
-            .OrderBy(part => part.CreatedAt)
-            .ThenBy(part => part.RepairPartId)
-            .ToListAsync(cancellationToken);
+                    .Where(part => repairOrderIds.Contains(part.RepairDetail.RepairOrderId))
+                    .OrderBy(part => part.CreatedAt)
+                    .ThenBy(part => part.RepairPartId)
+                    .ToListAsync(cancellationToken);
     }
 
     public Task<RepairPart?> GetByIdAsync(
@@ -176,7 +180,10 @@ public sealed class RepairPartRepository : IRepairPartRepository
             purchasePrice,
             repairOrderPartsCost,
             totalRepairPartsCost,
-            await _context.Instruments.Where(i => i.InstrumentId == order.InstrumentId).Select(i => i.CostBasisAdjustment).SingleAsync(cancellationToken));
+            await _context.Instruments
+                .Where(i => i.InstrumentId == order.InstrumentId)
+                .Select(i => i.CostBasisAdjustment)
+                .SingleAsync(cancellationToken));
     }
 
     public async Task<RepairCostCalculation?> GetCostByInstrumentIdAsync(
@@ -200,7 +207,10 @@ public sealed class RepairPartRepository : IRepairPartRepository
             purchasePrice.Value,
             repairOrderPartsCost: null,
             totalRepairPartsCost,
-            await _context.Instruments.Where(i => i.InstrumentId == instrumentId).Select(i => i.CostBasisAdjustment).SingleAsync(cancellationToken));
+            await _context.Instruments
+                .Where(i => i.InstrumentId == instrumentId)
+                .Select(i => i.CostBasisAdjustment)
+                .SingleAsync(cancellationToken));
     }
 
     private IQueryable<RepairPart> BuildPartQuery(bool asNoTracking)

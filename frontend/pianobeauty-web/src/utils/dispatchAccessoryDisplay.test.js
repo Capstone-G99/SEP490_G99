@@ -1,11 +1,28 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { attachedInstrumentIdFromAccessory, groupAccessoryInspectionSources, groupDispatchAccessories } from './dispatchAccessoryDisplay.js';
+import {
+  attachedInstrumentIdFromAccessory,
+  groupAccessoryInspectionSources,
+  groupDispatchAccessories,
+} from './dispatchAccessoryDisplay.js';
 
 test('groups identical accessories for display while preserving return totals and input rows', () => {
   const items = [
-    { accessoryId: 1, accessoryName: 'Ghế', quantity: 1, unit: 'Cái', notes: '[ATTACHED_TO_INSTRUMENT:10]' },
-    { accessoryId: 1, accessoryName: 'Ghế', quantity: 2, unit: 'Cái', returnedQuantity: 1, notes: '[ATTACHED_TO_INSTRUMENT:11]' },
+    {
+      accessoryId: 1,
+      accessoryName: 'Ghế',
+      quantity: 1,
+      unit: 'Cái',
+      notes: '[ATTACHED_TO_INSTRUMENT:10]',
+    },
+    {
+      accessoryId: 1,
+      accessoryName: 'Ghế',
+      quantity: 2,
+      unit: 'Cái',
+      returnedQuantity: 1,
+      notes: '[ATTACHED_TO_INSTRUMENT:11]',
+    },
     { accessoryId: 2, accessoryName: 'Tai nghe', quantity: 1, unit: 'Cái', returnedToStock: true },
   ];
   const groups = groupDispatchAccessories(items);
@@ -21,12 +38,16 @@ test('groups identical accessories for display while preserving return totals an
 });
 
 test('does not merge distinct accessories or units', () => {
-  assert.equal(groupDispatchAccessories([
-    { accessoryId: 1, quantity: 1, unit: 'Cái' },
-    { accessoryId: 2, quantity: 1, unit: 'Cái' },
-    { accessoryId: 1, quantity: 1, unit: 'Bộ' },
-    { quantity: 1 }, { quantity: 1 },
-  ]).length, 5);
+  assert.equal(
+    groupDispatchAccessories([
+      { accessoryId: 1, quantity: 1, unit: 'Cái' },
+      { accessoryId: 2, quantity: 1, unit: 'Cái' },
+      { accessoryId: 1, quantity: 1, unit: 'Bộ' },
+      { quantity: 1 },
+      { quantity: 1 },
+    ]).length,
+    5,
+  );
 });
 
 test('groups inspection rows across instruments while keeping removed items separate', () => {
@@ -37,7 +58,13 @@ test('groups inspection rows across instruments while keeping removed items sepa
     { accessoryId: 2, quantity: 1, unit: 'Cái' },
   ];
   const groups = groupAccessoryInspectionSources(rows);
-  assert.deepEqual(groups.map(group => group.length), [2, 1, 1]);
-  assert.equal(groups[0].reduce((sum, row) => sum + row.quantity, 0), 3);
+  assert.deepEqual(
+    groups.map((group) => group.length),
+    [2, 1, 1],
+  );
+  assert.equal(
+    groups[0].reduce((sum, row) => sum + row.quantity, 0),
+    3,
+  );
   assert.equal(groups[0][1], rows[1]);
 });

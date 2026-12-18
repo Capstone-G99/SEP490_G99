@@ -5,5 +5,9 @@ namespace PianoBeauty.Application.Common.Interfaces;
 
 public interface IReportsRepository
 {
-    Task<OperationOutcome> GetInventorySummaryAsync(DateTime from, DateTime to, string groupBy, CancellationToken cancellationToken);
+    Task<OperationOutcome> GetInventorySummaryAsync(
+        DateTime from,
+        DateTime to,
+        string groupBy,
+        CancellationToken cancellationToken);
 }

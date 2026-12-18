@@ -7,7 +7,7 @@ namespace PianoBeauty.Infrastructure.Persistence.Configurations
     public class InstrumentConfiguration : IEntityTypeConfiguration<Instrument>
     {
         public void Configure(EntityTypeBuilder<Instrument> builder)
-    {
+        {
             builder.HasKey(e => e.InstrumentId);
             builder.Property(e => e.InventoryNumber).HasMaxLength(50).IsRequired();
             builder.Property(e => e.SerialNumber).HasMaxLength(100);
@@ -15,7 +15,11 @@ namespace PianoBeauty.Infrastructure.Persistence.Configurations
             // Status decides whether an instrument may be reserved for an outbound
             // order. Including it in the UPDATE predicate prevents two concurrent
             // sales requests from reserving the same instrument.
-            builder.Property(e => e.Status).HasMaxLength(50).IsRequired().IsConcurrencyToken();
+            builder
+                .Property(e => e.Status)
+                .HasMaxLength(50)
+                .IsRequired()
+                .IsConcurrencyToken();
 
             builder.Property(e => e.PurchasePrice).HasColumnType("DECIMAL(18,2)");
             builder.Property(e => e.CurrentCostPrice).HasColumnType("DECIMAL(18,2)");
@@ -28,10 +32,21 @@ namespace PianoBeauty.Infrastructure.Persistence.Configurations
             builder.HasIndex(e => e.InstrumentTypeId);
             builder.HasIndex(e => e.LocationId);
 
-            builder.HasOne(e => e.InstrumentType).WithMany().HasForeignKey(e => e.InstrumentTypeId).OnDelete(DeleteBehavior.Restrict);
-            builder.HasOne(e => e.Model).WithMany().HasForeignKey(e => e.ModelId).OnDelete(DeleteBehavior.Restrict);
-            builder.HasOne(e => e.Location).WithMany().HasForeignKey(e => e.LocationId).OnDelete(DeleteBehavior.Restrict);
+            builder
+                .HasOne(e => e.InstrumentType)
+                .WithMany()
+                .HasForeignKey(e => e.InstrumentTypeId)
+                .OnDelete(DeleteBehavior.Restrict);
+            builder
+                .HasOne(e => e.Model)
+                .WithMany()
+                .HasForeignKey(e => e.ModelId)
+                .OnDelete(DeleteBehavior.Restrict);
+            builder
+                .HasOne(e => e.Location)
+                .WithMany()
+                .HasForeignKey(e => e.LocationId)
+                .OnDelete(DeleteBehavior.Restrict);
         }
     }
 }
-

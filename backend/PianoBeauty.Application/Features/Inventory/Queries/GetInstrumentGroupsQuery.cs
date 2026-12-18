@@ -23,17 +23,29 @@ public sealed class GetInstrumentGroupsQueryHandler(IInstrumentGroupRepository r
     private static InstrumentGroupDto ToGroup(IEnumerable<Instrument> group)
     {
         var first = group.First();
-        var items = group.OrderBy(i => i.ReceivedAt ?? i.CreatedAt)
+        var items = group
+            .OrderBy(i => i.ReceivedAt ?? i.CreatedAt)
             .ThenBy(i => i.InstrumentId)
             .Select(i => new InstrumentGroupItemDto(
-                i.InstrumentId, i.InventoryNumber, i.SerialNumber, i.Status, i.LocationId,
-                i.ReceivedAt ?? i.CreatedAt, i.CurrentCostPrice, i.SellingPrice,
-                i.GroupSellingPrice, i.SellingPriceOverride))
+                i.InstrumentId,
+                    i.InventoryNumber,
+                    i.SerialNumber,
+                    i.Status,
+                    i.LocationId,
+                i.ReceivedAt ?? i.CreatedAt,
+                    i.CurrentCostPrice,
+                    i.SellingPrice,
+                i.GroupSellingPrice,
+                    i.SellingPriceOverride))
             .ToArray();
 
         return new InstrumentGroupDto(
-            first.ModelId, first.Condition, first.InstrumentPriceVersionId,
-            first.Model.BrandId, first.Model.Brand.BrandName, first.Model.ModelName,
+            first.ModelId,
+                first.Condition,
+                first.InstrumentPriceVersionId,
+            first.Model.BrandId,
+                first.Model.Brand.BrandName,
+                first.Model.ModelName,
             InstrumentPricing.ConditionKey(first.Condition),
             Version: null,
             PurchasePrice: first.PurchasePrice,

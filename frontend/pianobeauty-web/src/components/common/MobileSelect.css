@@ -1,4 +1,9 @@
-.sc-mobile-status-filter { position: relative; flex: 1 1 100%; width: 100%; min-width: 0; }
+.sc-mobile-status-filter {
+  position: relative;
+  flex: 1 1 100%;
+  width: 100%;
+  min-width: 0;
+}
 .sc-mobile-status-trigger {
   display: flex;
   align-items: center;
@@ -16,9 +21,16 @@
   color: #334155;
   cursor: pointer;
 }
-.sc-mobile-status-trigger > span { min-width: 0; overflow-wrap: anywhere; }
-.sc-mobile-status-trigger > svg { flex-shrink: 0; }
-.sc-mobile-status-trigger[aria-expanded="true"] { border-color: #6366f1; }
+.sc-mobile-status-trigger > span {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.sc-mobile-status-trigger > svg {
+  flex-shrink: 0;
+}
+.sc-mobile-status-trigger[aria-expanded="true"] {
+  border-color: #6366f1;
+}
 .sc-mobile-status-menu {
   position: absolute;
   z-index: 30;
@@ -36,7 +48,10 @@
   box-shadow: 0 8px 24px rgb(15 23 42 / 14%);
   outline: none;
 }
-.sc-mobile-status-menu:focus-visible { outline: 2px solid #6366f1; outline-offset: 2px; }
+.sc-mobile-status-menu:focus-visible {
+  outline: 2px solid #6366f1;
+  outline-offset: 2px;
+}
 .sc-mobile-status-option {
   display: flex;
   align-items: center;
@@ -51,7 +66,18 @@
   overflow-wrap: anywhere;
   cursor: pointer;
 }
-.sc-mobile-status-option.is-active { background: #f1f5f9; }
-.sc-mobile-status-option[aria-selected="true"] { background: #eef2ff; color: #4f46e5; font-weight: 600; }
-.sc-mobile-status-option[aria-disabled="true"] { color: #667085; cursor: not-allowed; }
-.sc-mobile-status-option > svg { flex-shrink: 0; }
+.sc-mobile-status-option.is-active {
+  background: #f1f5f9;
+}
+.sc-mobile-status-option[aria-selected="true"] {
+  background: #eef2ff;
+  color: #4f46e5;
+  font-weight: 600;
+}
+.sc-mobile-status-option[aria-disabled="true"] {
+  color: #667085;
+  cursor: not-allowed;
+}
+.sc-mobile-status-option > svg {
+  flex-shrink: 0;
+}

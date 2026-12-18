@@ -8,21 +8,38 @@ export default function WarehouseLocationMapDialog({ target, onClose, startAtLoc
 
   useEffect(() => {
     const dialog = dialogRef.current;
-    if (!dialog.open) dialog.showModal();
+    if (!dialog.open) {
+      dialog.showModal();
+    }
   }, []);
 
   return (
-    <dialog ref={dialogRef} className="warehouse-location-map-dialog" aria-labelledby={titleId} onClose={onClose}>
+    <dialog
+      ref={dialogRef}
+      className="warehouse-location-map-dialog"
+      aria-labelledby={titleId}
+      onClose={onClose}
+    >
       <header className="warehouse-location-map-header">
         <div>
           <h3 id={titleId}>Sơ đồ kho</h3>
           <p>{target.label}</p>
         </div>
-        <button type="button" onClick={() => dialogRef.current.close()} aria-label="Đóng sơ đồ kho">
-          <X size={20} aria-hidden="true" />
+        <button
+          type="button"
+          onClick={() => dialogRef.current.close()}
+          aria-label="Đóng sơ đồ kho"
+        >
+          <X
+            size={20}
+            aria-hidden="true"
+          />
         </button>
       </header>
-      <WarehouseFloorPlan targetLocation={target} startAtLocation={startAtLocation} />
+      <WarehouseFloorPlan
+        targetLocation={target}
+        startAtLocation={startAtLocation}
+      />
     </dialog>
   );
 }

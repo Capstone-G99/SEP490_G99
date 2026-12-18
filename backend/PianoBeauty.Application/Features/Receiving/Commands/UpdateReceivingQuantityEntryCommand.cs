@@ -34,19 +34,27 @@ public sealed class UpdateReceivingQuantityEntryCommandHandler
         CancellationToken cancellationToken)
     {
         if (!_currentUser.IsAuthenticated || _currentUser.UserId is null)
+        {
             return Result<ReceivingRecordDto>.Failure("Chưa đăng nhập", 401);
+        }
 
         var record = await _uow.ReceivingRecords.GetByIdWithDetailsAsync(
             request.ReceivingRecordId, cancellationToken);
         if (record is null)
+        {
             return Result<ReceivingRecordDto>.Failure("Không tìm thấy phiếu nhập", 404);
+        }
 
         if (record.Status is not ("Draft" or "Inspecting" or "PendingPlacement"))
+        {
             return Result<ReceivingRecordDto>.Failure("Phiếu nhập không còn ở trạng thái kiểm hàng", 409);
+        }
 
         var entry = record.QuantityEntries.FirstOrDefault(e => e.ReceivingQuantityEntryId == request.EntryId);
         if (entry is null)
+        {
             return Result<ReceivingRecordDto>.Failure("Không tìm thấy đợt thực nhận", 404);
+        }
 
         var oldQuantity = entry.Quantity;
         var newQuantity = request.Dto.Quantity;
@@ -71,7 +79,9 @@ public sealed class UpdateReceivingQuantityEntryCommandHandler
         {
             location = await _uow.WarehouseLocations.GetByIdAsync(request.Dto.LocationId.Value);
             if (location is null || !location.IsActive)
+            {
                 return Result<ReceivingRecordDto>.Failure("Vị trí lưu kho không hợp lệ", 400);
+            }
         }
 
         BatchItem? batchItem = null;
@@ -122,7 +132,7 @@ public sealed class UpdateReceivingQuantityEntryCommandHandler
                                 ? !i.MaterialisedInstrumentId.HasValue
                                 : i.InspectionResult == "Pending") &&
                             (i.Notes != null && i.Notes.Contains($"Container: {oldContainerName}")) &&
-                            (isEntryOutside 
+                            (isEntryOutside
                                 ? (i.Notes != null && i.Notes.ToLower().Contains("ngoài po"))
                                 : (i.Notes == null || !i.Notes.ToLower().Contains("ngoài po"))))
                 .Take(oldQuantity)
@@ -215,7 +225,7 @@ public sealed class UpdateReceivingQuantityEntryCommandHandler
                                     ? !i.MaterialisedInstrumentId.HasValue
                                     : i.InspectionResult == "Pending") &&
                                 (i.Notes != null && i.Notes.Contains($"Container: {oldContainerName}")) &&
-                                (isEntryOutside 
+                                (isEntryOutside
                                     ? (i.Notes != null && i.Notes.ToLower().Contains("ngoài po"))
                                     : (i.Notes == null || !i.Notes.ToLower().Contains("ngoài po"))))
                     .Take(oldQuantity)
@@ -351,4 +361,3 @@ public sealed class UpdateReceivingQuantityEntryCommandValidator : AbstractValid
         RuleFor(x => x.Dto.Notes).MaximumLength(1000);
     }
 }
-

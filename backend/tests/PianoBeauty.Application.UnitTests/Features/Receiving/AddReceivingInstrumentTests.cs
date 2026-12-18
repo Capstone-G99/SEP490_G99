@@ -43,7 +43,14 @@ public class AddReceivingInstrumentTests
     [InlineData(1, "Draft", 9999, 1, null, 404, "loại nhạc cụ")] // UT-REC-042
     [InlineData(1, "Draft", 1, 9999, null, 404, "model")] // UT-REC-043
     [InlineData(1, "Draft", 1, 1, "SN-001", 409, "serial")] // UT-REC-044
-    public async Task InvalidLine_IsNotInserted(long recordId, string status, long type, long model, string? serial, int code, string error)
+    public async Task InvalidLine_IsNotInserted(
+        long recordId,
+        string status,
+        long type,
+        long model,
+        string? serial,
+        int code,
+        string error)
     {
         _record.Status = status;
         _dto.InstrumentTypeId = type;
@@ -61,7 +68,11 @@ public class AddReceivingInstrumentTests
     [InlineData("New", -1, 5, "Dto.PurchasePrice")] // UT-REC-046
     [InlineData("New", 0, 100, null)] // UT-REC-047
     [InlineData("New", 0, 101, "Dto.SerialNumber")] // UT-REC-048
-    public async Task ValidateFieldsBeforeAddingLine(string condition, int price, int length, string? error)
+    public async Task ValidateFieldsBeforeAddingLine(
+        string condition,
+        int price,
+        int length,
+        string? error)
     {
         _dto.Condition = condition;
         _dto.PurchasePrice = price;

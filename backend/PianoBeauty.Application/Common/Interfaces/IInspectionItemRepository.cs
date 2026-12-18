@@ -9,6 +9,10 @@ public interface IInspectionItemRepository
         CancellationToken cancellationToken = default);
 
     Task<InspectionItem?> GetByIdAsync(long inspectionItemId, CancellationToken cancellationToken = default);
-    Task<InspectionItem> AddAsync(InspectionItem inspectionItem, CancellationToken cancellationToken = default);
-    Task UpdateAsync(InspectionItem inspectionItem, CancellationToken cancellationToken = default);
+    Task<InspectionItem> AddAsync(
+        InspectionItem inspectionItem,
+        CancellationToken cancellationToken = default);
+    Task UpdateAsync(
+        InspectionItem inspectionItem,
+        CancellationToken cancellationToken = default);
 }

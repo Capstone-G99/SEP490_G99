@@ -26,7 +26,9 @@ public class UpdateInstrumentCommandHandler : IRequestHandler<UpdateInstrumentCo
         _locationRepository = locationRepository;
     }
 
-    public async Task<Result<InstrumentDto>> Handle(UpdateInstrumentCommand request, CancellationToken cancellationToken = default)
+    public async Task<Result<InstrumentDto>> Handle(
+        UpdateInstrumentCommand request,
+        CancellationToken cancellationToken = default)
     {
         var instrument = await _instrumentRepository.GetByIdAsync(request.Id);
         if (instrument == null)
@@ -34,7 +36,9 @@ public class UpdateInstrumentCommandHandler : IRequestHandler<UpdateInstrumentCo
             return Result<InstrumentDto>.Failure("Không tìm thấy nhạc cụ", 404);
         }
         if (request.Dto.PurchasePrice != instrument.PurchasePrice || request.Dto.CurrentCostPrice != instrument.CurrentCostPrice)
+        {
             return Result<InstrumentDto>.Failure("Giá nhập theo nhóm phiên bản và giá vốn theo tiêu hao thực tế; không sửa giá riêng từng đàn", 409);
+        }
 
         if (!string.IsNullOrEmpty(request.Dto.SerialNumber) &&
             await _instrumentRepository.ExistsBySerialNumberAsync(request.Dto.SerialNumber, request.Id))

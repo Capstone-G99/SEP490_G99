@@ -9,19 +9,21 @@ namespace PianoBeauty.Application.Features.SparePartNotes;
 /// </summary>
 public static class SparePartNoteMapper
 {
-    public static SparePartNoteDto ToDto(SparePartNote note) => new()
+    public static SparePartNoteDto ToDto(SparePartNote note)
     {
-        SparePartNoteId = note.SparePartNoteId,
-        Title = note.Title,
-        Description = note.Description,
-        PreferredSupplierId = note.PreferredSupplierId,
-        PreferredSupplierName = note.PreferredSupplier?.SupplierName,
-        Status = note.Status,
-        CreatedBy = note.CreatedBy,
-        CreatedByUsername = note.Creator?.Username,
-        CreatedAt = note.CreatedAt,
-        UpdatedAt = note.UpdatedAt,
-        Items = note.Items
+        return new()
+        {
+            SparePartNoteId = note.SparePartNoteId,
+            Title = note.Title,
+            Description = note.Description,
+            PreferredSupplierId = note.PreferredSupplierId,
+            PreferredSupplierName = note.PreferredSupplier?.SupplierName,
+            Status = note.Status,
+            CreatedBy = note.CreatedBy,
+            CreatedByUsername = note.Creator?.Username,
+            CreatedAt = note.CreatedAt,
+            UpdatedAt = note.UpdatedAt,
+            Items = note.Items
             .OrderBy(i => i.SparePartNoteItemId)
             .Select(i => new SparePartNoteItemDto
             {
@@ -38,5 +40,6 @@ public static class SparePartNoteMapper
                 CurrentMinStockThreshold = i.SparePart?.MinStockThreshold
             })
             .ToList()
-    };
+        };
+    }
 }

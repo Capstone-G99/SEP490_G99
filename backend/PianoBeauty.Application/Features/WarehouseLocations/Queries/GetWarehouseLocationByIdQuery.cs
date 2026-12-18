@@ -16,7 +16,9 @@ public class GetWarehouseLocationByIdQueryHandler : IRequestHandler<GetWarehouse
         _locationRepository = locationRepository;
     }
 
-    public async Task<Result<WarehouseLocationDetailDto>> Handle(GetWarehouseLocationByIdQuery request, CancellationToken cancellationToken)
+    public async Task<Result<WarehouseLocationDetailDto>> Handle(
+        GetWarehouseLocationByIdQuery request,
+        CancellationToken cancellationToken)
     {
         var location = await _locationRepository.GetByIdAsync(request.Id);
         if (location == null)
@@ -42,7 +44,10 @@ public class GetWarehouseLocationByIdQueryHandler : IRequestHandler<GetWarehouse
             IsActive = location.IsActive,
             InstrumentHold = holds?.GetValueOrDefault(location.LocationId),
             InstrumentCount = 0,
-            SparePartCount = partStock?.Where(s => s.RemainingQuantity > 0).Select(s => s.SparePartId).Distinct().Count() ?? 0,
+            SparePartCount = partStock?.Where(s => s.RemainingQuantity > 0)
+                .Select(s => s.SparePartId)
+                .Distinct()
+                .Count() ?? 0,
             PartStock = partStock ?? Array.Empty<PianoBeauty.Application.Features.WarehouseLocations.DTOs.LocationPartStockDto>(),
             Containers = LocationContainerMapper.MapContainers(containers)
         };

@@ -42,10 +42,30 @@ public class InstrumentsController : ControllerBase
         [FromQuery] int pageSize = 20)
     {
         var result = await _mediator.Send(new GetAllInstrumentsQuery(
-            typeId, brandId, modelId, status, condition, locationId, locationZone, locationAisle, search, age, sortBy, sortOrder, page, pageSize));
+            typeId,
+                brandId,
+                modelId,
+                status,
+                condition,
+                locationId,
+                locationZone,
+                locationAisle,
+                search,
+                age,
+                sortBy,
+                sortOrder,
+                page,
+                pageSize));
         return result.IsSuccess
             ? Ok(result.Data)
-            : StatusCode(result.StatusCode, new { error = new { code = "INSTRUMENT_ERROR", message = result.Error } });
+            : StatusCode(result.StatusCode, new
+            {
+                error = new
+                {
+                    code = "INSTRUMENT_ERROR",
+                    message = result.Error
+                }
+            });
     }
 
     [HttpGet("summary")]
@@ -61,7 +81,14 @@ public class InstrumentsController : ControllerBase
             typeId, brandId, modelId, locationId, search));
         return result.IsSuccess
             ? Ok(result.Data)
-            : StatusCode(result.StatusCode, new { error = new { code = "INSTRUMENT_ERROR", message = result.Error } });
+            : StatusCode(result.StatusCode, new
+            {
+                error = new
+                {
+                    code = "INSTRUMENT_ERROR",
+                    message = result.Error
+                }
+            });
     }
 
     [HttpGet("age-options")]
@@ -71,7 +98,14 @@ public class InstrumentsController : ControllerBase
         var result = await _mediator.Send(new GetInstrumentAgeOptionsQuery());
         return result.IsSuccess
             ? Ok(result.Data)
-            : StatusCode(result.StatusCode, new { error = new { code = "INSTRUMENT_AGE_OPTIONS_ERROR", message = result.Error } });
+            : StatusCode(result.StatusCode, new
+            {
+                error = new
+                {
+                    code = "INSTRUMENT_AGE_OPTIONS_ERROR",
+                    message = result.Error
+                }
+            });
     }
 
     [HttpGet("{id}")]
@@ -81,7 +115,14 @@ public class InstrumentsController : ControllerBase
         var result = await _mediator.Send(new GetInstrumentByIdQuery(id));
         return result.IsSuccess
             ? Ok(result.Data)
-            : StatusCode(result.StatusCode, new { error = new { code = "INSTRUMENT_ERROR", message = result.Error } });
+            : StatusCode(result.StatusCode, new
+            {
+                error = new
+                {
+                    code = "INSTRUMENT_ERROR",
+                    message = result.Error
+                }
+            });
     }
 
     /// <summary>
@@ -97,7 +138,14 @@ public class InstrumentsController : ControllerBase
         var result = await _mediator.Send(new GetInstrumentHistoryQuery(id));
         return result.IsSuccess
             ? Ok(result.Data)
-            : StatusCode(result.StatusCode, new { error = new { code = "INSTRUMENT_ERROR", message = result.Error } });
+            : StatusCode(result.StatusCode, new
+            {
+                error = new
+                {
+                    code = "INSTRUMENT_ERROR",
+                    message = result.Error
+                }
+            });
     }
 
     [HttpPost]
@@ -108,7 +156,14 @@ public class InstrumentsController : ControllerBase
         var result = await _mediator.Send(new CreateInstrumentCommand(dto));
         return result.IsSuccess
             ? StatusCode(result.StatusCode, result.Data)
-            : StatusCode(result.StatusCode, new { error = new { code = "INSTRUMENT_ERROR", message = result.Error } });
+            : StatusCode(result.StatusCode, new
+            {
+                error = new
+                {
+                    code = "INSTRUMENT_ERROR",
+                    message = result.Error
+                }
+            });
     }
 
     [HttpPut("{id}")]
@@ -119,7 +174,14 @@ public class InstrumentsController : ControllerBase
         var result = await _mediator.Send(new UpdateInstrumentCommand(id, dto));
         return result.IsSuccess
             ? Ok(result.Data)
-            : StatusCode(result.StatusCode, new { error = new { code = "INSTRUMENT_ERROR", message = result.Error } });
+            : StatusCode(result.StatusCode, new
+            {
+                error = new
+                {
+                    code = "INSTRUMENT_ERROR",
+                    message = result.Error
+                }
+            });
     }
 
     [HttpPatch("{id}/status")]
@@ -130,7 +192,14 @@ public class InstrumentsController : ControllerBase
         var result = await _mediator.Send(new UpdateInstrumentStatusCommand(id, dto));
         return result.IsSuccess
             ? Ok(result.Data)
-            : StatusCode(result.StatusCode, new { error = new { code = "INSTRUMENT_ERROR", message = result.Error } });
+            : StatusCode(result.StatusCode, new
+            {
+                error = new
+                {
+                    code = "INSTRUMENT_ERROR",
+                    message = result.Error
+                }
+            });
     }
 
     [HttpPatch("{id}/notes")]
@@ -141,7 +210,14 @@ public class InstrumentsController : ControllerBase
         var result = await _mediator.Send(new UpdateInstrumentNotesCommand(id, dto));
         return result.IsSuccess
             ? Ok(result.Data)
-            : StatusCode(result.StatusCode, new { error = new { code = "INSTRUMENT_ERROR", message = result.Error } });
+            : StatusCode(result.StatusCode, new
+            {
+                error = new
+                {
+                    code = "INSTRUMENT_ERROR",
+                    message = result.Error
+                }
+            });
     }
 
     [HttpDelete("{id}")]
@@ -152,6 +228,13 @@ public class InstrumentsController : ControllerBase
         var result = await _mediator.Send(new DeleteInstrumentCommand(id));
         return result.IsSuccess
             ? NoContent()
-            : StatusCode(result.StatusCode, new { error = new { code = "INSTRUMENT_ERROR", message = result.Error } });
+            : StatusCode(result.StatusCode, new
+            {
+                error = new
+                {
+                    code = "INSTRUMENT_ERROR",
+                    message = result.Error
+                }
+            });
     }
 }

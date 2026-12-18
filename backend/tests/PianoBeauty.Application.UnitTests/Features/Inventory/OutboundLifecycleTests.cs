@@ -18,8 +18,10 @@ public class OutboundLifecycleTests
         var repairOrders = new Mock<IRepairOrderRepository>();
         repairOrders.Setup(r => r.GetByInstrumentIdsAsync(It.IsAny<IEnumerable<long>>(), default)).ReturnsAsync([]);
         uow.SetupGet(u => u.RepairOrders).Returns(repairOrders.Object);
-        uow.Setup(x => x.OutboundOrders).Returns(orders.Object); uow.Setup(x => x.Instruments).Returns(instruments.Object);
-        uow.Setup(x => x.InventoryTransactions).Returns(movements.Object); actor.Setup(x => x.UserId).Returns(5);
+        uow.Setup(x => x.OutboundOrders).Returns(orders.Object);
+        uow.Setup(x => x.Instruments).Returns(instruments.Object);
+        uow.Setup(x => x.InventoryTransactions).Returns(movements.Object);
+        actor.Setup(x => x.UserId).Returns(5);
         var locations = new Mock<IWarehouseLocationRepository>();
         locations.Setup(x => x.GetOrCreatePickingWorkspaceAsync(It.IsAny<CancellationToken>()))
             .ReturnsAsync(new WarehouseLocation { LocationId = 99, LocationCode = "WORK_PICKING", LocationType = WarehouseLocation.PickingWorkspaceType, IsActive = true });
@@ -31,13 +33,37 @@ public class OutboundLifecycleTests
     }
     private static OutboundOrder Order(params string[] statuses) => new()
     {
-        OutboundOrderId = 1, OrderCode = "OUT", Status = "Inspected", SalesChannel = "Retail", CreatedBy = 2,
-        Items = statuses.Select((status, index) => new OutboundOrderItem { OutboundOrderItemId = index + 1, InstrumentId = index + 1,
-            FromLocationId = 1, Status = status, SalePrice = 100, Instrument = new Instrument { InstrumentId = index + 1,
-                InventoryNumber = $"INS-{index}", Condition = "New", Status = "Reserved", LocationId = 1, CurrentCostPrice = 40 } }).ToList()
+        OutboundOrderId = 1,
+        OrderCode = "OUT",
+        Status = "Inspected",
+        SalesChannel = "Retail",
+        CreatedBy = 2,
+        Items = statuses
+            .Select((status, index) => new OutboundOrderItem
+        {
+            OutboundOrderItemId = index + 1,
+            InstrumentId = index + 1,
+            FromLocationId = 1,
+            Status = status,
+            SalePrice = 100,
+            Instrument = new Instrument
+            {
+                InstrumentId = index + 1,
+                InventoryNumber = $"INS-{index}",
+                Condition = "New",
+                Status = "Reserved",
+                LocationId = 1,
+                CurrentCostPrice = 40
+            }
+        })
+            .ToList()
     };
     private static UpdateOutboundOrderCommand Complete(string status = "Completed") => new(1, new UpdateOutboundOrderDto
-        { OrderCode = "OUT", OutboundDate = DateTime.UtcNow, Status = status });
+    {
+        OrderCode = "OUT",
+        OutboundDate = DateTime.UtcNow,
+        Status = status
+    });
 
     [Fact]
     public async Task PickingMovesInstrumentToPickingWorkspaceAndPreservesOriginalLocation()
@@ -79,8 +105,10 @@ public class OutboundLifecycleTests
 
         result.IsSuccess.Should().BeTrue();
         var marker = PianoBeauty.Application.Features.Inventory.Queries.GetOutboundOrdersQueryHandler.Map(order).SaleProductsUpdatedAt;
-        if (expected) marker.Should().NotBeNullOrWhiteSpace();
-        else marker.Should().BeNull();
+        if (expected)
+            marker.Should().NotBeNullOrWhiteSpace();
+        else
+            marker.Should().BeNull();
     }
 
     [Fact]
@@ -133,7 +161,11 @@ public class OutboundLifecycleTests
         uow.Setup(x => x.RepairOrders).Returns(repairs.Object);
         instruments.Setup(x => x.GetByIdAsync(2)).ReturnsAsync(new Instrument
         {
-            InstrumentId = 2, InventoryNumber = "INS-2", Condition = "New", Status = "Available", LocationId = 1
+            InstrumentId = 2,
+            InventoryNumber = "INS-2",
+            Condition = "New",
+            Status = "Available",
+            LocationId = 1
         });
 
         var result = await new UpdateOutboundOrderCommandHandler(uow.Object, actor.Object).Handle(new(1,
@@ -163,7 +195,11 @@ public class OutboundLifecycleTests
         orders.Setup(repo => repo.GetByIdAsync(1, It.IsAny<CancellationToken>())).ReturnsAsync(order);
         instruments.Setup(repo => repo.GetByIdAsync(2)).ReturnsAsync(new Instrument
         {
-            InstrumentId = 2, InventoryNumber = "INS-2", Condition = "Used", Status = "Available", LocationId = 1
+            InstrumentId = 2,
+            InventoryNumber = "INS-2",
+            Condition = "Used",
+            Status = "Available",
+            LocationId = 1
         });
 
         var result = await new UpdateOutboundOrderCommandHandler(uow.Object, actor.Object).Handle(new(1,
@@ -252,9 +288,11 @@ public class OutboundLifecycleTests
     [InlineData("completed")]
     public async Task CannotCompleteAnOrderContainingOnlyIncidents(string status)
     {
-        var order = Order("missing", "damaged"); orders.Setup(x => x.GetByIdAsync(1, It.IsAny<CancellationToken>())).ReturnsAsync(order);
+        var order = Order("missing", "damaged");
+        orders.Setup(x => x.GetByIdAsync(1, It.IsAny<CancellationToken>())).ReturnsAsync(order);
         var result = await new UpdateOutboundOrderCommandHandler(uow.Object, actor.Object).Handle(Complete(status), default);
-        result.StatusCode.Should().Be(409); order.Status.Should().Be("Inspected");
+        result.StatusCode.Should().Be(409);
+        order.Status.Should().Be("Inspected");
         uow.Verify(x => x.ExecuteInTransactionAsync(It.IsAny<Func<CancellationToken, Task>>(), It.IsAny<CancellationToken>()), Times.Never);
     }
 
@@ -268,7 +306,8 @@ public class OutboundLifecycleTests
         var order = Order("pass", "damaged", "missing");
         order.SalesChannel = salesChannel;
         decimal? price = hasPrice ? 100m : null;
-        foreach (var item in order.Items) item.SalePrice = price;
+        foreach (var item in order.Items)
+            item.SalePrice = price;
         orders.Setup(x => x.GetByIdAsync(1, It.IsAny<CancellationToken>())).ReturnsAsync(order);
 
         var result = await new UpdateOutboundOrderCommandHandler(uow.Object, actor.Object).Handle(Complete(), default);
@@ -314,37 +353,56 @@ public class OutboundLifecycleTests
     [Fact]
     public async Task DamagedInstrumentStaysInWarehouseAwaitingRepair()
     {
-        var order = Order("pass", "damaged"); orders.Setup(x => x.GetByIdAsync(1, It.IsAny<CancellationToken>())).ReturnsAsync(order);
+        var order = Order("pass", "damaged");
+        orders.Setup(x => x.GetByIdAsync(1, It.IsAny<CancellationToken>())).ReturnsAsync(order);
         var result = await new UpdateOutboundOrderCommandHandler(uow.Object, actor.Object).Handle(Complete(), default);
         result.IsSuccess.Should().BeTrue();
-        var passed = order.Items.First(); passed.WasIssued.Should().BeTrue(); passed.CostPrice.Should().Be(40); passed.Instrument.Status.Should().Be("Dispatching");
-        var damaged = order.Items.Last(); damaged.WasIssued.Should().BeFalse(); damaged.Instrument.Condition.Should().Be("Used");
-        damaged.Instrument.Status.Should().Be("Out-for-repair"); damaged.Instrument.LocationId.Should().Be(1);
+        var passed = order.Items.First();
+        passed.WasIssued.Should().BeTrue();
+        passed.CostPrice.Should().Be(40);
+        passed.Instrument.Status.Should().Be("Dispatching");
+        var damaged = order.Items.Last();
+        damaged.WasIssued.Should().BeFalse();
+        damaged.Instrument.Condition.Should().Be("Used");
+        damaged.Instrument.Status.Should().Be("Out-for-repair");
+        damaged.Instrument.LocationId.Should().Be(1);
         movements.Verify(x => x.AddAsync(It.Is<InventoryTransaction>(t => t.TransactionType == "Adjustment" && t.PerformedBy == 5 && t.ToLocationId == 1), It.IsAny<CancellationToken>()), Times.Once);
     }
 
     [Fact]
     public async Task LostInstrumentNeverCountsAsAnIssuedSale()
     {
-        var order = Order("pass", "missing"); orders.Setup(x => x.GetByIdAsync(1, It.IsAny<CancellationToken>())).ReturnsAsync(order);
+        var order = Order("pass", "missing");
+        orders.Setup(x => x.GetByIdAsync(1, It.IsAny<CancellationToken>())).ReturnsAsync(order);
         var result = await new UpdateOutboundOrderCommandHandler(uow.Object, actor.Object).Handle(Complete("completed"), default);
-        result.IsSuccess.Should().BeTrue(); order.Status.Should().Be("PendingDispatch");
-        var missing = order.Items.Last(); missing.Instrument.Status.Should().Be("Lost"); missing.Instrument.LocationId.Should().BeNull(); missing.WasIssued.Should().BeFalse();
+        result.IsSuccess.Should().BeTrue();
+        order.Status.Should().Be("PendingDispatch");
+        var missing = order.Items.Last();
+        missing.Instrument.Status.Should().Be("Lost");
+        missing.Instrument.LocationId.Should().BeNull();
+        missing.WasIssued.Should().BeFalse();
         order.Items.Count(i => i.WasIssued).Should().Be(1);
     }
 
     [Fact]
     public async Task ReplacingAnIncidentRequiresWarehouseToPickAgain()
     {
-        var order = Order("missing"); var original = order.Items.First(); original.Instrument.Status = "Lost"; original.InventoryTransactionId = 1;
+        var order = Order("missing");
+        var original = order.Items.First();
+        original.Instrument.Status = "Lost";
+        original.InventoryTransactionId = 1;
         var replacement = new Instrument { InstrumentId = 2, InventoryNumber = "REPLACEMENT", Condition = "New", Status = "Available", LocationId = 1, ModelId = 1 };
         orders.Setup(x => x.GetByIdAsync(1, It.IsAny<CancellationToken>())).ReturnsAsync(order);
         instruments.Setup(x => x.GetByIdAsync(2)).ReturnsAsync(replacement);
         instruments.Setup(x => x.GetAllAsync()).ReturnsAsync([replacement]);
         uow.Setup(x => x.SaveChangesAsync(It.IsAny<CancellationToken>())).ReturnsAsync(() => { foreach (var item in order.Items.Where(i => i.OutboundOrderItemId == 0)) item.OutboundOrderItemId = 20; return 1; });
         var result = await new SwapOutboundOrderItemCommandHandler(uow.Object, actor.Object).Handle(new(1, new SwapOutboundOrderItemDto { TargetItemId = 1, ReplacementInstrumentId = 2 }), default);
-        result.IsSuccess.Should().BeTrue(); order.Status.Should().Be("Assigned"); replacement.Status.Should().Be("Reserved");
-        order.Items.Last().Status.Should().BeNull(); original.ReplacedByItemId.Should().Be(20); original.Instrument.Status.Should().Be("Lost");
+        result.IsSuccess.Should().BeTrue();
+        order.Status.Should().Be("Assigned");
+        replacement.Status.Should().Be("Reserved");
+        order.Items.Last().Status.Should().BeNull();
+        original.ReplacedByItemId.Should().Be(20);
+        original.Instrument.Status.Should().Be("Lost");
     }
 
     [Fact]
@@ -372,7 +430,11 @@ public class OutboundLifecycleTests
     [InlineData("Đã sửa chữa", "damaged", "Out-for-repair", "Adjustment")]
     [InlineData("New", "missing", "Lost", "Loss")]
     [InlineData("Repaired", "missing", "Lost", "Loss")]
-    public async Task ReplacingAnIncidentRecordsItsWarehouseOutcome(string condition, string status, string instrumentStatus, string movementType)
+    public async Task ReplacingAnIncidentRecordsItsWarehouseOutcome(
+        string condition,
+        string status,
+        string instrumentStatus,
+        string movementType)
     {
         var order = Order(status);
         var original = order.Items.Single();
@@ -383,7 +445,8 @@ public class OutboundLifecycleTests
         instruments.Setup(x => x.GetAllAsync()).ReturnsAsync([replacement]);
         uow.Setup(x => x.SaveChangesAsync(It.IsAny<CancellationToken>())).ReturnsAsync(() =>
         {
-            foreach (var item in order.Items.Where(i => i.OutboundOrderItemId == 0)) item.OutboundOrderItemId = 20;
+            foreach (var item in order.Items.Where(i => i.OutboundOrderItemId == 0))
+                item.OutboundOrderItemId = 20;
             return 1;
         });
 
@@ -401,7 +464,8 @@ public class OutboundLifecycleTests
             original.Instrument.Condition.Should().Be("Used");
             original.Instrument.LocationId.Should().Be(original.FromLocationId);
         }
-        else original.Instrument.LocationId.Should().BeNull();
+        else
+            original.Instrument.LocationId.Should().BeNull();
         movements.Verify(x => x.AddAsync(It.Is<InventoryTransaction>(t => t.TransactionType == movementType && t.InstrumentId == 1 && t.PerformedBy == 5), It.IsAny<CancellationToken>()), Times.Once);
         movements.Verify(x => x.AddAsync(It.Is<InventoryTransaction>(t => t.TransactionType == "Outbound"), It.IsAny<CancellationToken>()), Times.Never);
         replacement.Status.Should().Be("Reserved");
@@ -414,10 +478,15 @@ public class OutboundLifecycleTests
     {
         var order = Order("missing", "damaged");
         orders.Setup(x => x.GetByIdAsync(1, It.IsAny<CancellationToken>())).ReturnsAsync(order);
-        var command = Complete() with { Dto = new UpdateOutboundOrderDto
+        var command = Complete() with
         {
-            OrderCode = "OUT", Status = "Completed", Items = [new() { OutboundOrderItemId = 1, Status = "pass" }]
-        } };
+            Dto = new UpdateOutboundOrderDto
+            {
+                OrderCode = "OUT",
+                Status = "Completed",
+                Items = [new() { OutboundOrderItemId = 1, Status = "pass" }]
+            }
+        };
 
         var result = await new UpdateOutboundOrderCommandHandler(uow.Object, actor.Object).Handle(command, default);
 
@@ -458,7 +527,9 @@ public class OutboundLifecycleTests
         orders.Setup(x => x.GetByIdAsync(1, It.IsAny<CancellationToken>())).ReturnsAsync(order);
         var repair = new RepairOrder
         {
-            RepairOrderId = 10, InstrumentId = item.InstrumentId, Status = repairStatus,
+            RepairOrderId = 10,
+            InstrumentId = item.InstrumentId,
+            Status = repairStatus,
             Notes = "Báo cáo kiểm định chuẩn bị xuất kho: Đạt (kèm linh kiện)."
         };
         var repairs = new Mock<IRepairOrderRepository>();
@@ -469,7 +540,8 @@ public class OutboundLifecycleTests
             .ReturnsAsync(new[] { new RepairPart { RepairPartId = 20 } });
         var command = new UpdateOutboundOrderCommand(1, new UpdateOutboundOrderDto
         {
-            OrderCode = "OUT", Status = "Inspected",
+            OrderCode = "OUT",
+            Status = "Inspected",
             Items = [new() { OutboundOrderItemId = item.OutboundOrderItemId, Status = inspection }]
         });
 
@@ -496,7 +568,8 @@ public class OutboundLifecycleTests
         order.WorkflowData = """[ACCESSORY_ITEMS:[{"accessoryId":10,"quantity":2}]:ACCESSORY_ITEMS]""";
         var command = new UpdateOutboundOrderCommand(1, new UpdateOutboundOrderDto
         {
-            OrderCode = "OUT", Status = "Inspected",
+            OrderCode = "OUT",
+            Status = "Inspected",
             AccessoryItems = reportActiveAccessory
                 ? [new() { OrderHandoverItemId = 10, Status = "pass", AvailableQuantity = 2 }]
                 : []
@@ -543,7 +616,8 @@ public class OutboundLifecycleTests
         long nextId = 20;
         uow.Setup(x => x.SaveChangesAsync(It.IsAny<CancellationToken>())).ReturnsAsync(() =>
         {
-            foreach (var item in order.Items.Where(i => i.OutboundOrderItemId == 0)) item.OutboundOrderItemId = nextId++;
+            foreach (var item in order.Items.Where(i => i.OutboundOrderItemId == 0))
+                item.OutboundOrderItemId = nextId++;
             return 1;
         });
         var handler = new SwapOutboundOrderItemCommandHandler(uow.Object, actor.Object);
@@ -555,7 +629,10 @@ public class OutboundLifecycleTests
         var second = await handler.Handle(new(1, new SwapOutboundOrderItemDto { TargetItemId = 2, ReplacementInstrumentId = 4 }), default);
         second.IsSuccess.Should().BeTrue();
         order.Status.Should().Be("Assigned");
-        originalItems.Select(i => i.ReplacedByItemId).Should().BeEquivalentTo(new long?[] { 20, 21 });
+        originalItems
+            .Select(i => i.ReplacedByItemId)
+            .Should()
+            .BeEquivalentTo(new long?[] { 20, 21 });
         originalItems[0].Instrument.Status.Should().Be("Out-for-repair");
         originalItems[1].Instrument.Status.Should().Be("Lost");
         replacements.Should().OnlyContain(i => i.Status == "Reserved");
@@ -567,11 +644,19 @@ public class OutboundLifecycleTests
         order.Status.Should().Be("Assigned");
 
         await update.Handle(Complete("Picking"), default);
-        foreach (var item in activeItems) item.SalePrice = 100;
+        foreach (var item in activeItems)
+            item.SalePrice = 100;
         var inspection = new UpdateOutboundOrderCommand(1, new UpdateOutboundOrderDto
         {
-            OrderCode = "OUT", Status = "Inspected", Items = activeItems.Select(i => new UpdateOutboundOrderItemDto
-                { OutboundOrderItemId = i.OutboundOrderItemId, Status = "pass" }).ToList()
+            OrderCode = "OUT",
+            Status = "Inspected",
+            Items = activeItems
+                .Select(i => new UpdateOutboundOrderItemDto
+            {
+                OutboundOrderItemId = i.OutboundOrderItemId,
+                Status = "pass"
+            })
+                .ToList()
         });
         (await update.Handle(inspection, default)).IsSuccess.Should().BeTrue();
         (await update.Handle(Complete(), default)).IsSuccess.Should().BeTrue();
@@ -592,7 +677,9 @@ public class OutboundLifecycleTests
         orders.Setup(x => x.GetByIdAsync(1, It.IsAny<CancellationToken>())).ReturnsAsync(order);
         var command = new UpdateOutboundOrderCommand(1, new UpdateOutboundOrderDto
         {
-            OrderCode = "OUT", Status = "Inspected", Items = [new() { OutboundOrderItemId = 1, Status = inspection }]
+            OrderCode = "OUT",
+            Status = "Inspected",
+            Items = [new() { OutboundOrderItemId = 1, Status = inspection }]
         });
 
         var result = await new UpdateOutboundOrderCommandHandler(uow.Object, actor.Object).Handle(command, default);

@@ -13,7 +13,9 @@ const orderHandoverService = {
   },
 
   async create(payload, selectionSession) {
-    const { data } = await axiosClient.post(API_ENDPOINTS.orderHandovers, payload, { params: { selectionSession } });
+    const { data } = await axiosClient.post(API_ENDPOINTS.orderHandovers, payload, {
+      params: { selectionSession },
+    });
     return data;
   },
 
@@ -37,7 +39,9 @@ const orderHandoverService = {
   },
 
   async cancel(id, reason = '') {
-    const { data } = await axiosClient.post(`${API_ENDPOINTS.orderHandovers}/${id}/cancel`, { reason });
+    const { data } = await axiosClient.post(`${API_ENDPOINTS.orderHandovers}/${id}/cancel`, {
+      reason,
+    });
     return data;
   },
 
@@ -48,4 +52,3 @@ const orderHandoverService = {
 };
 
 export default orderHandoverService;
-

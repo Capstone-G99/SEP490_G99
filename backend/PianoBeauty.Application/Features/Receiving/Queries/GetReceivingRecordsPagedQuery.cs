@@ -49,7 +49,8 @@ public class GetReceivingRecordsPagedQueryHandler
             pageSize,
             cancellationToken);
 
-        var dtos = records.Select(r => new ReceivingRecordSummaryDto
+        var dtos = records
+            .Select(r => new ReceivingRecordSummaryDto
         {
             ReceivingRecordId = r.ReceivingRecordId,
             ReceivingCode = r.ReceivingCode,
@@ -65,7 +66,8 @@ public class GetReceivingRecordsPagedQueryHandler
             CreatedBy = r.CreatedBy,
             ReceivedDate = r.ReceivedDate,
             CreatedAt = r.CreatedAt
-        }).ToList();
+        })
+            .ToList();
 
         return Result<PagedResult<ReceivingRecordSummaryDto>>.Success(
             new PagedResult<ReceivingRecordSummaryDto>(dtos, total, page, pageSize));

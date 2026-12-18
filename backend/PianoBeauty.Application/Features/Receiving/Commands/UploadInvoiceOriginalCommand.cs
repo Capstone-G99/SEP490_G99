@@ -5,8 +5,17 @@ using PianoBeauty.Domain.Entities;
 
 namespace PianoBeauty.Application.Features.Receiving.Commands;
 
-public sealed record InvoiceFileDto(long InvoiceId, string InvoiceNo, string FileName, long Size);
-public sealed record UploadInvoiceOriginalCommand(string Id, string FileName, string? ContentType, long Length, Stream? Content)
+public sealed record InvoiceFileDto(
+    long InvoiceId,
+    string InvoiceNo,
+    string FileName,
+    long Size);
+public sealed record UploadInvoiceOriginalCommand(
+    string Id,
+    string FileName,
+    string? ContentType,
+    long Length,
+    Stream? Content)
     : IRequest<Result<InvoiceFileDto>>;
 
 public sealed class UploadInvoiceOriginalCommandHandler(IInboundDocumentRepository documents, IInvoiceFileStorage files) : IRequestHandler<UploadInvoiceOriginalCommand, Result<InvoiceFileDto>>

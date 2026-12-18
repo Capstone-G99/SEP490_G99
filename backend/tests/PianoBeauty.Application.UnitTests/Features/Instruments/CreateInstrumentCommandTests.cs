@@ -12,7 +12,10 @@ public class CreateInstrumentCommandTests
     private readonly Mock<IWarehouseLocationRepository> _locations = new();
     private readonly CreateInstrumentDto _dto = new()
     {
-        InventoryNumber = "INS-20261106-0001", InstrumentTypeId = 1, ModelId = 10, Condition = "New"
+        InventoryNumber = "INS-20261106-0001",
+        InstrumentTypeId = 1,
+        ModelId = 10,
+        Condition = "New"
     };
     private readonly CreateInstrumentCommandHandler _handler;
 
@@ -79,7 +82,14 @@ public class CreateInstrumentCommandTests
     [InlineData(10, 88, true, "SPARE_PART", "New", 409, "Ô lưu kho nhạc cụ không hợp lệ hoặc đã bị xóa")] // UT-INS-010
     [InlineData(10, 9, true, "INSTRUMENT", "Used", 409, "Mỗi ô chỉ được chứa một cây đàn")] // UT-INS-011
     [InlineData(10, 9, true, "INSTRUMENT", "Unrepairable", 409, "Mỗi ô chỉ được chứa một cây đàn")] // UT-INS-012
-    public async Task InvalidModelOrLocation_RejectsWithoutInsert(int model, int? location, bool active, string? type, string condition, int code, string error)
+    public async Task InvalidModelOrLocation_RejectsWithoutInsert(
+        int model,
+        int? location,
+        bool active,
+        string? type,
+        string condition,
+        int code,
+        string error)
     {
         _dto.Condition = condition;
         _dto.ModelId = model;
@@ -101,7 +111,11 @@ public class CreateInstrumentCommandTests
     [InlineData(101, 100, 1000, "Dto.InventoryNumber")] // UT-INS-014
     [InlineData(100, 101, 1000, "Dto.SerialNumber")] // UT-INS-016
     [InlineData(100, 100, 1001, "Dto.Notes")] // UT-INS-022
-    public async Task TextLimits_ValidateFieldsAndPreserveAcceptedValues(int inventoryLength, int serialLength, int notesLength, string? invalidField)
+    public async Task TextLimits_ValidateFieldsAndPreserveAcceptedValues(
+        int inventoryLength,
+        int serialLength,
+        int notesLength,
+        string? invalidField)
     {
         _dto.InventoryNumber = new string('I', inventoryLength);
         _dto.SerialNumber = new string('S', serialLength);

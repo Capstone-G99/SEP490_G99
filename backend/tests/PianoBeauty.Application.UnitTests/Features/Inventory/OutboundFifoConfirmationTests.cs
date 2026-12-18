@@ -23,25 +23,35 @@ public class OutboundInstrumentSelectionTests
         actor.Setup(x => x.UserId).Returns(5);
         users.Setup(x => x.GetByIdAsync(10, It.IsAny<CancellationToken>())).ReturnsAsync(new User
         {
-            UserId = 10, IsActive = true, Role = new Role { RoleCode = "WAREHOUSE_STAFF" }
+            UserId = 10,
+            IsActive = true,
+            Role = new Role { RoleCode = "WAREHOUSE_STAFF" }
         });
-        instruments.Setup(r => r.GetByIdsAsync(It.IsAny<IReadOnlyCollection<long>>(), default))
-            .ReturnsAsync((IReadOnlyCollection<long> ids, CancellationToken _) =>
-                new[] { oldest, newest }.Where(i => ids.Contains(i.InstrumentId)).ToArray());
+        var stock = new[] { oldest, newest };
+        instruments.Setup(repository => repository.GetByIdAsync(It.IsAny<long>()))
+            .ReturnsAsync((long id) => stock.SingleOrDefault(instrument => instrument.InstrumentId == id));
         uow.Setup(x => x.ExecuteInTransactionAsync(It.IsAny<Func<CancellationToken, Task>>(), It.IsAny<CancellationToken>()))
             .Returns((Func<CancellationToken, Task> operation, CancellationToken ct) => operation(ct));
     }
 
     private static Instrument Stock(long id, string serial, DateTime receivedAt) => new()
     {
-        InstrumentId = id, InventoryNumber = $"INS-{id}", SerialNumber = serial, ModelId = 1,
-        Condition = "New", Status = "Available", LocationId = 1, ReceivedAt = receivedAt
+        InstrumentId = id,
+        InventoryNumber = $"INS-{id}",
+        SerialNumber = serial,
+        ModelId = 1,
+        Condition = "New",
+        Status = "Available",
+        LocationId = 1,
+        ReceivedAt = receivedAt
     };
 
     private Task<PianoBeauty.Application.Common.Models.Result<OutboundOrderSummaryDto>> Create(long instrumentId = 2) =>
         new CreateOutboundOrderCommandHandler(uow.Object, actor.Object, users.Object).Handle(new(new CreateOutboundOrderDto
         {
-            AssignedTo = 10, ReferenceDocument = "OUT-NO-FIFO", InstrumentIds = [instrumentId]
+            AssignedTo = 10,
+            ReferenceDocument = "OUT-NO-FIFO",
+            InstrumentIds = [instrumentId]
         }), default);
 
     [Fact]

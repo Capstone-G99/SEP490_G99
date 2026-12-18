@@ -19,4 +19,3 @@ namespace PianoBeauty.Domain.Entities
         public ICollection<InspectionItem> Items { get; set; } = new List<InspectionItem>();
     }
 }
-

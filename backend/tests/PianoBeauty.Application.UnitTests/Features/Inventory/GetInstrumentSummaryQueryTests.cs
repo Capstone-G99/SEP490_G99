@@ -33,8 +33,14 @@ public sealed class GetInstrumentSummaryQueryTests
     [Theory]
     [InlineData(null, 8, 3, 2, 1, 1, 1)] // UT-INS-054
     [InlineData(1, 6, 2, 1, 1, 1, 1)] // UT-INS-055
-    public async Task Summary_CountsMatchingInstrumentsByConditionAndStatus(int? type, int total,
-        int available, int repair, int reserved, int damaged, int lost)
+    public async Task Summary_CountsMatchingInstrumentsByConditionAndStatus(
+        int? type,
+        int total,
+        int available,
+            int repair,
+            int reserved,
+            int damaged,
+            int lost)
     {
         var data = new (long Type, string Condition, string Status)[]
         {
@@ -43,11 +49,24 @@ public sealed class GetInstrumentSummaryQueryTests
             (1, "Damaged", "Held"), (1, "Lost", "Held")
         };
         var repository = new Mock<IInstrumentRepository>();
-        repository.Setup(r => r.GetAllAsync()).ReturnsAsync(data.Select(x => new Instrument
-            { InstrumentTypeId = x.Type, Condition = x.Condition, Status = x.Status }).ToArray());
+        repository.Setup(r => r.GetAllAsync()).ReturnsAsync(data
+            .Select(x => new Instrument
+        {
+            InstrumentTypeId = x.Type,
+            Condition = x.Condition,
+            Status = x.Status
+        })
+            .ToArray());
         var result = await new GetInstrumentSummaryQueryHandler(repository.Object).Handle(new(TypeId: type), default);
         result.StatusCode.Should().Be(200);
-        result.Data.Should().BeEquivalentTo(new { Total = total, Available = available, OutForRepair = repair,
-            Reserved = reserved, Damaged = damaged, Lost = lost });
+        result.Data.Should().BeEquivalentTo(new
+        {
+            Total = total,
+            Available = available,
+            OutForRepair = repair,
+            Reserved = reserved,
+            Damaged = damaged,
+            Lost = lost
+        });
     }
 }

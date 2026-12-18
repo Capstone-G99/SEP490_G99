@@ -25,7 +25,9 @@ public sealed class CreateSparePartCommandHandler
         CancellationToken cancellationToken)
     {
         if (await _repository.ExistsByCodeAsync(request.Dto.PartCode.Trim(), null, cancellationToken))
+        {
             return Result<SparePartDto>.Failure("Mã linh kiện đã tồn tại", 409);
+        }
 
         var now = DateTime.UtcNow;
         var entity = new SparePart
@@ -47,23 +49,26 @@ public sealed class CreateSparePartCommandHandler
         return Result<SparePartDto>.Success(MapToDto(created), 201);
     }
 
-    private static SparePartDto MapToDto(SparePart sp) => new()
+    private static SparePartDto MapToDto(SparePart sp)
     {
-        SparePartId = sp.SparePartId,
-        PartCode = sp.PartCode,
-        PartName = sp.PartName,
-        Description = sp.Description,
-        Category = sp.Category,
-        Unit = sp.Unit,
-        StockQuantity = sp.StockQuantity,
-        MinStockThreshold = sp.MinStockThreshold,
-        UnitPrice = sp.UnitPrice,
-        LocationId = sp.LocationId,
-        LocationCode = sp.Location?.LocationCode,
-        LocationName = sp.Location?.LocationName,
-        CreatedAt = sp.CreatedAt,
-        UpdatedAt = sp.UpdatedAt
-    };
+        return new()
+        {
+            SparePartId = sp.SparePartId,
+            PartCode = sp.PartCode,
+            PartName = sp.PartName,
+            Description = sp.Description,
+            Category = sp.Category,
+            Unit = sp.Unit,
+            StockQuantity = sp.StockQuantity,
+            MinStockThreshold = sp.MinStockThreshold,
+            UnitPrice = sp.UnitPrice,
+            LocationId = sp.LocationId,
+            LocationCode = sp.Location?.LocationCode,
+            LocationName = sp.Location?.LocationName,
+            CreatedAt = sp.CreatedAt,
+            UpdatedAt = sp.UpdatedAt
+        };
+    }
 }
 
 public sealed class CreateSparePartCommandValidator

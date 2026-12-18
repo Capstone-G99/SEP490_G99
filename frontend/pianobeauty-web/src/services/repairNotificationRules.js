@@ -1,9 +1,17 @@
 const REWORK_MARKER = '[Yêu cầu sửa lại]';
 
 export function buildRepairNotFoundNotification(order) {
-  if (String(order?.status || '').trim().toUpperCase() !== 'NOT_FOUND') return null;
+  if (
+    String(order?.status || '')
+      .trim()
+      .toUpperCase() !== 'NOT_FOUND'
+  ) {
+    return null;
+  }
   const orderId = order.repairOrderId ?? order.id;
-  if (orderId == null) return null;
+  if (orderId == null) {
+    return null;
+  }
   const serial = order.serialNumber || order.inventoryNumber || `#${order.instrumentId}`;
   const source = order.sourceHandoverCode ? ` · Đơn xuất hàng ${order.sourceHandoverCode}` : '';
   return {
@@ -21,18 +29,30 @@ export function buildRepairNotFoundNotification(order) {
 const latestTaggedValue = (notes, marker) => {
   const text = String(notes || '');
   const index = text.lastIndexOf(marker);
-  if (index < 0) return '';
-  return text.slice(index + marker.length).replace(/^\s*:\s*/, '').split(/\r?\n/)[0].trim();
+  if (index < 0) {
+    return '';
+  }
+  return text
+    .slice(index + marker.length)
+    .replace(/^\s*:\s*/, '')
+    .split(/\r?\n/)[0]
+    .trim();
 };
 
 export function buildRepairReworkNotification(order, currentUser) {
-  if (String(order?.status || '').toUpperCase() !== 'INSPECTING') return null;
+  if (String(order?.status || '').toUpperCase() !== 'INSPECTING') {
+    return null;
+  }
   const reason = latestTaggedValue(order?.notes, REWORK_MARKER);
-  if (!reason) return null;
+  if (!reason) {
+    return null;
+  }
 
   const orderId = order.repairOrderId ?? order.id;
   const technicianId = order.technicianId ?? currentUser?.userId ?? currentUser?.id;
-  if (orderId == null || technicianId == null) return null;
+  if (orderId == null || technicianId == null) {
+    return null;
+  }
   const serial = order.serialNumber || order.inventoryNumber || `#${order.instrumentId}`;
   const version = order.updatedAt || order.createdAt || 'latest';
 

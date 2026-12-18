@@ -107,12 +107,18 @@
 
 .dashboard-stat-grid {
   display: flex;
-  overflow-x: auto; flex-wrap: nowrap; scroll-snap-type: x mandatory; padding-bottom: 8px;
+  overflow-x: auto;
+  flex-wrap: nowrap;
+  scroll-snap-type: x mandatory;
+  padding-bottom: 8px;
   gap: 14px;
   margin-bottom: 18px;
 }
 
-.dashboard-stat-card { flex: 0 0 auto; min-width: 220px; scroll-snap-align: start; 
+.dashboard-stat-card {
+  flex: 0 0 auto;
+  min-width: 220px;
+  scroll-snap-align: start;
   min-height: 108px;
   display: flex;
   align-items: center;
@@ -387,8 +393,7 @@
   display: grid;
   place-items: center;
   border-radius: 50%;
-  background:
-    conic-gradient(
+  background: conic-gradient(
       #8b5e3c 0 68%,
       #d39b55 68% 86%,
       #b42318 86% 95%,
@@ -784,8 +789,6 @@
 ========================= */
 
 @media (max-width: 1200px) {
-  
-
   .dashboard-main-grid,
   .dashboard-bottom-grid {
     grid-template-columns: 1fr;
@@ -817,8 +820,6 @@
 }
 
 @media (max-width: 650px) {
-  
-
   .dashboard-heading-actions {
     width: 100%;
   }

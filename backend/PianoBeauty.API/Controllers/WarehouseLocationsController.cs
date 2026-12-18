@@ -23,7 +23,14 @@ public sealed class WarehouseLocationsController(ISender sender) : ControllerBas
         var result = await sender.Send(new GetAllWarehouseLocationsQuery(locationType, isActive));
         return result.IsSuccess
             ? Ok(result.Data)
-            : StatusCode(result.StatusCode, new { error = new { code = "LOCATION_ERROR", message = result.Error } });
+            : StatusCode(result.StatusCode, new
+            {
+                error = new
+                {
+                    code = "LOCATION_ERROR",
+                    message = result.Error
+                }
+            });
     }
 
     [HttpGet("{id}")]
@@ -33,7 +40,14 @@ public sealed class WarehouseLocationsController(ISender sender) : ControllerBas
         var result = await sender.Send(new GetWarehouseLocationByIdQuery(id));
         return result.IsSuccess
             ? Ok(result.Data)
-            : StatusCode(result.StatusCode, new { error = new { code = "LOCATION_ERROR", message = result.Error } });
+            : StatusCode(result.StatusCode, new
+            {
+                error = new
+                {
+                    code = "LOCATION_ERROR",
+                    message = result.Error
+                }
+            });
     }
 
     /// <summary>
@@ -43,13 +57,22 @@ public sealed class WarehouseLocationsController(ISender sender) : ControllerBas
 
     [HttpGet("options")]
     [ProducesResponseType(typeof(IReadOnlyList<WarehouseLocationOptionDto>), 200)]
-    public async Task<IActionResult> GetOptions([FromQuery] string? locationType = null, [FromQuery] long? warehouseId = null,
+    public async Task<IActionResult> GetOptions(
+        [FromQuery] string? locationType = null,
+        [FromQuery] long? warehouseId = null,
         [FromQuery] bool emptyOnly = false)
     {
         var result = await sender.Send(new GetWarehouseLocationOptionsQuery(locationType, warehouseId, emptyOnly));
         return result.IsSuccess
             ? Ok(result.Data)
-            : StatusCode(result.StatusCode, new { error = new { code = "LOCATION_ERROR", message = result.Error } });
+            : StatusCode(result.StatusCode, new
+            {
+                error = new
+                {
+                    code = "LOCATION_ERROR",
+                    message = result.Error
+                }
+            });
     }
 
     [HttpPost]
@@ -60,7 +83,14 @@ public sealed class WarehouseLocationsController(ISender sender) : ControllerBas
         var result = await sender.Send(new CreateWarehouseLocationCommand(dto));
         return result.IsSuccess
             ? StatusCode(result.StatusCode, result.Data)
-            : StatusCode(result.StatusCode, new { error = new { code = "LOCATION_ERROR", message = result.Error } });
+            : StatusCode(result.StatusCode, new
+            {
+                error = new
+                {
+                    code = "LOCATION_ERROR",
+                    message = result.Error
+                }
+            });
     }
 
     [HttpPut("{id}")]
@@ -71,12 +101,22 @@ public sealed class WarehouseLocationsController(ISender sender) : ControllerBas
         var result = await sender.Send(new UpdateWarehouseLocationCommand(id, dto));
         return result.IsSuccess
             ? Ok(result.Data)
-            : StatusCode(result.StatusCode, new { error = new { code = "LOCATION_ERROR", message = result.Error } });
+            : StatusCode(result.StatusCode, new
+            {
+                error = new
+                {
+                    code = "LOCATION_ERROR",
+                    message = result.Error
+                }
+            });
     }
 
     [HttpPut("{id:long}/labels")]
     [PermissionAuthorize(PermissionCodes.MasterDataWrite)]
-    public async Task<IActionResult> UpdateLabels(long id, UpdateWarehouseLocationLabelsDto dto, CancellationToken cancellationToken)
+    public async Task<IActionResult> UpdateLabels(
+        long id,
+        UpdateWarehouseLocationLabelsDto dto,
+        CancellationToken cancellationToken)
     {
         var command = new UpdateLocationLabelsCommand(id, dto);
         var result = await sender.Send(command, cancellationToken);
@@ -91,12 +131,21 @@ public sealed class WarehouseLocationsController(ISender sender) : ControllerBas
         var result = await sender.Send(new DeleteWarehouseLocationCommand(id));
         return result.IsSuccess
             ? NoContent()
-            : StatusCode(result.StatusCode, new { error = new { code = "LOCATION_ERROR", message = result.Error } });
+            : StatusCode(result.StatusCode, new
+            {
+                error = new
+                {
+                    code = "LOCATION_ERROR",
+                    message = result.Error
+                }
+            });
     }
 
     [HttpPost("deactivate")]
     [PermissionAuthorize(PermissionCodes.MasterDataWrite)]
-    public async Task<IActionResult> Deactivate([FromBody] DeactivateLocationsRequest request, CancellationToken cancellationToken)
+    public async Task<IActionResult> Deactivate(
+        [FromBody] DeactivateLocationsRequest request,
+        CancellationToken cancellationToken)
     {
         var command = new DeactivateLocationsCommand(request);
         var result = await sender.Send(command, cancellationToken);

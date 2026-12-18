@@ -70,6 +70,9 @@ public sealed class CreateRepairPartCommandHandlerTests
 
     private static CreateRepairPartDto Dto(long detailId) => new()
     {
-        RepairDetailId = detailId, PartName = " Felt ", Quantity = 2, UnitCost = 125
+        RepairDetailId = detailId,
+        PartName = " Felt ",
+        Quantity = 2,
+        UnitCost = 125
     };
 }

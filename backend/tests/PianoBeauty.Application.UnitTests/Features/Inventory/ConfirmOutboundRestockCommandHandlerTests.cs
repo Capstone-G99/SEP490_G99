@@ -57,7 +57,10 @@ public sealed class ConfirmOutboundRestockCommandHandlerTests
         var instrument = new Instrument { InstrumentId = 10, Condition = "New", Status = "AwaitingRestock", LocationId = 99 };
         var item = new OutboundOrderItem
         {
-            InstrumentId = 10, Instrument = instrument, FromLocationId = 5, Status = "restock_pending"
+            InstrumentId = 10,
+            Instrument = instrument,
+            FromLocationId = 5,
+            Status = "restock_pending"
         };
         var order = Order([item]);
         _orders.Setup(x => x.GetByIdAsync(1, It.IsAny<CancellationToken>())).ReturnsAsync(order);
@@ -82,6 +85,10 @@ public sealed class ConfirmOutboundRestockCommandHandlerTests
     private ConfirmOutboundRestockCommandHandler Handler() => new(_uow.Object, _actor.Object);
     private static OutboundOrder Order(List<OutboundOrderItem> items) => new()
     {
-        OutboundOrderId = 1, OrderCode = "PXK-1", Status = "Cancelled", CreatedBy = 1, Items = items
+        OutboundOrderId = 1,
+        OrderCode = "PXK-1",
+        Status = "Cancelled",
+        CreatedBy = 1,
+        Items = items
     };
 }

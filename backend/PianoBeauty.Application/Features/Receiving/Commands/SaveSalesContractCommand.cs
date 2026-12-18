@@ -34,7 +34,10 @@ public sealed class SaveSalesContractCommandHandler(IInboundDocumentRepository s
             return Result<SalesContractDto>.Failure("Danh sách dòng hợp đồng không hợp lệ.");
         }
         var conflicts = await ContractSerialValidation.CheckAsync(instruments, lines, ct);
-        if (conflicts.Count > 0) return new ContractSerialConflictResult(conflicts);
+        if (conflicts.Count > 0)
+        {
+            return new ContractSerialConflictResult(conflicts);
+        }
 
         // Tự động lưu nhà cung cấp vào hệ thống nếu chưa tồn tại
         await EnsureSupplierExistsAsync(contract.SellerName, contract.SellerPhone, contract.SellerAddress, ct);
@@ -60,7 +63,11 @@ public sealed class SaveSalesContractCommandHandler(IInboundDocumentRepository s
             existing.TotalAmount = contract.TotalAmount;
             existing.Currency = contract.Currency ?? "JPY";
             existing.ContainerInfo = contract.ContainerInfo;
-            if (!string.IsNullOrWhiteSpace(contract.Status)) existing.Status = contract.Status;
+            if (!string.IsNullOrWhiteSpace(contract.Status))
+            {
+                existing.Status = contract.Status;
+            }
+
             existing.ShortageNotes = contract.ShortageNotes;
             existing.BankDetails = contract.BankDetails;
             existing.ItemsJson = contract.ItemsJson;
@@ -73,7 +80,10 @@ public sealed class SaveSalesContractCommandHandler(IInboundDocumentRepository s
         {
             contract.CreatedAt = DateTime.UtcNow;
             contract.UpdatedAt = DateTime.UtcNow;
-            if (string.IsNullOrWhiteSpace(contract.Status)) contract.Status = "Confirmed";
+            if (string.IsNullOrWhiteSpace(contract.Status))
+            {
+                contract.Status = "Confirmed";
+            }
 
             store.AddContract(contract);
             await store.SaveAsync(ct);
@@ -81,9 +91,16 @@ public sealed class SaveSalesContractCommandHandler(IInboundDocumentRepository s
         }
     }
 
-    private async Task EnsureSupplierExistsAsync(string? sellerName, string? sellerPhone, string? sellerAddress, CancellationToken ct)
+    private async Task EnsureSupplierExistsAsync(
+        string? sellerName,
+        string? sellerPhone,
+        string? sellerAddress,
+        CancellationToken ct)
     {
-        if (string.IsNullOrWhiteSpace(sellerName)) return;
+        if (string.IsNullOrWhiteSpace(sellerName))
+        {
+            return;
+        }
 
         var trimmedName = sellerName.Trim();
         var exists = await store.SupplierExistsAsync(trimmedName, ct);

@@ -38,12 +38,17 @@ public static class OutboundOrderPaymentSchema
             b.Property(x => x.PaymentMethod).HasMaxLength(20).IsRequired();
             b.Property(x => x.TaxRate).HasPrecision(5, 2);
             b.Property(x => x.DiscountRate).HasPrecision(5, 2);
-            b.HasOne(x => x.OutboundOrder).WithOne(x => x.PaymentDetails)
-                .HasForeignKey<OutboundOrderPaymentDetails>(x => x.OutboundOrderId).OnDelete(DeleteBehavior.Cascade);
+            b
+                .HasOne(x => x.OutboundOrder)
+                .WithOne(x => x.PaymentDetails)
+                .HasForeignKey<OutboundOrderPaymentDetails>(x => x.OutboundOrderId)
+                    .OnDelete(DeleteBehavior.Cascade);
         });
         model.Entity<OutboundOrder>().Navigation(x => x.PaymentDetails).AutoInclude();
     }
 
     public static Task EnsureAsync(PianoBeautyDbContext db, CancellationToken ct = default)
-        => db.Database.IsRelational() ? db.Database.ExecuteSqlRawAsync(CreateSql, ct) : Task.CompletedTask;
+    {
+        return db.Database.IsRelational() ? db.Database.ExecuteSqlRawAsync(CreateSql, ct) : Task.CompletedTask;
+    }
 }

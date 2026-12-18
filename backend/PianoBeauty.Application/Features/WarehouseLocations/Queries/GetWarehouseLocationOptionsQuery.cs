@@ -11,7 +11,10 @@ namespace PianoBeauty.Application.Features.WarehouseLocations.Queries;
 /// Sort tăng dần theo số lượng → gợi ý vị trí trống nhiều nhất lên đầu.
 /// Dùng cho dropdown chọn vị trí nhập hàng / chọn vị trí đặt đàn.
 /// </summary>
-public record GetWarehouseLocationOptionsQuery(string? LocationType = null, long? WarehouseId = null, bool EmptyOnly = false) : IRequest<Result<IReadOnlyList<WarehouseLocationOptionDto>>>;
+public record GetWarehouseLocationOptionsQuery(
+    string? LocationType = null,
+    long? WarehouseId = null,
+    bool EmptyOnly = false) : IRequest<Result<IReadOnlyList<WarehouseLocationOptionDto>>>;
 
 public class GetWarehouseLocationOptionsQueryHandler : IRequestHandler<GetWarehouseLocationOptionsQuery, Result<IReadOnlyList<WarehouseLocationOptionDto>>>
 {
@@ -32,14 +35,18 @@ public class GetWarehouseLocationOptionsQueryHandler : IRequestHandler<GetWareho
         var query = rows.Where(r => r.Location.IsActive && r.Location.LocationType != WarehouseLocation.RepairWorkspaceType
             && r.Location.LocationType != WarehouseLocation.PickingWorkspaceType);
         if (request.EmptyOnly)
+        {
             query = query.Where(r => string.Equals(r.Location.LocationType, "INSTRUMENT", StringComparison.OrdinalIgnoreCase)
-                && r.InstrumentCount == 0 && holds?.ContainsKey(r.Location.LocationId) != true);
+                        && r.InstrumentCount == 0 && holds?.ContainsKey(r.Location.LocationId) != true);
+        }
+
         if (!string.IsNullOrWhiteSpace(request.LocationType))
         {
             query = query.Where(r => string.Equals(r.Location.LocationType, request.LocationType, StringComparison.OrdinalIgnoreCase));
         }
 
-        var dtos = query.Select(r => new WarehouseLocationOptionDto
+        var dtos = query
+            .Select(r => new WarehouseLocationOptionDto
         {
             LocationId = r.Location.LocationId,
             LocationCode = r.Location.LocationCode,
@@ -54,7 +61,8 @@ public class GetWarehouseLocationOptionsQueryHandler : IRequestHandler<GetWareho
             InstrumentCount = Math.Max(r.InstrumentCount, holds?.ContainsKey(r.Location.LocationId) == true ? 1 : 0),
             InstrumentHold = holds?.GetValueOrDefault(r.Location.LocationId),
             BoxCount = r.BoxCount
-        }).ToList();
+        })
+            .ToList();
 
         return Result<IReadOnlyList<WarehouseLocationOptionDto>>.Success(dtos);
     }

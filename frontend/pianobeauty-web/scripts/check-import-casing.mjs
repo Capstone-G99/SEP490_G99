@@ -1,22 +1,39 @@
-import fs from "node:fs";
-import path from "node:path";
+import fs from 'node:fs';
+import path from 'node:path';
 
 const projectRoot = process.cwd();
-const sourceRoot = path.join(projectRoot, "src");
-const sourceExtensions = new Set([".js", ".jsx", ".ts", ".tsx", ".mjs", ".cjs"]);
+const sourceRoot = path.join(projectRoot, 'src');
+const sourceExtensions = new Set(['.js', '.jsx', '.ts', '.tsx', '.mjs', '.cjs']);
 const resolvedExtensions = [
-  "",
-  ".js", ".jsx", ".ts", ".tsx", ".mjs", ".cjs",
-  ".json", ".css", ".scss", ".sass", ".less",
-  ".svg", ".png", ".jpg", ".jpeg", ".webp", ".gif",
-  ".woff", ".woff2",
+  '',
+  '.js',
+  '.jsx',
+  '.ts',
+  '.tsx',
+  '.mjs',
+  '.cjs',
+  '.json',
+  '.css',
+  '.scss',
+  '.sass',
+  '.less',
+  '.svg',
+  '.png',
+  '.jpg',
+  '.jpeg',
+  '.webp',
+  '.gif',
+  '.woff',
+  '.woff2',
 ];
-const indexFiles = ["index.js", "index.jsx", "index.ts", "index.tsx"];
+const indexFiles = ['index.js', 'index.jsx', 'index.ts', 'index.tsx'];
 
 function walk(directory) {
   return fs.readdirSync(directory, { withFileTypes: true }).flatMap((entry) => {
     const absolutePath = path.join(directory, entry.name);
-    if (entry.isDirectory()) return walk(absolutePath);
+    if (entry.isDirectory()) {
+      return walk(absolutePath);
+    }
     return sourceExtensions.has(path.extname(entry.name)) ? [absolutePath] : [];
   });
 }
@@ -29,7 +46,9 @@ function importedPaths(source) {
     /(?:^|[;\n])\s*import\s*["'](\.[^"']+)["']/gm,
   ];
   for (const pattern of patterns) {
-    for (const match of source.matchAll(pattern)) paths.add(match[1]);
+    for (const match of source.matchAll(pattern)) {
+      paths.add(match[1]);
+    }
   }
   return paths;
 }
@@ -45,7 +64,9 @@ function candidates(importer, specifier) {
 
 function casingMismatch(absolutePath) {
   const relativePath = path.relative(projectRoot, absolutePath);
-  if (relativePath.startsWith("..") || path.isAbsolute(relativePath)) return null;
+  if (relativePath.startsWith('..') || path.isAbsolute(relativePath)) {
+    return null;
+  }
 
   let current = projectRoot;
   for (const segment of relativePath.split(path.sep)) {
@@ -55,7 +76,9 @@ function casingMismatch(absolutePath) {
       continue;
     }
     const actual = entries.find((entry) => entry.toLowerCase() === segment.toLowerCase());
-    if (actual) return { requested: segment, actual };
+    if (actual) {
+      return { requested: segment, actual };
+    }
     return null;
   }
   return null;
@@ -63,10 +86,10 @@ function casingMismatch(absolutePath) {
 
 const errors = [];
 for (const importer of walk(sourceRoot)) {
-  const source = fs.readFileSync(importer, "utf8");
+  const source = fs.readFileSync(importer, 'utf8');
   for (const specifier of importedPaths(source)) {
     const resolved = candidates(importer, specifier).find((candidate) => fs.existsSync(candidate));
-    const importerName = path.relative(projectRoot, importer).replaceAll(path.sep, "/");
+    const importerName = path.relative(projectRoot, importer).replaceAll(path.sep, '/');
     if (!resolved) {
       errors.push(`${importerName}: cannot resolve ${specifier}`);
       continue;
@@ -81,9 +104,9 @@ for (const importer of walk(sourceRoot)) {
 }
 
 if (errors.length) {
-  console.error("Import path casing check failed:\n");
-  console.error(errors.map((error) => `- ${error}`).join("\n"));
+  console.error('Import path casing check failed:\n');
+  console.error(errors.map((error) => `- ${error}`).join('\n'));
   process.exit(1);
 }
 
-console.log("Import path casing check passed.");
+console.log('Import path casing check passed.');

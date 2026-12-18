@@ -53,7 +53,7 @@ public class AddReceivingInstrumentDto
     public string? Origin { get; set; }
 }
 
-public class ReceivingItemDetailDto 
+public class ReceivingItemDetailDto
 {
     public string? SerialNumber { get; set; }
     public int? Year { get; set; }
@@ -140,8 +140,16 @@ public class ReceivingRecordDto
 }
 
 public sealed record InvoiceReceivedItemDto(
-    string Category, string UsedInstrument, int Quantity, long? LocationId, string? LocationLabelAtReceiving,
-    decimal Price, string? Maker = null, string? ModelNo = null, string? SerialNo = null, string? Condition = null,
+    string Category,
+        string UsedInstrument,
+        int Quantity,
+        long? LocationId,
+        string? LocationLabelAtReceiving,
+    decimal Price,
+        string? Maker = null,
+        string? ModelNo = null,
+        string? SerialNo = null,
+        string? Condition = null,
     bool IsExtra = false);
 
 public class ReceivingBatchItemDto
@@ -290,4 +298,3 @@ public class AssignReceivingTechnicianDto
 {
     public long? TechnicianId { get; set; }
 }
-

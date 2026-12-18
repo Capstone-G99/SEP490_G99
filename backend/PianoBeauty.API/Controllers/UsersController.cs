@@ -130,7 +130,10 @@ public sealed class UsersController : ControllerBase
     public async Task<IActionResult> ApprovePasswordReset(long id, CancellationToken cancellationToken)
     {
         var result = await _mediator.Send(new ApprovePasswordResetRequestCommand(id), cancellationToken);
-        return result.IsSuccess ? Ok(new { message = "Đã phê duyệt và gửi liên kết đặt lại mật khẩu" }) : StatusCode(result.StatusCode, Error(result.Error, "PASSWORD_RESET_ERROR"));
+        return result.IsSuccess ? Ok(new
+        {
+            message = "Đã phê duyệt và gửi liên kết đặt lại mật khẩu"
+        }) : StatusCode(result.StatusCode, Error(result.Error, "PASSWORD_RESET_ERROR"));
     }
 
     [HttpPost("password-reset-requests/{id:long}/reject")]
@@ -138,11 +141,21 @@ public sealed class UsersController : ControllerBase
     public async Task<IActionResult> RejectPasswordReset(long id, CancellationToken cancellationToken)
     {
         var result = await _mediator.Send(new RejectPasswordResetRequestCommand(id), cancellationToken);
-        return result.IsSuccess ? Ok(new { message = "Đã từ chối yêu cầu" }) : StatusCode(result.StatusCode, Error(result.Error, "PASSWORD_RESET_ERROR"));
+        return result.IsSuccess ? Ok(new
+        {
+            message = "Đã từ chối yêu cầu"
+        }) : StatusCode(result.StatusCode, Error(result.Error, "PASSWORD_RESET_ERROR"));
     }
 
     private static object Error(string? message, string code)
     {
-        return new { error = new { code, message } };
+        return new
+        {
+            error = new
+            {
+                code,
+                message
+            }
+        };
     }
 }

@@ -25,7 +25,11 @@ public sealed class StockAdjustmentRepository : IStockAdjustmentRepository
     {
         var query = ApplyFilters(
             _context.StockAdjustments.AsNoTracking().AsQueryable(),
-            instrumentId, adjustmentType, status, from, to);
+            instrumentId,
+                adjustmentType,
+                status,
+                from,
+                to);
 
         return await query
             .OrderByDescending(a => a.CreatedAt)
@@ -45,7 +49,11 @@ public sealed class StockAdjustmentRepository : IStockAdjustmentRepository
     {
         var query = ApplyFilters(
             _context.StockAdjustments.AsNoTracking().AsQueryable(),
-            instrumentId, adjustmentType, status, from, to);
+            instrumentId,
+                adjustmentType,
+                status,
+                from,
+                to);
 
         return await query.CountAsync(cancellationToken);
     }
@@ -125,7 +133,10 @@ public sealed class StockAdjustmentRepository : IStockAdjustmentRepository
             var code = $"ADJ-{sequence:D4}";
             while (await _context.StockAdjustments.AnyAsync(existing => existing.StockAdjustmentId != adjustment.StockAdjustmentId
                 && existing.AdjustmentCode == code, cancellationToken))
+            {
                 code = $"ADJ-{++sequence:D4}";
+            }
+
             adjustment.AdjustmentCode = code;
         }, cancellationToken);
         return adjustment;

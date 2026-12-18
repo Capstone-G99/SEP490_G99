@@ -28,13 +28,17 @@ public static partial class SmartWarehouseArrangementPlanner
         IReadOnlyList<Instrument> instruments,
         DateTime? generatedAt = null)
     {
-        if (locations.Any(IsMechanismCell)) return BuildConfiguredRows(locations, instruments, generatedAt);
+        if (locations.Any(IsMechanismCell))
+        {
+            return BuildConfiguredRows(locations, instruments, generatedAt);
+        }
+
         var cells = locations
-            .Where(IsActiveInstrumentCell)
-            .OrderBy(GetCellSequence)
-            .ThenBy(location => location.LocationCode, StringComparer.OrdinalIgnoreCase)
-            .ThenBy(location => location.LocationId)
-            .ToList();
+                    .Where(IsActiveInstrumentCell)
+                    .OrderBy(GetCellSequence)
+                    .ThenBy(location => location.LocationCode, StringComparer.OrdinalIgnoreCase)
+                    .ThenBy(location => location.LocationId)
+                    .ToList();
         var cellIds = cells.Select(location => location.LocationId).ToHashSet();
         var warnings = new List<string>();
 
@@ -225,7 +229,10 @@ public static partial class SmartWarehouseArrangementPlanner
             {
                 Zone = group.Key,
                 InstrumentCount = group.Count(),
-                AisleCount = group.Select(item => item.Aisle).Distinct(StringComparer.OrdinalIgnoreCase).Count()
+                AisleCount = group
+                    .Select(item => item.Aisle)
+                    .Distinct(StringComparer.OrdinalIgnoreCase)
+                    .Count()
             })
             .ToList();
 
@@ -244,20 +251,31 @@ public static partial class SmartWarehouseArrangementPlanner
         };
     }
 
-    private static bool IsActiveInstrumentCell(WarehouseLocation location) =>
-        location.IsActive && string.Equals(location.LocationType, "INSTRUMENT", StringComparison.OrdinalIgnoreCase);
+    private static bool IsActiveInstrumentCell(WarehouseLocation location)
+    {
+        return location.IsActive && string.Equals(location.LocationType, "INSTRUMENT", StringComparison.OrdinalIgnoreCase);
+    }
 
-    private static bool IsMechanismCell(WarehouseLocation location) => IsActiveInstrumentCell(location) &&
+    private static bool IsMechanismCell(WarehouseLocation location)
+    {
+        return IsActiveInstrumentCell(location) &&
         (Regex.IsMatch(location.Description ?? "", @"\[cat:(ACOUSTIC|ELECTRIC)\]", RegexOptions.IgnoreCase) ||
          Regex.IsMatch(location.Zone ?? "", "Đàn cơ|Đàn điện|ACOUSTIC|ELECTRIC", RegexOptions.IgnoreCase));
+    }
 
     // Physical zones and rows configured on the floor plan are never relabelled
     // from New/Used condition or allocated across an unrelated area.
     private static SmartArrangementPreviewDto BuildConfiguredRows(
-        IReadOnlyList<WarehouseLocation> locations, IReadOnlyList<Instrument> instruments, DateTime? generatedAt)
+        IReadOnlyList<WarehouseLocation> locations,
+            IReadOnlyList<Instrument> instruments,
+            DateTime? generatedAt)
     {
-        var cells = locations.Where(l => IsMechanismCell(l) && !string.IsNullOrWhiteSpace(l.Rack)).ToList();
-        var occupants = instruments.Where(i => i.LocationId.HasValue).GroupBy(i => i.LocationId!.Value)
+        var cells = locations
+            .Where(l => IsMechanismCell(l) && !string.IsNullOrWhiteSpace(l.Rack))
+            .ToList();
+        var occupants = instruments
+            .Where(i => i.LocationId.HasValue)
+            .GroupBy(i => i.LocationId!.Value)
             .ToDictionary(g => g.Key, g => g.ToList());
         var moves = new List<SmartArrangementMoveDto>();
         var warnings = new List<string>();
@@ -265,26 +283,43 @@ public static partial class SmartWarehouseArrangementPlanner
         foreach (var group in cells.GroupBy(l => new { l.Zone, l.Aisle }))
         {
             var ordered = group.OrderBy(GetCellSequence).ThenBy(l => l.LocationId).ToList();
-            var sources = ordered.Select((cell, index) => new { cell, index })
+            var sources = ordered
+                .Select((cell, index) => new { cell, index })
                 .Where(x => occupants.TryGetValue(x.cell.LocationId, out var items) && items.Count == 1 &&
-                    !BlockedStatuses.Contains(items[0].Status, StringComparer.OrdinalIgnoreCase)).OrderByDescending(x => x.index).ToList();
+                    !BlockedStatuses.Contains(items[0].Status, StringComparer.OrdinalIgnoreCase))
+                        .OrderByDescending(x => x.index)
+                        .ToList();
             eligibleCount += sources.Count;
             foreach (var duplicate in ordered.Where(l => occupants.GetValueOrDefault(l.LocationId)?.Count > 1))
+            {
                 warnings.Add($"Ô {duplicate.LocationCode} đang chứa nhiều hơn một đàn nên được giữ nguyên.");
-            foreach (var target in ordered.Select((cell, index) => new { cell, index }).Where(x => !occupants.ContainsKey(x.cell.LocationId)))
+            }
+
+            foreach (var target in ordered
+                .Select((cell, index) => new { cell, index })
+                .Where(x => !occupants.ContainsKey(x.cell.LocationId)))
             {
                 var source = sources.FirstOrDefault(x => x.index > target.index);
-                if (source is null) break;
+                if (source is null)
+                {
+                    break;
+                }
+
                 sources.Remove(source);
                 var instrument = occupants[source.cell.LocationId][0];
                 var brand = CleanLabel(instrument.Model?.Brand?.BrandName, "Chưa xác định");
                 moves.Add(new SmartArrangementMoveDto
                 {
-                    InstrumentId = instrument.InstrumentId, InventoryNumber = instrument.InventoryNumber,
-                    InstrumentName = $"{brand} {instrument.Model?.ModelName}".Trim(), BrandName = brand,
-                    ConditionGroup = group.Key.Zone ?? "", Aisle = group.Key.Aisle ?? "",
-                    FromLocationId = source.cell.LocationId, FromLocationCode = source.cell.LocationCode,
-                    ToLocationId = target.cell.LocationId, ToLocationCode = target.cell.LocationCode,
+                    InstrumentId = instrument.InstrumentId,
+                    InventoryNumber = instrument.InventoryNumber,
+                    InstrumentName = $"{brand} {instrument.Model?.ModelName}".Trim(),
+                    BrandName = brand,
+                    ConditionGroup = group.Key.Zone ?? "",
+                    Aisle = group.Key.Aisle ?? "",
+                    FromLocationId = source.cell.LocationId,
+                    FromLocationCode = source.cell.LocationCode,
+                    ToLocationId = target.cell.LocationId,
+                    ToLocationCode = target.cell.LocationCode,
                     Reason = "Lấp ô trống trong cùng khu vực và dãy đã cấu hình trên mặt bằng."
                 });
             }
@@ -292,30 +327,51 @@ public static partial class SmartWarehouseArrangementPlanner
         return new SmartArrangementPreviewDto
         {
             PlanId = BuildPlanId(locations.Where(IsActiveInstrumentCell).OrderBy(GetCellSequence).ToList(), instruments),
-            GeneratedAt = generatedAt ?? DateTime.UtcNow, HasChanges = moves.Count > 0,
-            EligibleInstrumentCount = eligibleCount, MoveCount = moves.Count, LocationUpdateCount = 0,
-            Moves = moves, LocationUpdates = [], Warnings = warnings,
-            Zones = cells.GroupBy(l => l.Zone).Select(g => new SmartArrangementZoneDto
+            GeneratedAt = generatedAt ?? DateTime.UtcNow,
+            HasChanges = moves.Count > 0,
+            EligibleInstrumentCount = eligibleCount,
+            MoveCount = moves.Count,
+            LocationUpdateCount = 0,
+            Moves = moves,
+            LocationUpdates = [],
+            Warnings = warnings,
+            Zones = cells
+                .GroupBy(l => l.Zone)
+                .Select(g => new SmartArrangementZoneDto
             {
-                Zone = g.Key ?? "", AisleCount = g.Select(l => l.Aisle).Distinct().Count(),
+                Zone = g.Key ?? "",
+                AisleCount = g.Select(l => l.Aisle).Distinct().Count(),
                 InstrumentCount = g.Sum(l => occupants.GetValueOrDefault(l.LocationId)?.Count ?? 0)
-            }).ToList()
+            })
+                .ToList()
         };
     }
 
     private static string? NormalizeConditionZone(string? condition)
     {
         var normalized = CleanLabel(condition, string.Empty).ToUpperInvariant();
-        if (normalized is "NEW" or "MỚI" or "MOI") return NewZone;
-        if (normalized is "USED" or "CŨ" or "CU" or "SECONDHAND" or "REFURBISHED") return UsedZone;
+        if (normalized is "NEW" or "MỚI" or "MOI")
+        {
+            return NewZone;
+        }
+
+        if (normalized is "USED" or "CŨ" or "CU" or "SECONDHAND" or "REFURBISHED")
+        {
+            return UsedZone;
+        }
+
         return null;
     }
 
-    private static string CleanLabel(string? value, string fallback) =>
-        string.IsNullOrWhiteSpace(value) ? fallback : value.Trim();
+    private static string CleanLabel(string? value, string fallback)
+    {
+        return string.IsNullOrWhiteSpace(value) ? fallback : value.Trim();
+    }
 
-    private static bool Same(string? left, string? right) =>
-        string.Equals(left?.Trim(), right?.Trim(), StringComparison.OrdinalIgnoreCase);
+    private static bool Same(string? left, string? right)
+    {
+        return string.Equals(left?.Trim(), right?.Trim(), StringComparison.OrdinalIgnoreCase);
+    }
 
     private static int GetCellSequence(WarehouseLocation location)
     {
@@ -353,7 +409,11 @@ public static partial class SmartWarehouseArrangementPlanner
     }
 
     private sealed record ArrangementGroup(string Zone, string Brand, string Aisle);
-    private sealed record EligibleInstrument(Instrument Instrument, string Zone, string Brand, string Aisle);
+    private sealed record EligibleInstrument(
+        Instrument Instrument,
+        string Zone,
+        string Brand,
+        string Aisle);
 
     [GeneratedRegex(@"\d+")]
     private static partial Regex NumberPattern();

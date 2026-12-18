@@ -29,15 +29,23 @@ public class ValidateReceivingSerialsTests
     [InlineData("A", "a ", "A", null)] // UT-REC-051
     [InlineData("SN-DB", "", null, "SN-DB")] // UT-REC-052
     [InlineData("SN-R", "", null, "SN-R")] // UT-REC-053
-    public async Task Validate_DistinguishesListDuplicatesFromExistingSerials(string first, string second, string? duplicate, string? existing)
+    public async Task Validate_DistinguishesListDuplicatesFromExistingSerials(
+        string first,
+        string second,
+        string? duplicate,
+        string? existing)
     {
-        var result = await _handler.Handle(new(1, new() { SerialNumbers = [first, second] }), default);
+        var result = await _handler.Handle(new(1, new()
+        {
+            SerialNumbers = [first, second]
+        }), default);
         var dto = result.Data!;
         dto.IsValid.Should().Be(duplicate == null && existing == null);
         dto.DuplicatedSerials.Should().Equal(duplicate == null ? Array.Empty<string>() : [duplicate]);
         dto.ExistingSerialsInDb.Should().Equal(existing == null ? Array.Empty<string>() : [existing]);
         dto.Errors.Should().HaveCount(dto.IsValid ? 0 : 1);
-        if (existing == "SN-R") dto.Errors.Single().Should().Contain("phiếu nhập kho");
+        if (existing == "SN-R")
+            dto.Errors.Single().Should().Contain("phiếu nhập kho");
     }
 
     [Theory]
@@ -45,7 +53,10 @@ public class ValidateReceivingSerialsTests
     [InlineData(true)] // UT-REC-055
     public async Task EmptyInput_SkipsBothLookups(bool whitespace)
     {
-        var result = await _handler.Handle(new(1, new() { SerialNumbers = whitespace ? [" ", ""] : [] }), default);
+        var result = await _handler.Handle(new(1, new()
+        {
+            SerialNumbers = whitespace ? [" ", ""] : []
+        }), default);
         result.Data!.IsValid.Should().BeTrue();
         result.Data.Errors.Should().BeEmpty();
         _stock.VerifyNoOtherCalls();
@@ -68,9 +79,14 @@ public class ValidateReceivingSerialsTests
         _uow.SetupGet(u => u.ReceivingRecords).Returns(records.Object);
         _lines.Setup(r => r.FindExistingSerialNumbersAsync(
                 It.Is<IEnumerable<string>>(s => s.SequenceEqual(new[] { "OWN" })),
-                It.Is<IEnumerable<long>>(ids => ids.SequenceEqual(new long[] { 21 })), default))
+                It.Is<IEnumerable<long>>(ids => ids.SequenceEqual(new long[] { 21 })),
+                    default))
             .ReturnsAsync(new HashSet<string>());
-        var result = await _handler.Handle(new(1, new() { CurrentEntryId = 7, SerialNumbers = ["OWN"] }), default);
+        var result = await _handler.Handle(new(1, new()
+        {
+            CurrentEntryId = 7,
+            SerialNumbers = ["OWN"]
+        }), default);
         result.Data!.IsValid.Should().BeTrue();
         result.Data.ExistingSerialsInDb.Should().BeEmpty();
     }

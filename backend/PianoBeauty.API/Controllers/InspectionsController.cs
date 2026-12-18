@@ -134,6 +134,13 @@ public sealed class InspectionsController : ControllerBase
 
     private static object Error(string? message)
     {
-        return new { error = new { code = "INSPECTION_ERROR", message } };
+        return new
+        {
+            error = new
+            {
+                code = "INSPECTION_ERROR",
+                message
+            }
+        };
     }
 }

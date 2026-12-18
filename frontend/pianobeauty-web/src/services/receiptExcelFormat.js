@@ -1,28 +1,41 @@
 export function amountInWords(amount) {
-  const digits = ["không", "một", "hai", "ba", "bốn", "năm", "sáu", "bảy", "tám", "chín"];
-  const scales = ["", "nghìn", "triệu", "tỷ", "nghìn tỷ", "triệu tỷ"];
-  if (amount === 0) return "Không đồng";
+  const digits = ['không', 'một', 'hai', 'ba', 'bốn', 'năm', 'sáu', 'bảy', 'tám', 'chín'];
+  const scales = ['', 'nghìn', 'triệu', 'tỷ', 'nghìn tỷ', 'triệu tỷ'];
+  if (amount === 0) {
+    return 'Không đồng';
+  }
   let number = Math.round(amount);
   const parts = [];
   for (let scale = 0; number > 0; scale++, number = Math.floor(number / 1000)) {
     const group = number % 1000;
-    if (!group) continue;
+    if (!group) {
+      continue;
+    }
     const hundreds = Math.floor(group / 100);
     const tens = Math.floor(group / 10) % 10;
     const units = group % 10;
     const words = [];
-    if (hundreds || number >= 1000) words.push(digits[hundreds], "trăm");
-    if (tens > 1) words.push(digits[tens], "mươi");
-    else if (tens === 1) words.push("mười");
-    else if (units && words.length) words.push("lẻ");
-    if (units) words.push(units === 1 && tens > 1 ? "mốt" : units === 5 && tens ? "lăm" : digits[units]);
-    if (scales[scale]) words.push(scales[scale]);
-    parts.unshift(words.join(" "));
+    if (hundreds || number >= 1000) {
+      words.push(digits[hundreds], 'trăm');
+    }
+    if (tens > 1) {
+      words.push(digits[tens], 'mươi');
+    } else if (tens === 1) {
+      words.push('mười');
+    } else if (units && words.length) {
+      words.push('lẻ');
+    }
+    if (units) {
+      words.push(units === 1 && tens > 1 ? 'mốt' : units === 5 && tens ? 'lăm' : digits[units]);
+    }
+    if (scales[scale]) {
+      words.push(scales[scale]);
+    }
+    parts.unshift(words.join(' '));
   }
-  const text = parts.join(" ");
-  return text ? text[0].toUpperCase() + text.slice(1) + " đồng" : "";
+  const text = parts.join(' ');
+  return text ? text[0].toUpperCase() + text.slice(1) + ' đồng' : '';
 }
-
 
 export const RECEIPT_STYLE_XML = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
 <styleSheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">

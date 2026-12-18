@@ -48,9 +48,14 @@ namespace PianoBeauty.API.Middleware
             context.Response.ContentType = "application/json";
             context.Response.StatusCode = (int)HttpStatusCode.InternalServerError;
             if (exception is PianoBeauty.Domain.BusinessRuleException or Microsoft.EntityFrameworkCore.DbUpdateConcurrencyException)
+            {
                 context.Response.StatusCode = StatusCodes.Status409Conflict;
+            }
+
             if (exception is Microsoft.EntityFrameworkCore.DbUpdateException && exception.InnerException is MySqlConnector.MySqlException { Number: 1062 })
+            {
                 context.Response.StatusCode = StatusCodes.Status409Conflict;
+            }
 
             var response = new
             {
