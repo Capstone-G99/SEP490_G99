@@ -18,7 +18,9 @@ public sealed record UploadContractOriginalCommand(
     Stream? Content)
     : IRequest<Result<ContractFileDto>>;
 
-public sealed class UploadContractOriginalCommandHandler(IInboundDocumentRepository documents) : IRequestHandler<UploadContractOriginalCommand, Result<ContractFileDto>>
+public sealed class UploadContractOriginalCommandHandler(
+    IInboundDocumentRepository documents,
+    IContractPdfStorage files) : IRequestHandler<UploadContractOriginalCommand, Result<ContractFileDto>>
 {
     /// <summary>Attach the original document to its saved contract after checking its identity and file type.</summary>
     public async Task<Result<ContractFileDto>> Handle(UploadContractOriginalCommand request, CancellationToken ct)
@@ -40,23 +42,36 @@ public sealed class UploadContractOriginalCommandHandler(IInboundDocumentReposit
             return Result<ContractFileDto>.Failure("INVALID_FILE_TYPE", 400);
         }
 
-        await using var buffer = new MemoryStream((int)Math.Min(request.Length, int.MaxValue));
-        await request.Content.CopyToAsync(buffer, ct);
-        var content = buffer.ToArray();
-        if (content.Length < 5 || content[0] != (byte)'%' || content[1] != (byte)'P'
-            || content[2] != (byte)'D' || content[3] != (byte)'F' || content[4] != (byte)'-')
+        var signature = new byte[5];
+        if (await request.Content.ReadAtLeastAsync(signature, signature.Length, throwOnEndOfStream: false, cancellationToken: ct)
+            != signature.Length || !signature.AsSpan().SequenceEqual("%PDF-"u8))
         {
             return Result<ContractFileDto>.Failure("INVALID_PDF", 400);
         }
 
+        // MVC's form file stream can be rewound. Retain support for other input streams.
+        using var buffer = request.Content.CanSeek ? null : new MemoryStream();
+        if (buffer == null)
+        {
+            request.Content.Seek(-signature.Length, SeekOrigin.Current);
+        }
+        else
+        {
+            await buffer.WriteAsync(signature, ct);
+            await request.Content.CopyToAsync(buffer, ct);
+            buffer.Position = 0;
+        }
+
+        var storagePath = await files.SaveAsync(contract.ContractId, buffer ?? request.Content, ct);
+        var fileName = Path.GetFileName(request.FileName);
         await documents.StorePdfAsync(new SalesContractOriginalPdf
         {
             ContractId = contract.ContractId,
-            FileName = Path.GetFileName(request.FileName),
+            FileName = fileName,
             ContentType = "application/pdf",
-            Content = content,
+            StoragePath = storagePath,
             UpdatedAt = DateTime.UtcNow
         }, ct);
-        return Result<ContractFileDto>.Success(new(contract.ContractId, contract.ContractNo, Path.GetFileName(request.FileName), request.Length));
+        return Result<ContractFileDto>.Success(new(contract.ContractId, contract.ContractNo, fileName, request.Length));
     }
 }

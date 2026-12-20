@@ -30,3 +30,7 @@ README*
 **/.env
 **/.env.*
 !**/.env.example
+
+# Keep locally uploaded documents out of the API image.
+PianoBeauty.API/App_Data/sales-contract-pdfs/
+PianoBeauty.API/App_Data/commercial-invoice-files/

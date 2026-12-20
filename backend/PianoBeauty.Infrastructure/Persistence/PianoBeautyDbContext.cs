@@ -46,6 +46,7 @@ namespace PianoBeauty.Infrastructure.Persistence
         public DbSet<SalesContract> SalesContracts => Set<SalesContract>();
         public DbSet<SalesContractOriginalPdf> SalesContractOriginalPdfs => Set<SalesContractOriginalPdf>();
         public DbSet<CommercialInvoice> CommercialInvoices => Set<CommercialInvoice>();
+        public DbSet<CommercialInvoiceOriginalFile> CommercialInvoiceOriginalFiles => Set<CommercialInvoiceOriginalFile>();
         public DbSet<Accessory> Accessories => Set<Accessory>();
         public DbSet<SparePartPurchaseReceipt> SparePartPurchaseReceipts => Set<SparePartPurchaseReceipt>();
         public DbSet<InventoryAuditStockApplication> InventoryAuditStockApplications => Set<InventoryAuditStockApplication>();
@@ -64,6 +65,7 @@ namespace PianoBeauty.Infrastructure.Persistence
             InventoryAuditTaskSchema.Configure(modelBuilder);
             WarehouseFloorPlanSchema.Configure(modelBuilder);
             SalesContractOriginalPdfSchema.Configure(modelBuilder);
+            CommercialInvoiceOriginalFileSchema.Configure(modelBuilder);
 
             modelBuilder.Entity<SalesContract>(entity =>
             {

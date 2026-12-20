@@ -53,26 +53,46 @@ public class InboundDocumentReadDeleteTests
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
-    public async Task PdfDownload_PreservesBytesContentTypeAndName(bool exists)
+    public async Task PdfDownload_PreservesLegacyBytesContentTypeAndName(bool exists)
     {
         var bytes = new byte[] { 37, 80, 68, 70, 45 };
         var store = new Mock<IInboundDocumentRepository>(MockBehavior.Strict);
         store.Setup(s => s.GetOriginalPdfAsync(8, default)).ReturnsAsync(exists ? new SalesContractOriginalPdf
         {
-            Content = bytes,
+            LegacyContent = bytes,
             ContentType = "application/pdf",
             FileName = "original.pdf"
         } : null);
-        var result = await new GetContractOriginalPdfQueryHandler(store.Object).Handle(new(8), default);
+        var files = new Mock<IContractPdfStorage>(MockBehavior.Strict);
+        var result = await new GetContractOriginalPdfQueryHandler(store.Object, files.Object).Handle(new(8), default);
         if (exists)
             result.Should().BeEquivalentTo(new
             {
-                Content = bytes,
+                LegacyContent = bytes,
                 ContentType = "application/pdf",
                 FileName = "original.pdf"
             });
         else
             result.Should().BeNull();
+    }
+
+    [Fact]
+    public async Task PdfDownload_UsesTheFileReference()
+    {
+        const string reference = "sales-contract-pdfs/8-original.pdf";
+        var store = new Mock<IInboundDocumentRepository>(MockBehavior.Strict);
+        var files = new Mock<IContractPdfStorage>(MockBehavior.Strict);
+        store.Setup(s => s.GetOriginalPdfAsync(8, default)).ReturnsAsync(new SalesContractOriginalPdf
+        {
+            FileName = "original.pdf",
+            StoragePath = reference
+        });
+        var fullPath = Path.GetFullPath("original.pdf");
+        files.Setup(f => f.FindPath(8, reference)).Returns(fullPath);
+        var result = await new GetContractOriginalPdfQueryHandler(store.Object, files.Object).Handle(new(8), default);
+        result!.PhysicalPath.Should().Be(fullPath);
+        result.FileName.Should().Be("original.pdf");
+        result.LegacyContent.Should().BeNull();
     }
 
     [Theory]

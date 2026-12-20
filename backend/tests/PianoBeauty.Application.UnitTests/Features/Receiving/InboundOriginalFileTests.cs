@@ -60,7 +60,7 @@ public class InboundOriginalFileTests
     [Theory]
     [InlineData("original.PDF", null)]
     [InlineData("original.bin", "application/pdf")]
-    public async Task ContractUpload_RequiresPdfSignatureAndStoresActualBytes(string name, string? contentType)
+    public async Task ContractUpload_WritesPdfAndStoresOnlyItsReference(string name, string? contentType)
     {
         using var cancellation = new CancellationTokenSource();
         var ct = cancellation.Token;
@@ -68,13 +68,25 @@ public class InboundOriginalFileTests
         using var content = new MemoryStream(bytes);
         var documents = new Mock<IInboundDocumentRepository>();
         documents.Setup(d => d.FindContractAsync("SC", ct)).ReturnsAsync(new SalesContract { ContractId = 8, ContractNo = "SC-8" });
-        var result = await new UploadContractOriginalCommandHandler(documents.Object)
+        const string path = "sales-contract-pdfs/8-original.pdf";
+        var files = new Mock<IContractPdfStorage>(MockBehavior.Strict);
+        files.Setup(f => f.SaveAsync(8, It.IsAny<Stream>(), ct))
+            .Returns(async (long _, Stream pdf, CancellationToken token) =>
+            {
+                using var received = new MemoryStream();
+                await pdf.CopyToAsync(received, token);
+                received.ToArray().Should().Equal(bytes);
+                return path;
+            });
+        var result = await new UploadContractOriginalCommandHandler(documents.Object, files.Object)
             .Handle(new("SC", Path.Combine("folder", name), contentType, bytes.Length, content), ct);
         result.IsSuccess.Should().BeTrue();
         result.Data!.ContractId.Should().Be(8);
         result.Data.FileName.Should().Be(name);
         documents.Verify(d => d.StorePdfAsync(It.Is<SalesContractOriginalPdf>(p =>
-            p.ContractId == 8 && p.FileName == name && p.ContentType == "application/pdf" && p.Content.SequenceEqual(bytes)), ct), Times.Once());
+            p.ContractId == 8 && p.FileName == name && p.ContentType == "application/pdf" &&
+            p.StoragePath == path && p.LegacyContent == null), ct), Times.Once());
+        files.Verify(f => f.SaveAsync(8, It.IsAny<Stream>(), ct), Times.Once());
     }
 
     [Theory]
@@ -97,10 +109,12 @@ public class InboundOriginalFileTests
         var documents = new Mock<IInboundDocumentRepository>();
         documents.Setup(d => d.FindContractAsync("SC", default)).ReturnsAsync(exists ? new SalesContract() : null);
         using var content = new MemoryStream(Encoding.ASCII.GetBytes(data));
-        var result = await new UploadContractOriginalCommandHandler(documents.Object)
+        var files = new Mock<IContractPdfStorage>(MockBehavior.Strict);
+        var result = await new UploadContractOriginalCommandHandler(documents.Object, files.Object)
             .Handle(new("SC", name, type, length, hasStream ? content : null), default);
         result.StatusCode.Should().Be(status);
         result.Error.Should().Be(error);
         documents.Verify(d => d.StorePdfAsync(It.IsAny<SalesContractOriginalPdf>(), default), Times.Never());
+        files.VerifyNoOtherCalls();
     }
 }

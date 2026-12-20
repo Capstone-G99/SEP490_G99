@@ -68,6 +68,7 @@ public static class DependencyInjection
         services.AddScoped<IBatchRepository, BatchRepository>();
         services.AddScoped<IInvoiceReceiptRepository, InvoiceReceiptRepository>();
         services.AddScoped<IInboundDocumentRepository, InboundDocumentRepository>();
+        services.AddScoped<IContractPdfStorage, ContractPdfStorage>();
         services.AddScoped<IInvoiceFileStorage, InvoiceFileStorage>();
         services.AddScoped<IReceivingRecordRepository, ReceivingRecordRepository>();
         services.AddScoped<IReceivingInstrumentRepository, ReceivingInstrumentRepository>();

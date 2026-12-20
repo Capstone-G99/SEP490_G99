@@ -11,7 +11,7 @@ public sealed class FindInvoiceFileQueryHandler(IInboundFileRepository files)
 {
     public Task<OriginalInvoiceFile?> Handle(FindInvoiceFileQuery request, CancellationToken cancellationToken)
     {
-        return files.FindInvoiceAsync(request.InvoiceId, request.InvoiceNumber);
+        return files.FindInvoiceAsync(request.InvoiceId, request.InvoiceNumber, cancellationToken);
     }
 }
 

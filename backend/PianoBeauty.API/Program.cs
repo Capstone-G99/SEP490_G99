@@ -236,7 +236,11 @@ using (var schemaScope = app.Services.CreateScope())
     {
         await schemaDb.Database.ExecuteSqlRawAsync(InventoryAuditTaskSchema.CreateSql);
         await schemaDb.Database.ExecuteSqlRawAsync(WarehouseFloorPlanSchema.CreateSql);
-        await schemaDb.Database.ExecuteSqlRawAsync(SalesContractOriginalPdfSchema.CreateSql);
+        await SalesContractOriginalPdfSchema.EnsureAsync(
+            schemaDb,
+            schemaScope.ServiceProvider.GetRequiredService<PianoBeauty.Application.Common.Interfaces.IContractPdfStorage>(),
+            builder.Configuration.GetValue<bool>("ContractPdfStorage:MigrateLegacy"));
+        await schemaDb.Database.ExecuteSqlRawAsync(CommercialInvoiceOriginalFileSchema.CreateSql);
     }
     await RepairAssignmentSchema.EnsureAsync(schemaDb);
     await InstrumentSellingPriceSchema.EnsureAsync(schemaDb);

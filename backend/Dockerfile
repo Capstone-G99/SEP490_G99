@@ -44,6 +44,10 @@ ENV ASPNETCORE_ENVIRONMENT=Production \
 
 COPY --from=publish --chown=app:app /app/publish ./
 
+# The runtime user cannot create App_Data under the root-owned /app directory.
+RUN mkdir -p /app/App_Data/commercial-invoice-files /app/App_Data/sales-contract-pdfs \
+    && chown app:app /app/App_Data /app/App_Data/commercial-invoice-files /app/App_Data/sales-contract-pdfs
+
 USER app
 EXPOSE 8080
 

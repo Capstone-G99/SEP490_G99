@@ -6,12 +6,16 @@ namespace PianoBeauty.Application.Features.Receiving.Queries;
 
 public sealed record GetContractOriginalPdfQuery(long ContractId) : IRequest<ContractPdfDto?>;
 
-public sealed class GetContractOriginalPdfQueryHandler(IInboundDocumentRepository store)
+public sealed class GetContractOriginalPdfQueryHandler(IInboundDocumentRepository store, IContractPdfStorage files)
     : IRequestHandler<GetContractOriginalPdfQuery, ContractPdfDto?>
 {
     public async Task<ContractPdfDto?> Handle(GetContractOriginalPdfQuery request, CancellationToken ct)
     {
         var pdf = await store.GetOriginalPdfAsync(request.ContractId, ct);
-        return pdf == null ? null : new ContractPdfDto(pdf.Content, pdf.ContentType, pdf.FileName);
+        if (pdf == null) return null;
+        var physicalPath = pdf.StoragePath == null ? null : files.FindPath(request.ContractId, pdf.StoragePath);
+        return physicalPath == null && pdf.LegacyContent == null
+            ? null
+            : new ContractPdfDto(physicalPath, pdf.LegacyContent, pdf.ContentType, pdf.FileName);
     }
 }

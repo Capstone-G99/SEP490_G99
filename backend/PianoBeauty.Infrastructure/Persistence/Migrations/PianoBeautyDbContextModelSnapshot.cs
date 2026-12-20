@@ -380,6 +380,33 @@ namespace PianoBeauty.Infrastructure.Persistence.Migrations
                     b.ToTable("commercial_invoices", (string)null);
                 });
 
+            modelBuilder.Entity("PianoBeauty.Domain.Entities.CommercialInvoiceOriginalFile", b =>
+                {
+                    b.Property<long>("InvoiceId")
+                        .HasColumnType("bigint")
+                        .HasColumnName("invoice_id");
+
+                    b.Property<string>("FileName")
+                        .IsRequired()
+                        .HasMaxLength(255)
+                        .HasColumnType("varchar(255)")
+                        .HasColumnName("file_name");
+
+                    b.Property<string>("StoragePath")
+                        .IsRequired()
+                        .HasMaxLength(255)
+                        .HasColumnType("varchar(255)")
+                        .HasColumnName("storage_path");
+
+                    b.Property<DateTime>("UpdatedAt")
+                        .HasColumnType("datetime(6)")
+                        .HasColumnName("updated_at");
+
+                    b.HasKey("InvoiceId");
+
+                    b.ToTable("commercial_invoice_original_files", (string)null);
+                });
+
             modelBuilder.Entity("PianoBeauty.Domain.Entities.CustomerReturn", b =>
                 {
                     b.Property<long>("CustomerReturnId")
@@ -2164,11 +2191,6 @@ namespace PianoBeauty.Infrastructure.Persistence.Migrations
                         .HasColumnType("bigint")
                         .HasColumnName("contract_id");
 
-                    b.Property<byte[]>("Content")
-                        .IsRequired()
-                        .HasColumnType("longblob")
-                        .HasColumnName("content");
-
                     b.Property<string>("ContentType")
                         .IsRequired()
                         .HasMaxLength(100)
@@ -2180,6 +2202,15 @@ namespace PianoBeauty.Infrastructure.Persistence.Migrations
                         .HasMaxLength(255)
                         .HasColumnType("varchar(255)")
                         .HasColumnName("file_name");
+
+                    b.Property<byte[]>("LegacyContent")
+                        .HasColumnType("longblob")
+                        .HasColumnName("content");
+
+                    b.Property<string>("StoragePath")
+                        .HasMaxLength(255)
+                        .HasColumnType("varchar(255)")
+                        .HasColumnName("storage_path");
 
                     b.Property<DateTime>("UpdatedAt")
                         .HasColumnType("datetime(6)")
@@ -3106,6 +3137,17 @@ namespace PianoBeauty.Infrastructure.Persistence.Migrations
                     b.Navigation("Order");
 
                     b.Navigation("Payroll");
+                });
+
+            modelBuilder.Entity("PianoBeauty.Domain.Entities.CommercialInvoiceOriginalFile", b =>
+                {
+                    b.HasOne("PianoBeauty.Domain.Entities.CommercialInvoice", "Invoice")
+                        .WithOne()
+                        .HasForeignKey("PianoBeauty.Domain.Entities.CommercialInvoiceOriginalFile", "InvoiceId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.Navigation("Invoice");
                 });
 
             modelBuilder.Entity("PianoBeauty.Domain.Entities.CustomerReturn", b =>

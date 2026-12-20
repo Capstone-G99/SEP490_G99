@@ -96,12 +96,16 @@ public class SalesContractsController : ControllerBase
         }
 
         var stored = await _sender.Send(new GetContractOriginalPdfQuery(contract.ContractId));
-        if (stored != null)
+        if (stored?.PhysicalPath is string path)
         {
-            return File(stored.Content, stored.ContentType, stored.FileName, enableRangeProcessing: true);
+            return PhysicalFile(path, stored.ContentType, stored.FileName, enableRangeProcessing: true);
+        }
+        if (stored?.LegacyContent is byte[] content)
+        {
+            return File(content, stored.ContentType, stored.FileName, enableRangeProcessing: true);
         }
 
-        // Compatibility for files uploaded before durable database storage was added.
+        // Compatibility for the original disk naming convention.
         var filePath = await _sender.Send(new FindContractPdfQuery(contract.ContractId));
         if (filePath == null)
         {

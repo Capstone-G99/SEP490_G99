@@ -53,6 +53,8 @@ backend/api-run.log
 backend/api-run.err.log
 backend/PianoBeauty.API/App_Data/warehouse-transfer-tasks.json*
 backend/PianoBeauty.API/App_Data/inventory-audit.json*
+backend/PianoBeauty.API/App_Data/sales-contract-pdfs/
+backend/PianoBeauty.API/App_Data/commercial-invoice-files/
 backend/.build/
 
 # Local curl/Postman payload files (backend manual testing)

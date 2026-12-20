@@ -1,32 +1,35 @@
-using Microsoft.AspNetCore.Hosting;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Hosting;
 using PianoBeauty.Application.Common.Interfaces;
 
 namespace PianoBeauty.Infrastructure.Persistence.Repositories;
 
-public sealed class InboundFileRepository(IWebHostEnvironment environment) : IInboundFileRepository
+public sealed class InboundFileRepository(IHostEnvironment environment, PianoBeautyDbContext db) : IInboundFileRepository
 {
-    public async Task<OriginalInvoiceFile?> FindInvoiceAsync(long invoiceId, string invoiceNumber)
+    public async Task<OriginalInvoiceFile?> FindInvoiceAsync(long invoiceId, string invoiceNumber, CancellationToken ct)
     {
-        var directory = GetOriginalFileDirectory();
-        var filePath = Directory.GetFiles(directory, $"{invoiceId}.*")
-            .FirstOrDefault(path => !string.Equals(Path.GetExtension(path), ".name", StringComparison.OrdinalIgnoreCase));
+        var metadata = await db.CommercialInvoiceOriginalFiles.AsNoTracking()
+            .SingleOrDefaultAsync(file => file.InvoiceId == invoiceId, ct);
+        if (metadata != null)
+        {
+            var path = InvoiceFileStorage.ResolvePath(environment.ContentRootPath, invoiceId, metadata.StoragePath);
+            return path != null && File.Exists(path) ? new OriginalInvoiceFile(path, metadata.FileName) : null;
+        }
+
+        var directory = Path.Combine(environment.ContentRootPath, "App_Data", InvoiceFileStorage.Folder);
+        if (!Directory.Exists(directory)) return null;
+        var filePath = Directory.EnumerateFiles(directory, FormattableString.Invariant($"{invoiceId}.*"))
+            .FirstOrDefault(path => InvoiceFileStorage.IsSupportedExtension(Path.GetExtension(path)));
         if (filePath == null)
         {
             return null;
         }
 
-        var namePath = Path.Combine(directory, $"{invoiceId}.name");
+        var namePath = Path.Combine(directory, FormattableString.Invariant($"{invoiceId}.name"));
         var downloadName = System.IO.File.Exists(namePath)
-            ? Path.GetFileName(await System.IO.File.ReadAllTextAsync(namePath))
+            ? Path.GetFileName(await File.ReadAllTextAsync(namePath, ct))
             : $"{invoiceNumber}{Path.GetExtension(filePath)}";
         return new OriginalInvoiceFile(filePath, downloadName);
-    }
-
-    private string GetOriginalFileDirectory()
-    {
-        var directory = Path.Combine(environment.ContentRootPath, "App_Data", "commercial-invoice-files");
-        Directory.CreateDirectory(directory);
-        return directory;
     }
 
     public string? FindContractPdf(long contractId)
