@@ -4,8 +4,12 @@ import ReconciliationItemCells, {
 } from './ReconciliationItemCells.jsx';
 import { stripContainerTotal } from '../../services/containerDescription.js';
 import usePdfPassword from './usePdfPassword.jsx';
-import { importReviewIssue } from '../../services/pdfImportReview.js';
-import ImportPianoReview, { focusImportReview } from './ImportPianoReview.jsx';
+import { hasUnconfirmedImportChanges, importReviewIssue } from '../../services/pdfImportReview.js';
+import ImportPianoReview, {
+  ConfirmImportChangesButton,
+  ImportReviewMessages,
+  focusImportReview,
+} from './ImportPianoReview.jsx';
 import { useInvoiceImportSave } from './useInvoiceImportSave.js';
 import ImportPdfPanel, { ImportPdfToggle } from './ImportPdfPanel.jsx';
 import {
@@ -3060,9 +3064,6 @@ export function InvoiceManagement({
                     </div>
                   </div>
 
-                  {!importPreview.pdfReview && importReviewIssue(importPreview) && (
-                    <p role="status">{importReviewIssue(importPreview)}</p>
-                  )}
                   <ImportPianoReview
                     session={pdfPassword.session.current}
                     draft={importPreview}
@@ -3079,6 +3080,7 @@ export function InvoiceManagement({
               )}
             </ImportPdfPanel>
 
+            <ImportReviewMessages draft={importPreview} />
             <div className="inv-modal-footer">
               <button
                 type="button"
@@ -3088,15 +3090,26 @@ export function InvoiceManagement({
                 Hủy bỏ
               </button>
 
-              <button
-                type="button"
-                className="sbm-btn sc-btn-primary"
-                style={{ background: '#7c3aed', borderColor: '#7c3aed' }}
-                disabled={!importPreview || invalidItem || invoiceImportSave.saving}
-                onClick={handleSaveImportedInvoice}
-              >
-                <Check size={16} /> Lưu Commercial Invoice
-              </button>
+              <div className="import-review-submit-actions">
+                {importPreview && (
+                  <ConfirmImportChangesButton
+                    draft={importPreview}
+                    onChange={setImportPreview}
+                    disabled={invoiceImportSave.saving}
+                    invalidItem={invalidItem}
+                  />
+                )}
+                <button
+                  type="button"
+                  className="sbm-btn sc-btn-primary import-save-button"
+                  style={{ background: '#7c3aed', borderColor: '#7c3aed' }}
+                  disabled={!importPreview || invalidItem || invoiceImportSave.saving ||
+                    hasUnconfirmedImportChanges(importPreview)}
+                  onClick={handleSaveImportedInvoice}
+                >
+                  <Check size={16} /> Lưu Commercial Invoice
+                </button>
+              </div>
             </div>
           </div>
         </div>

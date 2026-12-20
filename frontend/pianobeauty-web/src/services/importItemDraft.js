@@ -65,14 +65,35 @@ export function getImportItemTotals(items) {
   };
 }
 
+export function markImportChanges(draft, pageNumber) {
+  const next = { ...draft, importChangesPending: true };
+  if (draft.pdfReview && pageNumber != null) {
+    next.pdfReview = {
+      ...draft.pdfReview,
+      pages: draft.pdfReview.pages.map((page) =>
+        page.number === pageNumber ? { ...page, status: 'pending' } : page,
+      ),
+    };
+  }
+  return next;
+}
+
+export function getImportItemCondition(items) {
+  const conditions = new Set(items.map((item) => item.condition || 'Used'));
+  return conditions.size > 1 ? 'Mixed' : conditions.values().next().value ?? 'Used';
+}
+
 export function editImportItem(draft, index, field, value) {
   const items = draft.items.map((item, i) =>
     i === index ? { ...item, [field]: value, manuallyReviewed: true } : item,
   );
   const next = { ...draft, items, ...getImportItemTotals(items) };
+  const rows = draft.pdfReview?.rows;
+  if (rows?.[index]?.pendingAddition) return next;
   if (field === 'condition' && 'condition' in draft) {
-    const conditions = new Set(items.map((item) => item.condition || 'Used'));
-    next.condition = conditions.size > 1 ? 'Mixed' : value;
+    next.condition = getImportItemCondition(
+      items.filter((_, itemIndex) => !rows?.[itemIndex]?.pendingAddition),
+    );
   }
-  return next;
+  return markImportChanges(next, rows?.[index]?.page);
 }

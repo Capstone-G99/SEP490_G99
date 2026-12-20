@@ -18,8 +18,13 @@ import {
 import { getCurrentUser } from '../../api/authStorage.js';
 import { stripContainerTotal } from '../../services/containerDescription.js';
 import usePdfPassword from './usePdfPassword.jsx';
-import { importReviewIssue, withoutPdfReview } from '../../services/pdfImportReview.js';
-import ImportPianoReview, { focusImportReview, ImportHeaderField } from './ImportPianoReview.jsx';
+import { hasUnconfirmedImportChanges, importReviewIssue, withoutPdfReview } from '../../services/pdfImportReview.js';
+import ImportPianoReview, {
+  ConfirmImportChangesButton,
+  ImportHeaderField,
+  ImportReviewMessages,
+  focusImportReview,
+} from './ImportPianoReview.jsx';
 import { useInvoiceImportSave } from './useInvoiceImportSave.js';
 import ImportPdfPanel, { ImportPdfSummary, ImportPdfToggle } from './ImportPdfPanel.jsx';
 import { importImageExtensions, prepareImportPdf } from '../../services/importDocumentFile.js';
@@ -38,7 +43,6 @@ import {
   Trash2,
   Edit2,
   Download,
-  FileSpreadsheet,
   CheckCircle2,
   AlertCircle,
   Search,
@@ -49,7 +53,6 @@ import {
   Copy,
   PackageCheck,
   ChevronLeft,
-  ChevronDown,
   Check,
   Ship,
   XCircle,
@@ -1134,7 +1137,6 @@ export default function SalesContractManagement({
   const [docViewAll, setDocViewAll] = useState(false);
   const [detailProductTab, setDetailProductTab] = useState('instrument');
   const [detailProductPage, setDetailProductPage] = useState(1);
-  const [isDocExportMenuOpen, setIsDocExportMenuOpen] = useState(false);
   const docPageRef = useRef(null);
   const pdfWindowRef = useRef(null);
   const [pdfContractPending, setPdfContractPending] = useState(null);
@@ -1618,7 +1620,6 @@ export default function SalesContractManagement({
     setDocViewAll(false);
     setDetailProductTab('instrument');
     setDetailProductPage(1);
-    setIsDocExportMenuOpen(false);
     setIsDocViewerOpen(true);
   };
 
@@ -3983,6 +3984,7 @@ export default function SalesContractManagement({
             </ImportPdfPanel>
 
             {importPreview && <ContractSerialFeedback check={importSerialCheck} />}
+            <ImportReviewMessages draft={importPreview} />
             <div className="sc-modal-footer">
               <button
                 type="button"
@@ -3992,24 +3994,35 @@ export default function SalesContractManagement({
                 Hủy
               </button>
               {importPreview && (
-                <button
-                  type="button"
-                  className="sbm-btn sc-btn-primary"
-                  onClick={handleSaveImportedContract}
-                  disabled={importSerialCheck.blocked || invalidItem || (isDuplicateContractNo && existingContractHasInvoice)}
-                  style={
-                    isDuplicateContractNo && existingContractHasInvoice
-                      ? { opacity: 0.5, cursor: "not-allowed", backgroundColor: "#94a3b8", borderColor: "#94a3b8" }
-                      : undefined
-                  }
-                  title={
-                    isDuplicateContractNo && existingContractHasInvoice
-                      ? "Không thể lưu vì hợp đồng này đã có Commercial Invoice trong hệ thống"
-                      : undefined
-                  }
-                >
-                  <CheckCircle2 size={16} /> Ghi nhận hợp đồng đã xác nhận
-                </button>
+                <div className="import-review-submit-actions">
+                  <ConfirmImportChangesButton
+                    draft={importPreview}
+                    onChange={setImportPreview}
+                    disabled={importLoading}
+                    invalidItem={invalidItem}
+                  />
+                  <button
+                    type="button"
+                    className="sbm-btn sc-btn-primary import-save-button"
+                    onClick={handleSaveImportedContract}
+                    disabled={
+                      importSerialCheck.blocked || invalidItem || hasUnconfirmedImportChanges(importPreview) ||
+                      (isDuplicateContractNo && existingContractHasInvoice)
+                    }
+                    style={
+                      isDuplicateContractNo && existingContractHasInvoice
+                        ? { opacity: 0.5, cursor: "not-allowed", backgroundColor: "#94a3b8", borderColor: "#94a3b8" }
+                        : undefined
+                    }
+                    title={
+                      isDuplicateContractNo && existingContractHasInvoice
+                        ? "Không thể lưu vì hợp đồng này đã có Commercial Invoice trong hệ thống"
+                        : undefined
+                    }
+                  >
+                    <CheckCircle2 size={16} /> Ghi nhận hợp đồng đã xác nhận
+                  </button>
+                </div>
               )}
             </div>
           </div>
@@ -4469,36 +4482,10 @@ export default function SalesContractManagement({
                   <button
                     type="button"
                     className="sbm-btn sc-btn-primary sbm-btn-sm export-file-button export-file-blue"
-                    onClick={() => setIsDocExportMenuOpen((open) => !open)}
-                    aria-expanded={isDocExportMenuOpen}
+                    onClick={() => handleOpenOriginalContractPdf(selectedContract)}
                   >
-                    <Download size={15} /> Xuất file
-                    <ChevronDown size={14} />
+                    <Download size={15} /> Xuất PDF
                   </button>
-                  {isDocExportMenuOpen && (
-                    <div className="sc-doc-export-dropdown">
-                      <button
-                        type="button"
-                        className="export-file-button export-file-blue"
-                        onClick={() => {
-                          setIsDocExportMenuOpen(false);
-                          handleOpenOriginalContractPdf(selectedContract);
-                        }}
-                      >
-                        <FileText size={16} /> File PDF
-                      </button>
-                      <button
-                        type="button"
-                        className="export-file-button export-file-green"
-                        onClick={() => {
-                          setIsDocExportMenuOpen(false);
-                          salesContractService.exportToExcel(selectedContract);
-                        }}
-                      >
-                        <FileSpreadsheet size={16} /> File Excel
-                      </button>
-                    </div>
-                  )}
                 </div>
                 <button type="button" className="sbm-btn sbm-btn-outline sbm-btn-sm back-action-button" onClick={handleCloseDocViewer}>
                   <ArrowLeft size={16} /> Quay lại
@@ -5665,6 +5652,7 @@ export default function SalesContractManagement({
               ))}
             </ImportPdfPanel>
 
+            {invoiceSource && <ImportReviewMessages draft={invoiceModalPreview} />}
             <div className="sc-rec-modal-footer">
               <div className="sc-rec-footer-navigation">
                 <button
@@ -5757,10 +5745,21 @@ export default function SalesContractManagement({
                   {reconciliationContractNo && <ChevronLeft size={16} />} {reconciliationContractNo ? "Quay lại" : "Đóng"}
                 </button>
 
-                {invoiceSource && invoiceModalPreview && <button type="button" className="sbm-btn sc-btn-primary"
-                  disabled={invalidItem || invoiceImportSave.saving || Boolean(importingContractId)} onClick={handleSaveInvoiceFromModal}>
-                  <Check size={16} /> Lưu Commercial Invoice
-                </button>}
+                {invoiceSource && invoiceModalPreview && (
+                  <div className="import-review-submit-actions">
+                    <ConfirmImportChangesButton
+                      draft={invoiceModalPreview}
+                      onChange={setInvoiceModalPreview}
+                      disabled={invoiceImportSave.saving || Boolean(importingContractId)}
+                      invalidItem={invalidItem}
+                    />
+                    <button type="button" className="sbm-btn sc-btn-primary import-save-button"
+                      disabled={invalidItem || invoiceImportSave.saving || Boolean(importingContractId) ||
+                        hasUnconfirmedImportChanges(invoiceModalPreview)} onClick={handleSaveInvoiceFromModal}>
+                      <Check size={16} /> Lưu Commercial Invoice
+                    </button>
+                  </div>
+                )}
                 {!invoiceSource && isActiveInvoice(invoiceModalPreview) && (invoiceModalContract.status === "PendingConfirmation_Discrepancy" ||
                   invoiceModalContract.status === "PendingConfirmation_Matched" ||
                   invoiceModalContract.status === "Matched" ||

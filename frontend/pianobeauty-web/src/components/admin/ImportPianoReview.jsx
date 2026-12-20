@@ -6,15 +6,15 @@ import { flushSync } from 'react-dom';
 import { useImportPdfSource } from './ImportPdfPanel.jsx';
 import { ImportPdfBand, ImportPdfPage, useImportPdfDocument } from './ImportPdfViewer.jsx';
 import { getPdfComparisonBands } from '../../services/pdfComparisonBands.js';
-import { editImportItem, parseItemEdit, pianoFields } from '../../services/importItemDraft.js';
+import { editImportItem, markImportChanges, parseItemEdit, pianoFields } from '../../services/importItemDraft.js';
 import {
   changeImportRow,
+  confirmImportChanges,
   getImportRowNumbers,
+  hasUnconfirmedImportChanges,
   importReviewIssue,
   invalidImportFields,
-  markImportPage,
   mergeImportOcrPage,
-  needsPageReview,
   getOcrPages,
   getAutomaticOcrPages,
 } from '../../services/pdfImportReview.js';
@@ -135,28 +135,74 @@ export function focusImportReview(event) {
     event?.currentTarget?.closest(
       '.sc-modal-container, .inv-modal-container, .sc-rec-modal-container',
     ) || document;
+  const activeError = container.querySelector('.import-review-table [aria-invalid="true"]');
+  if (activeError) {
+    revealReviewControl(activeError);
+    return;
+  }
   const review = container.querySelector('.import-review-scroll');
   if (review && !review.dispatchEvent(new Event('focus-import-issue', { cancelable: true }))) {
     return;
   }
   const target = container.querySelector(
-    '.import-header-field [aria-invalid="true"], .import-review-scroll [aria-invalid="true"], .import-review-scroll strong[role="status"]',
+    '.import-header-field [aria-invalid="true"]',
+  ) || container.querySelector(
+    '.import-review-messages strong[role="status"]',
   );
   revealReviewControl(target);
+}
+
+export function ImportReviewMessages({ draft }) {
+  const issue = importReviewIssue(draft);
+  const printedAmount = draft?.pdfReview?.printedAmount;
+  const amountMismatch = printedAmount != null && printedAmount !== draft.totalAmount;
+  if (!issue && !amountMismatch) return null;
+  return (
+    <div className="import-review-messages">
+      {issue && <strong role="status" tabIndex={-1}>{issue}</strong>}
+      {amountMismatch && (
+        <div className="ocr-total-review">
+          Tổng PDF {printedAmount} · Tổng các dòng {draft.totalAmount} {draft.currency}
+        </div>
+      )}
+    </div>
+  );
+}
+
+export function ConfirmImportChangesButton({ draft, onChange, disabled, invalidItem }) {
+  return (
+    <button
+      type="button"
+      className="ocr-action import-confirm-changes"
+      disabled={disabled || !hasUnconfirmedImportChanges(draft)}
+      onClick={(event) => {
+        const confirmed = invalidItem ? draft : confirmImportChanges(draft);
+        if (confirmed === draft) {
+          focusImportReview(event);
+          return;
+        }
+        onChange(confirmed);
+      }}
+    >
+      <Check size={16} aria-hidden="true" /> Xác nhận thay đổi
+    </button>
+  );
 }
 
 export function ImportHeaderField({ draft, field, label, onChange, required, disabled }) {
   const value = draft[field] ?? '';
   const readOnly = field === 'contractNo' || field === 'invoiceNo';
   function handleChange(event) {
-    onChange({
+    onChange(markImportChanges({
       ...draft,
       [field]: event.target.value,
-      pdfReview: {
-        ...draft.pdfReview,
-        headerEdited: { ...draft.pdfReview.headerEdited, [field]: true },
-      },
-    });
+      ...(draft.pdfReview && {
+        pdfReview: {
+          ...draft.pdfReview,
+          headerEdited: { ...draft.pdfReview.headerEdited, [field]: true },
+        },
+      }),
+    }));
   }
 
   return (
@@ -238,7 +284,6 @@ export default function ImportPianoReview({
       review?.pages.map((page) => ({
         ...page,
         bands: getPdfComparisonBands(byPage.get(page.number) ?? []),
-        hasItems: byPage.has(page.number),
       })) ?? []
     );
   }, [review]);
@@ -442,10 +487,9 @@ export default function ImportPianoReview({
         (item, index) => invalidImportFields(item, review?.rows[index]).length > 0,
       );
       if (index < 0) {
-        const pending = review?.pages.find((page) => needsPageReview(page, review));
         const target = !draft.items.length
           ? element.querySelector('[data-add-row]')
-          : pending && element.querySelector(`[data-review-page="${pending.number}"] [data-confirm-page]`);
+          : null;
         if (target) {
           event.preventDefault();
           revealReviewControl(target);
@@ -479,6 +523,30 @@ export default function ImportPianoReview({
       }
       setEdit(null);
     });
+  }
+
+  function removeRow(button, index, page) {
+    const position = [...root.current.querySelectorAll('.ocr-action-danger')].indexOf(button);
+    const keepEditing = edit && edit.index !== index;
+    flushSync(() => {
+      if (edit) {
+        returnFocus.current = null;
+        if (!keepEditing) {
+          setEdit(null);
+        } else if (edit.index > index) {
+          setEdit({ ...edit, index: edit.index - 1 });
+        }
+      }
+      onChange(changeImportRow(draft, page, index));
+    });
+    if (keepEditing && editor.current) {
+      editor.current.focus({ preventScroll: true });
+      return;
+    }
+    const buttons = root.current?.querySelectorAll('.ocr-action-danger');
+    const target = buttons?.[Math.min(position, buttons.length - 1)] ||
+      root.current?.querySelector('[data-add-row]');
+    target?.focus({ preventScroll: true });
   }
 
   const fieldCount = reviewFields.length + 1 + Number(Boolean(review));
@@ -516,24 +584,6 @@ export default function ImportPianoReview({
   };
   const actionsDisabled = disabled || Boolean(parsed?.error);
 
-  function confirmPage(page) {
-    if (parsed?.error) {
-      revealReviewControl(editor.current);
-      return;
-    }
-    const index = review.rows.findIndex(
-      (row, index) =>
-        row.page === page.number && invalidImportFields(draft.items[index], row).length > 0,
-    );
-    if (index !== -1) {
-      const item = draft.items[index];
-      const [field] = invalidImportFields(item, review.rows[index]);
-      setEdit({ index, field, text: String(item[field] ?? ''), reveal: true });
-      return;
-    }
-    onChange(markImportPage(draft, page.number, page.hasItems ? 'reviewed' : 'empty'));
-  }
-
   function renderPageControls(page, loadError) {
     const canOcr = file && scannedPages.some((scan) => scan.number === page.number);
     return (
@@ -542,9 +592,7 @@ export default function ImportPianoReview({
         data-review-page={page.number}
       >
         <strong>Trang {page.number}</strong>
-        {page.status === 'pending' && (
-          <span>{page.reason || 'Kiểm tra lại các dòng đã thay đổi.'}</span>
-        )}
+        {page.status === 'pending' && page.reason && <span>{page.reason}</span>}
         {loadError && <span role="alert">{loadError}</span>}
         {canOcr && (
           <button
@@ -566,20 +614,6 @@ export default function ImportPianoReview({
               />
             )}
             {page.ocrAttempted ? 'Nhận dạng lại' : 'Nhận dạng trang'}
-          </button>
-        )}
-        {page.status === 'pending' && (
-          <button
-            type="button"
-            className="ocr-action"
-            data-confirm-page
-            disabled={disabled}
-            onClick={() => confirmPage(page)}
-          >
-            <Check
-              size={16}
-              aria-hidden="true"
-            /> {page.hasItems ? 'Xác nhận' : 'Trang không có hàng'}
           </button>
         )}
       </div>
@@ -836,20 +870,10 @@ export default function ImportPianoReview({
               <button
                 type="button"
                 className="ocr-action ocr-action-danger"
-                disabled={disabled || Boolean(parsed?.error)}
+                disabled={disabled}
                 aria-label={`Bỏ dòng ${index + 1}`}
                 title={`Bỏ dòng ${index + 1}`}
-                onClick={(event) => {
-                  const position = [...root.current.querySelectorAll('.ocr-action-danger')].indexOf(
-                    event.currentTarget,
-                  );
-                  flushSync(() => onChange(changeImportRow(draft, meta.page, index)));
-                  const buttons = root.current?.querySelectorAll('.ocr-action-danger');
-                  (
-                    buttons?.[Math.min(position, buttons.length - 1)] ||
-                    root.current?.querySelector('[data-add-row]')
-                  )?.focus();
-                }}
+                onClick={(event) => removeRow(event.currentTarget, index, meta.page)}
               >
                 <Trash2
                   size={16}
@@ -863,8 +887,6 @@ export default function ImportPianoReview({
     );
   }
 
-  const issue = importReviewIssue(draft);
-  const amountMismatch = review?.printedAmount != null && review.printedAmount !== draft.totalAmount;
   return (
     <div
       className="import-review-scroll"
@@ -922,10 +944,10 @@ export default function ImportPianoReview({
           {message}
         </p>
       )}
-      {review && (showHeader || issue || amountMismatch || pendingScans.length > 1) && (
+      {review && (showHeader || pendingScans.length > 1) && (
         <fieldset
           className="import-page-review"
-          disabled={actionsDisabled}
+          disabled={disabled}
         >
           <legend>Rà soát chứng từ</legend>
           {showHeader && (
@@ -950,6 +972,7 @@ export default function ImportPianoReview({
             <button
               type="button"
               className="ocr-action"
+              disabled={actionsDisabled}
               onClick={() => recognize(pendingScans.map((page) => page.number))}
             >
               <ScanText
@@ -957,19 +980,6 @@ export default function ImportPianoReview({
                 aria-hidden="true"
               /> Nhận dạng các trang scan cần kiểm tra
       </button>
-          )}
-          {issue && (
-            <strong
-              role="status"
-              tabIndex={-1}
-            >
-              {issue}
-            </strong>
-          )}
-          {amountMismatch && (
-            <div className="ocr-total-review">
-              Tổng PDF {review.printedAmount} · Tổng các dòng {draft.totalAmount} {draft.currency}
-            </div>
           )}
         </fieldset>
       )}

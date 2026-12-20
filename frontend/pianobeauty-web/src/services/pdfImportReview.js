@@ -1,7 +1,9 @@
 import { extractSalesContractPdfRows, parseSalesContractPdfRow } from './salesContractPdfText.js';
 import {
+  getImportItemCondition,
   getImportItemTotals,
   manualImportRequiredFields,
+  markImportChanges,
   parseItemEdit,
   pianoFields,
 } from './importItemDraft.js';
@@ -210,7 +212,23 @@ export function needsPageReview(page, review) {
   return page.status === 'pending' && !(review.confirmOnSave && page.ocrComplete);
 }
 
-export function importReviewIssue(draft) {
+function pendingImportPages(draft) {
+  const review = draft?.pdfReview;
+  if (!review) return [];
+  const pagesWithAdditions = new Set(
+    review.rows.filter((row) => row.pendingAddition).map((row) => row.page),
+  );
+  return review.pages.filter((page) =>
+    pagesWithAdditions.has(page.number) ||
+    (draft.importChangesPending ? page.status === 'pending' : needsPageReview(page, review)),
+  );
+}
+
+export function hasUnconfirmedImportChanges(draft) {
+  return Boolean(draft?.importChangesPending || pendingImportPages(draft).length);
+}
+
+export function importReviewIssue(draft, { ignoreConfirmation = false } = {}) {
   if (!draft) {
     return '';
   }
@@ -218,9 +236,11 @@ export function importReviewIssue(draft) {
     return 'Cần ít nhất một dòng hàng để lưu chứng từ.';
   }
   if (!draft.pdfReview) {
-    return '';
+    return !ignoreConfirmation && draft.importChangesPending
+      ? 'Cần xác nhận thay đổi trước khi lưu.'
+      : '';
   }
-  const { pages, rows } = draft.pdfReview;
+  const { rows } = draft.pdfReview;
   const number = 'invoiceNo' in draft ? draft.invoiceNo : draft.contractNo;
   if (('invoiceNo' in draft || 'contractNo' in draft) && !number?.trim()) {
     return 'Điền số chứng từ theo bản gốc.';
@@ -239,11 +259,39 @@ export function importReviewIssue(draft) {
       return `Trang ${rows[index].page}, dòng ${index + 1}: kiểm tra ${labels}.`;
     }
   }
-  const pending = pages.filter((page) => needsPageReview(page, draft.pdfReview));
+  if (ignoreConfirmation) return '';
+  const pending = pendingImportPages(draft);
   if (pending.length) {
     return `Cần rà soát trang ${pending.map((page) => page.number).join(', ')} trước khi lưu.`;
   }
-  return '';
+  return draft.importChangesPending ? 'Cần xác nhận thay đổi trước khi lưu.' : '';
+}
+
+export function confirmImportChanges(draft) {
+  if (!draft || importReviewIssue(draft, { ignoreConfirmation: true })) return draft;
+  const { importChangesPending, ...confirmed } = draft;
+  if (!draft.pdfReview) return confirmed;
+  const pagesWithItems = new Set(draft.pdfReview.rows.map((row) => row.page));
+  const pagesToConfirm = new Set(pendingImportPages(draft).map((page) => page.number));
+  if ('condition' in draft && draft.pdfReview.rows.some((row) => row.pendingAddition)) {
+    confirmed.condition = getImportItemCondition(draft.items);
+  }
+  return {
+    ...confirmed,
+    pdfReview: {
+      ...draft.pdfReview,
+      pages: draft.pdfReview.pages.map((page) =>
+        page.status === 'pending' || pagesToConfirm.has(page.number)
+          ? { ...page, status: pagesWithItems.has(page.number) ? 'reviewed' : 'empty' }
+          : page,
+      ),
+      rows: draft.pdfReview.rows.map((row) => {
+        if (!row.pendingAddition) return row;
+        const { pendingAddition, ...confirmedRow } = row;
+        return confirmedRow;
+      }),
+    },
+  };
 }
 
 export function getImportRowNumbers(draft) {
@@ -263,7 +311,7 @@ export function getImportRowNumbers(draft) {
 }
 
 export function withoutPdfReview(draft) {
-  const { pdfReview, ...document } = draft;
+  const { pdfReview, importChangesPending, ...document } = draft;
   if (pdfReview?.rows.some((row) => row.method === 'manual')) {
     const numbers = getImportRowNumbers(draft);
     document.items = document.items.map((item, index) =>
@@ -273,26 +321,17 @@ export function withoutPdfReview(draft) {
   return document;
 }
 
-export function markImportPage(draft, number, status) {
-  const review = draft.pdfReview;
-  return {
-    ...draft,
-    pdfReview: {
-      ...review,
-      pages: review.pages.map((page) => (page.number === number ? { ...page, status } : page)),
-    },
-  };
-}
-
 export function changeImportRow(draft, number, removeIndex) {
-  const next = markImportPage(draft, number, 'pending');
-  const review = next.pdfReview;
+  const isAdding = removeIndex == null;
+  const isDiscardingAddition = !isAdding && draft.pdfReview.rows[removeIndex].pendingAddition;
+  const next = isAdding || isDiscardingAddition ? draft : markImportChanges(draft, number);
+  let review = next.pdfReview;
   const rows = [...review.rows],
     items = [...next.items];
-  if (removeIndex == null) {
+  if (isAdding) {
     const after = rows.findIndex((row) => row.page > number);
     const index = after < 0 ? rows.length : after;
-    rows.splice(index, 0, { page: number, id: review.nextId, method: 'manual' });
+    rows.splice(index, 0, { page: number, id: review.nextId, method: 'manual', pendingAddition: true });
     items.splice(index, 0, {
       usedInstrument: '',
       maker: '',
@@ -306,14 +345,19 @@ export function changeImportRow(draft, number, removeIndex) {
       manuallyReviewed: true,
     });
   } else {
-    const removed = {
-      key: rows[removeIndex].ocrKey,
-      no: items[removeIndex].no,
-      serial: items[removeIndex].serialNo,
-    };
-    review.pages = review.pages.map((p) =>
-      p.number === number ? { ...p, removedRows: [...(p.removedRows || []), removed] } : p,
-    );
+    if (!isDiscardingAddition) {
+      const removed = {
+        key: rows[removeIndex].ocrKey,
+        no: items[removeIndex].no,
+        serial: items[removeIndex].serialNo,
+      };
+      review = {
+        ...review,
+        pages: review.pages.map((page) =>
+          page.number === number ? { ...page, removedRows: [...(page.removedRows || []), removed] } : page,
+        ),
+      };
+    }
     rows.splice(removeIndex, 1);
     items.splice(removeIndex, 1);
   }
@@ -321,7 +365,7 @@ export function changeImportRow(draft, number, removeIndex) {
     ...next,
     items,
     ...getImportItemTotals(items),
-    pdfReview: { ...review, rows, nextId: removeIndex == null ? review.nextId + 1 : review.nextId },
+    pdfReview: { ...review, rows, nextId: isAdding ? review.nextId + 1 : review.nextId },
   };
 }
 

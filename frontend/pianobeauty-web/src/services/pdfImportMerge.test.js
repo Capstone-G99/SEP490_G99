@@ -5,10 +5,11 @@ import {
   getOcrPages,
   hasScannedPdfContent,
   changeImportRow,
+  confirmImportChanges,
   getImportRowNumbers,
+  hasUnconfirmedImportChanges,
   importReviewIssue,
   invalidImportFields,
-  markImportPage,
   mergeImportOcrPage,
   needsPageReview,
   readImportPdf,
@@ -31,6 +32,7 @@ test('a new invoice row requires valid fields and page confirmation even when to
     },
   };
   let next = changeImportRow(draft, 1);
+  assert.equal(confirmImportChanges(next), next);
   const row = next.pdfReview.rows[1];
   assert.deepEqual(getImportRowNumbers(next), [undefined, 2]);
   assert.deepEqual(invalidImportFields(next.items[1], row), [
@@ -50,9 +52,63 @@ test('a new invoice row requires valid fields and page confirmation even when to
   next = editImportItem(next, 1, 'price', 12);
   assert.equal(next.totalAmount, 154012);
   assert.match(importReviewIssue(next), /rà soát trang 1/);
-  next = markImportPage(next, 1, 'reviewed');
+  next = confirmImportChanges(next);
   assert.equal(importReviewIssue(next), '');
   assert.equal(withoutPdfReview(next).items[1].no, 2);
+});
+
+test('editing a reviewed document requires confirmation again, including completed OCR pages', () => {
+  const draft = {
+    contractDate: '2026-12-14',
+    sellerName: 'Example seller',
+    currency: 'JPY',
+    items: [{ usedInstrument: 'PIANO', quantity: 1, price: 100 }],
+    pdfReview: {
+      confirmOnSave: true,
+      pages: [{ number: 1, status: 'reviewed', ocrComplete: true }],
+      rows: [{ id: 1, page: 1, method: 'ocr' }],
+    },
+  };
+  const changed = editImportItem(draft, 0, 'price', 120);
+  assert.equal(hasUnconfirmedImportChanges(changed), true);
+  assert.match(importReviewIssue(changed), /rà soát trang 1/);
+  const confirmed = confirmImportChanges(changed);
+  assert.equal(hasUnconfirmedImportChanges(confirmed), false);
+  assert.equal(importReviewIssue(confirmed), '');
+  assert.equal(confirmed.pdfReview.pages[0].status, 'reviewed');
+  assert.equal(confirmed.totalAmount, 120);
+  assert.equal('importChangesPending' in withoutPdfReview(changed), false);
+});
+
+test('discarding an unconfirmed addition restores the draft without requiring confirmation', () => {
+  const draft = {
+    invoiceNo: 'INV-1',
+    invoiceDate: '2026-12-14',
+    sellerName: 'Example seller',
+    currency: 'JPY',
+    condition: 'Used',
+    totalUnits: 1,
+    totalAmount: 100,
+    items: [{ usedInstrument: 'PIANO', condition: 'Used', quantity: 1, price: 100 }],
+    pdfReview: {
+      nextId: 2,
+      pages: [{ number: 1, status: 'reviewed' }],
+      rows: [{ id: 1, page: 1, method: 'text' }],
+    },
+  };
+  let withAddition = changeImportRow(draft, 1);
+  assert.equal(hasUnconfirmedImportChanges(withAddition), true);
+  withAddition = editImportItem(withAddition, 1, 'condition', 'New');
+  withAddition = editImportItem(withAddition, 1, 'quantity', 2);
+  withAddition = editImportItem(withAddition, 1, 'price', 50);
+  const discarded = changeImportRow(withAddition, 1, 1);
+  assert.equal(hasUnconfirmedImportChanges(discarded), false);
+  assert.equal(importReviewIssue(discarded), '');
+  assert.deepEqual(withoutPdfReview(discarded), withoutPdfReview(draft));
+  assert.deepEqual(discarded.pdfReview.pages, draft.pdfReview.pages);
+  assert.deepEqual(discarded.pdfReview.rows, draft.pdfReview.rows);
+  const withEdit = editImportItem(withAddition, 0, 'price', 120);
+  assert.match(importReviewIssue(changeImportRow(withEdit, 1, 1)), /rà soát trang 1/);
 });
 
 test('manual numbers follow the last printed number without changing OCR row identities', () => {
@@ -124,7 +180,7 @@ test('OCR page retries preserve edits and deleted rows, keep page order and reca
   );
   assert.equal(next.totalAmount, 8);
   assert.match(importReviewIssue(next), /trang 1/);
-  assert.equal(importReviewIssue(markImportPage(next, 1, 'reviewed')), '');
+  assert.equal(importReviewIssue(confirmImportChanges(next)), '');
   assert.ok(!('pdfReview' in withoutPdfReview(next)));
   const failed = mergeImportOcrPage(next, 1, { rows: [], warning: 'Lỗi trang' });
   assert.deepEqual(failed.items, next.items);

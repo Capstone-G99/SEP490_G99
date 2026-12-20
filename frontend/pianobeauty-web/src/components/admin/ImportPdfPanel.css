@@ -41,11 +41,50 @@
   gap: 8px;
   width: 100%;
 }
-.ocr-page-reason, .ocr-total-review, .import-page-review strong {
-  flex-basis: 100%;
+.ocr-page-reason, .import-review-messages {
   overflow-wrap: anywhere;
   font-size: 13px;
   color: #92400e;
+}
+.import-review-messages {
+  flex-shrink: 0;
+  display: grid;
+  gap: 4px;
+  padding: 8px 16px;
+  background: #fffbeb;
+  border-top: 1px solid #fde68a;
+}
+.import-review-submit-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: stretch;
+  justify-content: flex-end;
+  gap: 8px;
+  max-width: 100%;
+}
+.import-review-submit-actions > button {
+  transition-property: background-color, border-color, box-shadow, color, opacity;
+}
+.import-review-submit-actions .import-save-button:disabled {
+  opacity: .5;
+  cursor: not-allowed;
+}
+@media (max-width: 768px) {
+  .import-review-submit-actions {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    width: 100%;
+  }
+  .sc-import-modal-container .sc-modal-footer .import-review-submit-actions > button,
+  .import-review-submit-actions > button {
+    width: 100%;
+    min-width: 0;
+    justify-content: center;
+    white-space: normal;
+  }
+  .import-review-submit-actions > button:only-child {
+    grid-column: 1 / -1;
+  }
 }
 .ocr-status {
   font-size: 13px;
@@ -210,11 +249,15 @@
 .ocr-action:active:not(:disabled), .ocr-candidate:active:not(:disabled) {
   background: #e0e7ff;
 }
-.ocr-action:disabled, .ocr-cell-edit:disabled, .ocr-candidate:disabled, .import-pdf-toggle:disabled {
+.ocr-action:disabled, .ocr-candidate:disabled, .import-pdf-toggle:disabled {
   opacity: .5;
   cursor: not-allowed;
   transform: none;
   box-shadow: none;
+}
+.import-review-table .ocr-cell-edit:disabled {
+  opacity: 1;
+  cursor: default;
 }
 .import-header-field {
   display: grid;
@@ -635,7 +678,7 @@
   flex: 1 1 160px;
   overflow-wrap: anywhere;
 }
-.ocr-action[data-confirm-page] {
+.ocr-action.import-confirm-changes {
   padding-inline: 20px;
   background: #047857;
   border-color: #047857;
@@ -643,12 +686,12 @@
   font-size: 14px;
   font-weight: 700;
 }
-.ocr-action[data-confirm-page]:is(:hover, :active):not(:disabled) {
+.ocr-action.import-confirm-changes:is(:hover, :active):not(:disabled) {
   background: #065f46;
   border-color: #065f46;
   color: #fff;
 }
-.ocr-action[data-confirm-page]:focus {
+.ocr-action.import-confirm-changes:focus-visible {
   outline: 3px solid #059669;
   outline-offset: 3px;
 }

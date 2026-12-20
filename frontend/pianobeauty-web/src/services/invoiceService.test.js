@@ -8,8 +8,8 @@ import { removeImportedSerialQuantitySuffix } from './invoiceItemNormalization.j
 import { editImportItem, parseItemEdit } from './importItemDraft.js';
 import {
   changeImportRow,
+  confirmImportChanges,
   importReviewIssue,
-  markImportPage,
   readImportPdf,
   withoutPdfReview,
 } from './pdfImportReview.js';
@@ -105,15 +105,11 @@ for (const [name, service, fixture] of [
     edited = editImportItem(edited, ix, 'price', 0);
     edited = editImportItem(edited, ix, 'serialNo', '00102');
     assert.equal(edited.items[ix].serialNo, '00102');
-    edited = markImportPage(edited, 2, 'reviewed');
-    for (const page of edited.pdfReview.pages.filter((page) => page.status === 'pending')) {
-      const hasItems = edited.pdfReview.rows.some((row) => row.page === page.number);
-      edited = markImportPage(edited, page.number, hasItems ? 'reviewed' : 'empty');
-    }
+    edited = confirmImportChanges(edited);
     assert.equal(importReviewIssue(edited), '');
     const removed = changeImportRow(edited, 2, ix);
     assert.deepEqual(removed.items, draft.items);
-    assert.equal(importReviewIssue(markImportPage(removed, 2, 'empty')), '');
+    assert.equal(importReviewIssue(confirmImportChanges(removed)), '');
     assert.equal(withoutPdfReview(edited).pdfReview, undefined);
   });
   test(`${name} creates a reviewable blank scan draft and blocks empty saves`, async () => {
@@ -124,7 +120,8 @@ for (const [name, service, fixture] of [
     assert.deepEqual(draft.items, []);
     assert.equal(draft.sellerName, '');
     assert.equal(draft.bankDetails.accountNumber, '');
-    assert.match(importReviewIssue(markImportPage(draft, 1, 'empty')), /ít nhất một dòng/);
+    assert.equal(confirmImportChanges(draft), draft);
+    assert.match(importReviewIssue(draft), /ít nhất một dòng/);
   });
 }
 
