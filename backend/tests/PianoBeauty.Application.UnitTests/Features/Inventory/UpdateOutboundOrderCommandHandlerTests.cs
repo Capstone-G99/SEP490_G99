@@ -19,6 +19,34 @@ public sealed class UpdateOutboundOrderCommandHandlerTests
     }
 
     [Fact]
+    public async Task Handle_WhenUsedInstrumentAddedToAssignedOrder_LeavesItForTechnicianAssignment()
+    {
+        var order = Order();
+        order.Status = "Picking";
+        order.AssignedTo = 10;
+        order.Items = [new OutboundOrderItem { InstrumentId = 12, Instrument = new Instrument { InstrumentId = 12, Condition = "New" } }];
+        var instrument = new Instrument { InstrumentId = 13, Condition = "Used", Status = "Available", LocationId = 1 };
+        var instruments = new Mock<IInstrumentRepository>();
+        instruments.Setup(repo => repo.GetByIdAsync(13)).ReturnsAsync(instrument);
+        _uow.SetupGet(unit => unit.Instruments).Returns(instruments.Object);
+        var repairs = new Mock<IRepairOrderRepository>();
+        repairs.Setup(repo => repo.GetByInstrumentIdsAsync(It.IsAny<IEnumerable<long>>(), It.IsAny<CancellationToken>())).ReturnsAsync([]);
+        _uow.SetupGet(unit => unit.RepairOrders).Returns(repairs.Object);
+        _orders.Setup(repo => repo.GetByIdAsync(1, It.IsAny<CancellationToken>())).ReturnsAsync(order);
+        var dto = Dto();
+        dto.Status = "Picking";
+        dto.InstrumentIds = [12, 13];
+
+        var result = await new UpdateOutboundOrderCommandHandler(_uow.Object).Handle(new(1, dto), default);
+
+        result.IsSuccess.Should().BeTrue();
+        order.AssignedTo.Should().Be(10);
+        order.Status.Should().Be("Assigned");
+        order.Items.Single(item => item.InstrumentId == 13).RepairOrderId.Should().BeNull();
+        instrument.Status.Should().Be("Reserved");
+    }
+
+    [Fact]
     public async Task Handle_WhenOrderDoesNotExist_ReturnsNotFound()
     {
         _orders.Setup(x => x.GetByIdAsync(999, It.IsAny<CancellationToken>())).ReturnsAsync((OutboundOrder?)null);

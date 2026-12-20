@@ -28,9 +28,9 @@ import { warehouseLocationService } from '../../api/masterDataService';
 import { availableInstrumentLocations, storageLocationLabel } from '../../utils/storageLocations';
 import { getCurrentUser } from '../../api/authService';
 import { notificationService } from '../../services/notificationService';
-import { onSiteRepairRequests } from '../../utils/onSiteRepairHistory';
+import { onSiteRepairRequests, onSiteRepairResultLabel } from '../../utils/onSiteRepairHistory';
 import './AfterSales.css';
-import { isAccessoryReturnLocation, OnSiteInstrumentReports } from './DispatchOrders';
+import { isAccessoryReturnLocation, OnSiteInstrumentReports, OnSiteLiquidationStatus } from './DispatchOrders';
 
 const parse = (value) => {
   try {
@@ -1322,8 +1322,9 @@ function AfterSalesContent({ embedded = false, outboundOrderId, onStored, mode =
                                   <div className="after-sales-service-meta">
                                     <Wrench size={14} /> KTV phụ trách: {repair.staffName || 'Chờ Sales phân công'}
                                     {repair.status === 'Approved'
-                                      ? ` · ${repair.repairResult === 'Repaired' ? 'Đã sửa chữa' : 'Không thể sửa chữa'}`
+                                      ? ` · ${onSiteRepairResultLabel(repair)}`
                                       : ''}.</div>
+                                  <OnSiteLiquidationStatus repair={repair} locations={data.locations} />
                                   <details className="after-sales-report">
                                     <summary>Xem tiến độ và báo cáo</summary>
                                     <p>Trạng thái: {labels[repair.status] || repair.status}</p>

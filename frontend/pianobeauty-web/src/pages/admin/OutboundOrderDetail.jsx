@@ -1192,6 +1192,7 @@ export default function OutboundOrderDetail() {
     detail?.status === 'PendingReview' ||
     ((needsAdditionalTechnicianAssignment || needsAdditionalWarehouseAssignment) &&
       ['Assigned', 'Picking'].includes(detail?.status));
+  const isInitialAssignment = !detail?.assignedTo && !assignedRepairTechnician;
 
   const eligibleStaffMembers = useMemo(() => {
     if (hasUsedUnrepaired) {
@@ -2193,7 +2194,7 @@ export default function OutboundOrderDetail() {
                   aria-hidden="true"
                 />
                 <h4>
-                  {detail.status === 'PendingReview'
+                  {isInitialAssignment
                     ? 'Đơn xuất kho từ Sale Staff đang chờ Owner phân công soạn hàng'
                     : 'Đơn có hàng bổ sung chưa chuẩn bị — phân công nhân sự xử lý phần còn lại'}
                 </h4>
@@ -2243,7 +2244,7 @@ export default function OutboundOrderDetail() {
                     (hasUsedUnrepaired && requiresWarehousePicking && !selectedWarehouseStaffId)
                   }
                 >
-                  <CheckCircle2 size={16} /> {detail.status === 'PendingReview' ? 'Phân công' : 'Phân công hàng bổ sung'}
+                  <CheckCircle2 size={16} /> {isInitialAssignment ? 'Phân công' : 'Phân công hàng bổ sung'}
                 </button>
               </div>
             </div>

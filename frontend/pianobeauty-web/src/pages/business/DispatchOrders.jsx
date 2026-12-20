@@ -65,7 +65,7 @@ import {
   attachedInstrumentIdFromAccessory,
   groupDispatchAccessories,
 } from '../../utils/dispatchAccessoryDisplay';
-import { onSiteRepairRequests } from '../../utils/onSiteRepairHistory';
+import { onSiteRepairRequests, onSiteRepairResultLabel } from '../../utils/onSiteRepairHistory';
 import { WarrantyOrderSection } from '../../components/repairs/WarrantyWorkflow';
 import './Business.css';
 import './DispatchOrders.css';
@@ -2811,6 +2811,21 @@ export function StaffReportRepairModal(props) {
   );
 }
 
+export function OnSiteLiquidationStatus({ repair, locations = [] }) {
+  const hasUnrepairable = repair?.instrumentReports?.length
+    ? repair.instrumentReports.some((report) => report.repairResult === 'Unrepairable')
+    : repair?.repairResult === 'Unrepairable';
+  if (repair?.status !== 'Approved' || !hasUnrepairable) return null;
+  const location = locations.find((item) => Number(item.locationId) === Number(repair.liquidationLocationId));
+  return (
+    <p className="after-sales-service-meta">
+      {repair.liquidationStoredAt
+        ? `Đã cất đàn không thể sửa vào khu thanh lý${location ? ` · ${storageLocationLabel(location)}` : ''} · ${businessDate(repair.liquidationStoredAt, true)}`
+        : 'Đàn không thể sửa đang chờ KTV cất vào khu thanh lý.'}
+    </p>
+  );
+}
+
 export function OnSiteInstrumentReports({ reports }) {
   const reportList = Array.isArray(reports) ? reports : [];
   if (!reportList.length) {
@@ -4814,11 +4829,23 @@ function DispatchOrderCard({
                             : repair.status === 'Cancelled'
                               ? 'Yêu cầu đã hủy.'
                               : repair.status === 'Approved'
-                                ? `KTV phụ trách: ${repair.staffName || 'Đang cập nhật'} · ${repair.repairResult === 'Repaired' ? 'Đã sửa chữa' : 'Không thể sửa chữa'}.`
+                                ? `KTV phụ trách: ${repair.staffName || 'Đang cập nhật'} · ${onSiteRepairResultLabel(repair)}.`
                                 : `KTV phụ trách: ${repair.staffName || 'Đang cập nhật'}.`}
                         </span>
                       </div>
                     </div>
+                    <OnSiteLiquidationStatus repair={repair} locations={locations} />
+                    {isSale ? (
+                      repair.instrumentReports?.length > 0 && (
+                        <div className="dispatch-sale-repair-request-meta dispatch-sale-repair-results">
+                          {repair.instrumentReports.map((report) => (
+                            <span key={report.instrumentId}>
+                              {report.modelName || 'Đàn'} · {report.serialNumber || `#${report.instrumentId}`}: {report.repairResult === 'Repaired' ? 'Đã sửa chữa' : report.repairResult === 'Unrepairable' ? 'Không thể sửa chữa' : 'Chưa có kết quả'}
+                            </span>
+                          ))}
+                        </div>
+                      )
+                    ) : <OnSiteInstrumentReports reports={repair.instrumentReports} />}
                     {isSale &&
                       onSiteRepair &&
                       index === (order.onSiteRepairHistory?.length || 0) &&
@@ -4942,6 +4969,7 @@ function DispatchOrderCard({
                     )}
                   </p>
 
+                  <OnSiteLiquidationStatus repair={onSiteRepair} locations={locations} />
                   <OnSiteInstrumentReports reports={onSiteRepair.instrumentReports} />
                   {!onSiteRepair.instrumentReports?.length && onSiteRepair.reportNotes?.trim() && (
                     <div style={{ marginTop: '10px' }}>

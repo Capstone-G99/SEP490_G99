@@ -1,4 +1,4 @@
-import { areaPoints, polygonContainsBox, polygonError } from './floorGeometry.js';
+import { areaPoints, polygonContainsBox, polygonError, transformFloorArea } from './floorGeometry.js';
 import { floorObstacleError } from './floorPlanValidation.js';
 import { floorRowError } from './floorRowValidation.js';
 import { getFloorPianoCells, layoutFloorPianoCells } from './floorPianoCells.js';
@@ -347,6 +347,22 @@ export function moveFloorRow(row, x, y, document) {
     document.areas.find((a) => fitsFloorArea(moved, a) && compatibleFloorRow(row, a))?.id || null;
   return moved;
 }
+export function resizeFloorArea(area, handle, dx, dy, document) {
+  const snap = (v) => snapFloor(v, document.gridSize || 10, document.snapToGrid !== false);
+  let left = area.x, right = area.x + area.width;
+  let top = area.y, bottom = area.y + area.height;
+  if (handle.includes('w')) left = Math.max(0, Math.min(right - 40, snap(left + dx)));
+  if (handle.includes('e')) right = Math.min(document.width, Math.max(left + 40, snap(right + dx)));
+  if (handle.includes('n')) top = Math.max(0, Math.min(bottom - 40, snap(top + dy)));
+  if (handle.includes('s')) bottom = Math.min(document.height, Math.max(top + 40, snap(bottom + dy)));
+  const next = transformFloorArea(area, { x: left, y: top, width: right - left, height: bottom - top });
+  if (document.rows.some((row) => row.areaId === area.id && !fitsFloorArea(row, next)) ||
+      floorObstacleError(document.areas.map((a) => a.id === area.id ? next : a), document.walls)) {
+    return area;
+  }
+  return next;
+}
+
 export function resizeFloorRow(row, handle, dx, dy, document) {
   const snap = (v) => snapFloor(v, document.gridSize || 10, document.snapToGrid !== false);
   let left = row.x,

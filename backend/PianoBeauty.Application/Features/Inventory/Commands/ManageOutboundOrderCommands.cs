@@ -730,13 +730,6 @@ public sealed class UpdateOutboundOrderCommandHandler : IRequestHandler<UpdateOu
             plan.InspectionTechnicianId = order.AssignedTo;
         }
 
-        var addedInstrumentNeedsInspection = plan.InstrumentsToAdd.Any(instrument =>
-            InventoryLifecycle.NormalizeCondition(instrument.Condition) is "Used" or "Repaired");
-        if (addedInstrumentNeedsInspection && !plan.InspectionTechnicianId.HasValue)
-        {
-            return Result<OutboundOrderSummaryDto>.Failure("Cần chỉ định kỹ thuật viên kiểm định cho đàn thay thế", 409);
-        }
-
         if (string.Equals(plan.NewStatus, "Picking", StringComparison.OrdinalIgnoreCase) && _currentUser?.UserId != null && _users != null)
         {
             if (currentActor?.Role?.RoleCode is "WAREHOUSE_STAFF")
@@ -999,7 +992,7 @@ public sealed class UpdateOutboundOrderCommandHandler : IRequestHandler<UpdateOu
                 var requiresInspection = condNorm is "Used" or "Repaired";
 
                 long? repairOrderId = null;
-                if (requiresInspection)
+                if (requiresInspection && plan.InspectionTechnicianId.HasValue && !plan.SaleChangedProducts)
                 {
                     var repairOrder = new PianoBeauty.Domain.Entities.RepairOrder
                     {
@@ -1090,8 +1083,12 @@ public sealed class UpdateOutboundOrderCommandHandler : IRequestHandler<UpdateOu
                     || PianoBeauty.Domain.Entities.RepairOrder.ClosedStatuses.Contains(existingRo.Status)
                     || existingRo.IsUnassigned())
                 {
-                    long techId = plan.InspectionTechnicianId
-                        ?? throw new InvalidOperationException("No inspection technician is available for the outbound order.");
+                    if (!plan.InspectionTechnicianId.HasValue)
+                    {
+                        continue;
+                    }
+
+                    long techId = plan.InspectionTechnicianId.Value;
 
                     var repairOrder = new PianoBeauty.Domain.Entities.RepairOrder
                     {

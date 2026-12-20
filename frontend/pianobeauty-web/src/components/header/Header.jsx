@@ -31,6 +31,7 @@ import {
 import { subscribeNotificationChanges } from '../../services/notificationRealtime';
 import { buildSalePickingCompletedNotification } from '../../services/outboundPickingNotification';
 import { buildCustomerReceivedNotification } from '../../services/dispatchNotificationRules';
+import { createWarrantyNotificationSync } from '../../services/warrantyNotificationSync';
 import './Header.css';
 
 export function Header() {
@@ -53,6 +54,18 @@ export function Header() {
     let queued = false;
     let debounce;
     let lastRefreshAt = 0;
+    const role = String(user?.role || user?.roleCode || user?.roleName || '')
+      .trim()
+      .toUpperCase();
+    const userId = user?.userId ?? user?.id;
+    const warrantySync = ['REPAIR_TECHNICIAN', 'TECHNICIAN', 'KY_THUAT_VIEN'].includes(role) && userId != null
+      ? createWarrantyNotificationSync({
+          userId,
+          getOrders: () => businessGet('dispatch-orders', undefined, { cacheTtl: 0, deduplicate: false }),
+          addNotification: (notification) => notificationService.add(notification),
+          onError: (error) => console.warn('Không thể đồng bộ thông báo bảo hành:', error),
+        })
+      : null;
     setNotificationsReady(false);
     const loadTasks = async () => {
       const role = String(user?.role || user?.roleCode || user?.roleName || '')
@@ -80,7 +93,10 @@ export function Header() {
       const getOutboundOrdersOnce = () =>
         (outboundOrdersRequest ??= outboundOrderService.getOrders());
       const getDispatchOrdersOnce = () =>
-        (dispatchOrdersRequest ??= businessGet('dispatch-orders'));
+        (dispatchOrdersRequest ??= businessGet('dispatch-orders', undefined, {
+          cacheTtl: 0,
+          deduplicate: false,
+        }));
 
       // Assignment notifications must be reconstructed from server-backed orders.
       // notificationService uses browser-local storage, so a notification created
@@ -594,25 +610,33 @@ export function Header() {
     };
     const refreshAfterFocus = () => {
       if (Date.now() - lastRefreshAt >= 30000) {
+        warrantySync?.refresh();
         scheduleRefresh();
       }
     };
-    const unsubscribeRealtime = subscribeNotificationChanges(scheduleRefresh);
+    const refreshFromRealtime = () => {
+      warrantySync?.refresh();
+      scheduleRefresh();
+    };
+    const unsubscribeRealtime = subscribeNotificationChanges(refreshFromRealtime);
+    warrantySync?.refresh();
     refreshTasks();
     const interval = setInterval(() => {
       if (document.visibilityState !== 'hidden') {
+        warrantySync?.refresh();
         refreshTasks();
       }
     }, 120000);
     window.addEventListener('focus', refreshAfterFocus);
-    window.addEventListener('online', scheduleRefresh);
+    window.addEventListener('online', refreshFromRealtime);
     return () => {
       disposed = true;
+      warrantySync?.dispose();
       unsubscribeRealtime();
       clearTimeout(debounce);
       clearInterval(interval);
       window.removeEventListener('focus', refreshAfterFocus);
-      window.removeEventListener('online', scheduleRefresh);
+      window.removeEventListener('online', refreshFromRealtime);
     };
   }, [user?.userId, user?.id, user?.role, user?.roleCode, user?.roleName, user?.username]);
 

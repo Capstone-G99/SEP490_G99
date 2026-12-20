@@ -1,6 +1,14 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { onSiteRepairRequests, onSiteRepairTasks } from './onSiteRepairHistory.js';
+import { onSiteRepairRequests, onSiteRepairTasks, onSiteRepairResultLabel } from './onSiteRepairHistory.js';
+
+test('summarizes mixed outcomes per instrument and preserves legacy results', () => {
+  assert.equal(onSiteRepairResultLabel({ repairResult: 'Unrepairable', instrumentReports: [
+    { repairResult: 'Repaired' }, { repairResult: 'Unrepairable' },
+  ] }), '1/2 đàn đã sửa · 1 đàn không thể sửa');
+  assert.equal(onSiteRepairResultLabel({ repairResult: 'Repaired' }), 'Đã sửa chữa');
+  assert.equal(onSiteRepairResultLabel({ repairResult: 'Unrepairable' }), 'Không thể sửa chữa');
+});
 
 test('includes archived requests and the current request in order', () => {
   const history = [{ issueDescription: 'Yêu cầu cũ', status: 'Approved' }];

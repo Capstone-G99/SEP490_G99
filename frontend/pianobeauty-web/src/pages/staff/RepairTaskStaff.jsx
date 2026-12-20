@@ -164,7 +164,7 @@ const orderStorageLocation = (order) => ({
 export default function RepairTaskStaff() {
   const [searchParams] = useSearchParams();
   const isReturnTab = searchParams.get('tab') === 'return_inspection';
-  const initialCategory = searchParams.get('type') === 'onsite' ? 'ONSITE' : 'WORKSHOP';
+  const initialCategory = searchParams.get('type') === 'onsite' ? 'ONSITE' : searchParams.get('type') === 'warranty' ? 'WARRANTY' : 'WORKSHOP';
   const initialOnSiteId =
     searchParams.get('id') && searchParams.get('type') === 'onsite'
       ? Number(searchParams.get('id'))
@@ -178,6 +178,10 @@ export default function RepairTaskStaff() {
       : null;
 
   const [taskCategory, setTaskCategory] = useState(initialCategory);
+  useEffect(() => {
+    if (searchParams.get('type') === 'warranty') setTaskCategory('WARRANTY');
+    else if (searchParams.get('type') === 'onsite') setTaskCategory('ONSITE');
+  }, [searchParams]);
   const [showMobileTaskList, setShowMobileTaskList] = useState(false);
   const [isMobileFilters, setIsMobileFilters] = useState(
     () => window.matchMedia(MOBILE_TASK_FILTER_VIEWPORT).matches,

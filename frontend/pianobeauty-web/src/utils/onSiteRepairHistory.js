@@ -1,3 +1,13 @@
+export function onSiteRepairResultLabel(repair) {
+  const reports = Array.isArray(repair?.instrumentReports) ? repair.instrumentReports : [];
+  if (reports.length) {
+    const repaired = reports.filter((report) => report.repairResult === 'Repaired').length;
+    const unrepairable = reports.filter((report) => report.repairResult === 'Unrepairable').length;
+    return [`${repaired}/${reports.length} đàn đã sửa`, unrepairable ? `${unrepairable} đàn không thể sửa` : null].filter(Boolean).join(' · ');
+  }
+  return repair?.repairResult === 'Repaired' ? 'Đã sửa chữa' : repair?.repairResult === 'Unrepairable' ? 'Không thể sửa chữa' : 'Chưa có kết quả';
+}
+
 export function onSiteRepairRequests(order) {
   const history = Array.isArray(order?.onSiteRepairHistory) ? order.onSiteRepairHistory : [];
   let current = order?.onSiteRepair;

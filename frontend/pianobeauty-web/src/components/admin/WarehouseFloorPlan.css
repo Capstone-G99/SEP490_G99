@@ -554,7 +554,7 @@
 .wfp-polygon-preview circle:first-of-type {
   cursor: pointer;
 }
-.wfp-resize-handles rect:hover,.wfp-resize-handles rect:focus {
+.wfp-resize-handles circle:hover,.wfp-resize-handles circle:focus {
   fill: #e0e7ff;
   outline: none;
   stroke: #312e81;

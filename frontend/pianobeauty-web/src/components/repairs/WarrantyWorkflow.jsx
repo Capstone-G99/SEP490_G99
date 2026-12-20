@@ -26,6 +26,7 @@ export function WarrantyOrderSection({ order, technicianUsers, isSale, onChanged
   const [instrumentIds, setInstrumentIds] = useState([]);
   const [technicianId, setTechnicianId] = useState('');
   const [issue, setIssue] = useState('');
+  const [issueError, setIssueError] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [message, setMessage] = useState('');
@@ -60,6 +61,13 @@ export function WarrantyOrderSection({ order, technicianUsers, isSale, onChanged
     if (busy) {
       return;
     }
+    if (!issue.trim()) {
+      setIssueError('Vui lòng nhập mô tả sự cố hoặc yêu cầu của khách.');
+      setError('');
+      document.getElementById('warranty-issue')?.focus();
+      return;
+    }
+    setIssueError('');
     if (!instrumentIds.length) {
       setError('Vui lòng chọn ít nhất một đàn cần bảo hành.');
       return;
@@ -114,6 +122,7 @@ export function WarrantyOrderSection({ order, technicianUsers, isSale, onChanged
             className="dispatch-btn primary warranty-request-button"
             onClick={() => {
               setError('');
+              setIssueError('');
               setMessage('');
               setOpen(true);
             }}
@@ -245,7 +254,7 @@ export function WarrantyOrderSection({ order, technicianUsers, isSale, onChanged
                 <X size={18} />
               </button>
             </div>
-            <form onSubmit={submit}>
+            <form onSubmit={submit} noValidate>
               <div className="dispatch-modal-body">
                 <p className="dispatch-modal-hint">Sales ghi nhận sự cố và chọn kỹ thuật viên phụ trách bảo hành tại nhà khách.</p>
                 {error && (
@@ -262,12 +271,18 @@ export function WarrantyOrderSection({ order, technicianUsers, isSale, onChanged
                   <textarea
                     id="warranty-issue"
                     required
+                    aria-invalid={Boolean(issueError)}
+                    aria-describedby={issueError ? 'warranty-issue-error' : undefined}
                     rows={3}
                     maxLength={2000}
                     placeholder="Ví dụ: Phím bị kẹt, pedal bị kêu rè..."
                     value={issue}
-                    onChange={(event) => setIssue(event.target.value)}
+                    onChange={(event) => {
+                      setIssue(event.target.value);
+                      if (event.target.value.trim()) setIssueError('');
+                    }}
                   />
+                  {issueError && <div id="warranty-issue-error" className="warranty-issue-error" role="alert">{issueError}</div>}
                 </div>
                 <fieldset
                   className="dispatch-form-group assign-repair-instruments"
@@ -359,7 +374,7 @@ export function WarrantyOrderSection({ order, technicianUsers, isSale, onChanged
                 <button
                   type="submit"
                   className="btn-primary"
-                  disabled={busy || !issue.trim()}
+                  disabled={busy}
                 >
                   <ShieldCheck size={16} /> {busy ? 'Đang gửi...' : 'Giao bảo hành'}
                 </button>
@@ -450,10 +465,16 @@ export function WarrantyTechnicianTasks({ currentUserId }) {
       (!query || text.includes(query))
     );
   });
+  const groups = [...filteredTasks.reduce((map, item) => {
+    const id = String(item.order.dispatchOrderId);
+    if (!map.has(id)) map.set(id, { order: item.order, tasks: [] });
+    map.get(id).tasks.push(item);
+    return map;
+  }, new Map()).values()];
   const pageSize = 10;
-  const totalPages = Math.max(1, Math.ceil(filteredTasks.length / pageSize));
+  const totalPages = Math.max(1, Math.ceil(groups.length / pageSize));
   const activePage = Math.min(page, totalPages);
-  const visibleTasks = filteredTasks.slice((activePage - 1) * pageSize, activePage * pageSize);
+  const visibleGroups = groups.slice((activePage - 1) * pageSize, activePage * pageSize);
   useEffect(() => {
     setPage(1);
   }, [search, statusFilter]);
@@ -530,7 +551,7 @@ export function WarrantyTechnicianTasks({ currentUserId }) {
         <aside className="repair-task-sidebar-card mobile-expanded warranty-task-list">
           <div className="repair-task-list-heading">
             <strong>Danh sách bảo hành</strong>
-            <span>{filteredTasks.length} nhiệm vụ</span>
+            <span>{groups.length} đơn/nhóm</span>
           </div>
           <div className="repair-task-search-bar">
             <Search
@@ -570,7 +591,14 @@ export function WarrantyTechnicianTasks({ currentUserId }) {
                 </span>
               </div>
             ) : (
-              visibleTasks.map((item) => (
+              visibleGroups.map((group) => (
+                <div key={group.order.dispatchOrderId} className="repair-task-group handover">
+                  <div className="repair-task-group-header">
+                    <div><span>Đơn xuất hàng</span><strong>{group.order.orderCode}</strong></div>
+                    <span className="repair-task-group-count">{group.tasks.length} đàn</span>
+                  </div>
+                  <div className="repair-task-group-items">
+                  {group.tasks.map((item) => (
                 <button
                   type="button"
                   key={item.request.id}
@@ -584,7 +612,7 @@ export function WarrantyTechnicianTasks({ currentUserId }) {
                   }}
                 >
                   <span className="warranty-item-header">
-                    <strong>{item.order.orderCode}</strong>
+                    <strong>{item.request.ticketCode || `#${item.request.id}`}</strong>
                     <span
                       className={`warranty-status ${item.request.status === 'Assigned' ? 'pending' : 'done'}`}
                     >
@@ -592,15 +620,6 @@ export function WarrantyTechnicianTasks({ currentUserId }) {
                     </span>
                   </span>
                   <span>
-                    <small>Tên khách: </small>
-                    <b>{item.order.handoverInfo?.customerName || '—'}</b>
-                  </span>
-                  <span>
-                    <small>Số điện thoại: </small>
-                    {item.order.handoverInfo?.customerPhone || '—'}
-                  </span>
-                  <span>
-                    <small>Tên đàn: </small>
                     {[item.instrument?.brandName, item.instrument?.modelName]
                       .filter(Boolean)
                       .join(' ') || 'Đàn piano'}
@@ -608,12 +627,15 @@ export function WarrantyTechnicianTasks({ currentUserId }) {
                   <small>Serial: {item.instrument?.serialNumber || item.request.instrumentId}
                   </small>
                 </button>
+                  ))}
+                  </div>
+                </div>
               ))
             )}
           </div>
           {!loading && filteredTasks.length > 0 && (
             <div className="repair-task-pagination">
-              <span>Hiển thị {visibleTasks.length} / {filteredTasks.length} nhiệm vụ</span>
+              <span>Hiển thị {visibleGroups.length} / {groups.length} đơn/nhóm</span>
               <Pagination
                 page={activePage}
                 totalPages={totalPages}

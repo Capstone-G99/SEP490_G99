@@ -13,6 +13,7 @@ import {
 import {
   blankFloorPlan,
   resizeFloorRow,
+  resizeFloorArea,
   moveFloorRow,
   validateFloorPlan,
 } from './warehouseFloorPlan.js';
@@ -138,6 +139,16 @@ test('moving and scaling an area preserves all polygon vertices', () => {
   assert.deepEqual(moved.points[0], { x: 120, y: 120 });
   assert.deepEqual(moved.points[1], { x: 920, y: 120 });
   assert.equal(polygonError(moved.points), '');
+});
+test('resizing an area keeps its opposite corner and protects contained rows and obstacles', () => {
+  const withRow = { ...plan, rows: [row] };
+  const expanded = resizeFloorArea(area, 'se', 100, 100, withRow);
+  assert.equal(expanded.x, area.x);
+  assert.equal(expanded.width, area.width + 100);
+  assert.equal(expanded.points.length, area.points.length);
+  assert.equal(resizeFloorArea(area, 'nw', 200, 200, withRow), area);
+  const neighbor = { ...area, id: 'b', x: 500, points: area.points.map((p) => ({ ...p, x: p.x + 480 })) };
+  assert.equal(resizeFloorArea(area, 'se', 200, 0, { ...plan, areas: [area, neighbor] }), area);
 });
 test('resizing edges/corners anchors the opposite side, respects minimum size and does not change cell count', () => {
   let next = resizeFloorRow(row, 'e', 40, 0, plan);

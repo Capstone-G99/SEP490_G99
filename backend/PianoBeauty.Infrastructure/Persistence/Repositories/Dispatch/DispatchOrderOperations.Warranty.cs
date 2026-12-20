@@ -120,6 +120,7 @@ internal sealed partial class DispatchOrderOperations
                     failure = Conflict("Một đàn đã có yêu cầu bảo hành đang xử lý.");
                     return;
                 }
+                var requestedAt = DateTime.UtcNow;
                 foreach (var item in items)
                 {
                     var ticket = new WarrantyRepairTicket
@@ -128,7 +129,7 @@ internal sealed partial class DispatchOrderOperations
                         TechnicianId = input.TechnicianId,
                         IssueDescription = input.IssueDescription.Trim(),
                         RequestedByUserId = actor.UserId.Value,
-                        RequestedAt = DateTime.UtcNow
+                        RequestedAt = requestedAt
                     };
                     ticket.TicketCode = PianoBeauty.Domain.BusinessDocumentCode.Create("BH");
                     db.WarrantyRepairTickets.Add(ticket);

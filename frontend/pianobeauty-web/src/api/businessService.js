@@ -1,8 +1,8 @@
 import axiosClient from './axiosClient';
 import { formatCalendarDate, formatDateTime } from '../utils/dateUtils';
 
-export const businessGet = async (path, params) =>
-  (await axiosClient.get(`/api/v1/${path}`, { params })).data;
+export const businessGet = async (path, params, config = {}) =>
+  (await axiosClient.get(`/api/v1/${path}`, { ...config, params })).data;
 export const businessPost = async (path, data = {}) =>
   (await axiosClient.post(`/api/v1/${path}`, data)).data;
 export const businessPut = async (path, data) =>

@@ -131,6 +131,14 @@
 .warranty-error {
   color: #b42318;
 }
+.warranty-issue-error {
+  margin-top: 6px;
+  color: #b42318;
+  font-size: 0.875rem;
+}
+.warranty-request-modal textarea[aria-invalid='true'] {
+  border-color: #b42318;
+}
 .warranty-notice {
   display: flex;
   align-items: center;

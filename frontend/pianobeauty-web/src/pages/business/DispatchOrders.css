@@ -1606,6 +1606,11 @@
   color: #7c3aed;
 }
 
+.dispatch-sale-repair-results {
+  flex-direction: column;
+  align-items: flex-start;
+}
+
 .dispatch-sale-repair-request-actions {
   display: flex;
   justify-content: flex-end;

@@ -19,23 +19,7 @@ import {
 import { warehouseFloorPlanService } from '../../api/warehouseFloorPlanService';
 import { warehouseLocationService } from '../../api/masterDataService';
 import { apiErrorMessage } from '../../api/apiError';
-import {
-  FLOOR_CATEGORIES,
-  isStorageFloorArea,
-  isOpenFloorStorage,
-  floorCategory,
-  blankFloorPlan,
-  floorId,
-  snapFloor,
-  mergeFloorRows,
-  findFloorLocationBounds,
-  findFloorRowPlacement,
-  compatibleFloorRow,
-  moveFloorRow,
-  resizeFloorRow,
-  validateFloorPlan,
-  referenceFloorPlan,
-} from '../../utils/warehouseFloorPlan';
+import { FLOOR_CATEGORIES, isStorageFloorArea, isOpenFloorStorage, floorCategory, blankFloorPlan, floorId, snapFloor, mergeFloorRows, findFloorLocationBounds, findFloorRowPlacement, compatibleFloorRow, moveFloorRow, resizeFloorRow, resizeFloorArea, fitsFloorArea, validateFloorPlan, referenceFloorPlan } from '../../utils/warehouseFloorPlan';
 import { instrumentHoldLabel } from '../../utils/storageLocations';
 import {
   areaPoints,
@@ -67,13 +51,9 @@ const canAddFloorRow = (area) => isStorageFloorArea(area) && !isOpenFloorStorage
 const pointsAttribute = (points) => points.map((p) => `${p.x},${p.y}`).join(' ');
 const RESIZE_HANDLES = [
   ['nw', 'góc trên trái', 0, 0],
-  ['n', 'cạnh trên', 0.5, 0],
   ['ne', 'góc trên phải', 1, 0],
-  ['e', 'cạnh phải', 1, 0.5],
   ['se', 'góc dưới phải', 1, 1],
-  ['s', 'cạnh dưới', 0.5, 1],
   ['sw', 'góc dưới trái', 0, 1],
-  ['w', 'cạnh trái', 0, 0.5],
 ];
 const words = (text, length = 22) =>
   String(text)
@@ -661,6 +641,7 @@ export function WarehouseFloorPlanEditor({ document, locations, occupancy, onClo
     setHistory((h) => [...h.slice(-39), clone(draft)]);
     setGesture({
       kind: 'resize',
+      collection: selected.collection,
       handle,
       id: item.id,
       start: point(event),
@@ -713,6 +694,12 @@ export function WarehouseFloorPlanEditor({ document, locations, occupancy, onClo
     }
     const p = point(event);
     if (gesture.kind === 'resize') {
+      if (gesture.collection === 'areas') {
+        const area = gesture.original.areas.find((a) => a.id === gesture.id);
+        const resized = resizeFloorArea(area, gesture.handle, p.x - gesture.start.x, p.y - gesture.start.y, gesture.original);
+        setDraft({ ...gesture.original, areas: gesture.original.areas.map((a) => a.id === area.id ? resized : a) });
+        return;
+      }
       const row = gesture.original.rows.find((r) => r.id === gesture.id);
       const resized = resizeFloorRow(
         row,
@@ -1513,22 +1500,20 @@ export function WarehouseFloorPlanEditor({ document, locations, occupancy, onClo
                     ))}
                   </g>
                 )}
-                {tool === 'select' && selected?.collection === 'rows' && item?.areaId && (
+                {tool === 'select' && (selected?.collection === 'areas' || (selected?.collection === 'rows' && item?.areaId)) && item && (
                   <g className="wfp-resize-handles">
                     {RESIZE_HANDLES.map(([handle, label, hx, hy]) => (
-                      <rect
+                      <circle
                         key={handle}
-                        x={item.x + item.width * hx - 10 / canvasScale}
-                        y={item.y + item.height * hy - 10 / canvasScale}
-                        width={20 / canvasScale}
-                        height={20 / canvasScale}
-                        rx={3 / canvasScale}
+                        cx={item.x + item.width * hx}
+                        cy={item.y + item.height * hy}
+                        r={5 / canvasScale}
                         fill="white"
                         stroke="#4f46e5"
                         strokeWidth={2 / canvasScale}
                         tabIndex={0}
                         role="button"
-                        aria-label={`Đổi kích thước dãy ${item.name}: ${label}`}
+                        aria-label={`Đổi kích thước ${selected.collection === 'areas' ? 'khu vực' : 'dãy'} ${item.name}: ${label}`}
                         style={{ cursor: `${handle}-resize` }}
                         onPointerDown={(e) => beginResize(e, handle)}
                         onKeyDown={(e) => {
@@ -1541,15 +1526,19 @@ export function WarehouseFloorPlanEditor({ document, locations, occupancy, onClo
                           e.stopPropagation();
                           const step =
                             (draft.snapToGrid ? draft.gridSize : 1) * (e.shiftKey ? 5 : 1);
-                          patch(
-                            resizeFloorRow(
+                          const resize = selected.collection === 'areas' ? resizeFloorArea : resizeFloorRow;
+                          const resized = resize(
                               item,
                               handle,
                               e.key === 'ArrowRight' ? step : e.key === 'ArrowLeft' ? -step : 0,
                               e.key === 'ArrowDown' ? step : e.key === 'ArrowUp' ? -step : 0,
                               draft,
-                            ),
-                          );
+                            );
+                          if (selected.collection === 'areas') {
+                            if (resized !== item) commit({ ...draft, areas: draft.areas.map((area) => area.id === item.id ? resized : area) });
+                          } else {
+                            patch(resized);
+                          }
                         }}
                       />
                     ))}
