@@ -1,5 +1,10 @@
 import { extractSalesContractPdfRows, parseSalesContractPdfRow } from './salesContractPdfText.js';
-import { getImportItemTotals } from './importItemDraft.js';
+import {
+  getImportItemTotals,
+  manualImportRequiredFields,
+  parseItemEdit,
+  pianoFields,
+} from './importItemDraft.js';
 
 // Keep PDF page/row identities in a session-only sidecar. Business items retain
 // the shape used by reconciliation, API payloads and historical documents.
@@ -181,6 +186,30 @@ export async function readImportPdf(pdfjs, file, parseLines, onProgress, session
   }
 }
 
+export function invalidImportFields(item, row) {
+  const manual = row?.method === 'manual';
+  const required = manual ? manualImportRequiredFields : ['usedInstrument'];
+  const fields = required.filter(
+    (field) => parseItemEdit(field, String(item[field] ?? ''), manual).error,
+  );
+  if (!Number.isSafeInteger(Number(item.quantity)) || Number(item.quantity) < 1) {
+    fields.push('quantity');
+  }
+  if (
+    item.price == null ||
+    String(item.price).trim() === '' ||
+    !Number.isFinite(Number(item.price)) ||
+    Number(item.price) < 0
+  ) {
+    fields.push('price');
+  }
+  return fields;
+}
+
+export function needsPageReview(page, review) {
+  return page.status === 'pending' && !(review.confirmOnSave && page.ocrComplete);
+}
+
 export function importReviewIssue(draft) {
   if (!draft) {
     return '';
@@ -203,38 +232,44 @@ export function importReviewIssue(draft) {
   ) {
     return 'Điền bên bán, ngày chứng từ và tiền tệ theo PDF gốc.';
   }
-  const bad = draft.items.findIndex(
-    (it) =>
-      !it.usedInstrument?.trim() ||
-      !Number.isSafeInteger(Number(it.quantity)) ||
-      Number(it.quantity) < 1 ||
-      it.price == null ||
-      String(it.price).trim() === '' ||
-      !Number.isFinite(Number(it.price)) ||
-      Number(it.price) < 0,
-  );
-  if (bad >= 0) {
-    return `Trang ${rows[bad].page}, dòng ${bad + 1}: kiểm tra loại hàng, số lượng và đơn giá.`;
+  for (const [index, item] of draft.items.entries()) {
+    const fields = invalidImportFields(item, rows[index]);
+    if (fields.length) {
+      const labels = fields.map((field) => pianoFields[field].toLowerCase()).join(', ');
+      return `Trang ${rows[index].page}, dòng ${index + 1}: kiểm tra ${labels}.`;
+    }
   }
-  const pending = pages.filter(
-    (page) => page.status === 'pending' && !(draft.pdfReview.confirmOnSave && page.ocrComplete),
-  );
+  const pending = pages.filter((page) => needsPageReview(page, draft.pdfReview));
   if (pending.length) {
     return `Cần rà soát trang ${pending.map((page) => page.number).join(', ')} trước khi lưu.`;
-  }
-  const { printedAmount, checkedAmount } = draft.pdfReview;
-  if (
-    printedAmount != null &&
-    printedAmount !== draft.totalAmount &&
-    checkedAmount !== draft.totalAmount
-  ) {
-    return `Tổng trên PDF: ${printedAmount}. Tổng các dòng: ${draft.totalAmount}. Cần kiểm tra chênh lệch.`;
   }
   return '';
 }
 
+export function getImportRowNumbers(draft) {
+  const rows = draft.pdfReview?.rows ?? [];
+  let originalCount = 0;
+  let maxNumber = 0;
+  draft.items.forEach((item, index) => {
+    if (rows[index]?.method === 'manual') return;
+    originalCount++;
+    const number = Number(item.no);
+    if (Number.isSafeInteger(number)) maxNumber = Math.max(maxNumber, number);
+  });
+  let nextNumber = Math.max(maxNumber, originalCount) + 1;
+  return draft.items.map((item, index) =>
+    rows[index]?.method === 'manual' ? nextNumber++ : item.no,
+  );
+}
+
 export function withoutPdfReview(draft) {
   const { pdfReview, ...document } = draft;
+  if (pdfReview?.rows.some((row) => row.method === 'manual')) {
+    const numbers = getImportRowNumbers(draft);
+    document.items = document.items.map((item, index) =>
+      pdfReview.rows[index]?.method === 'manual' ? { ...item, no: numbers[index] } : item,
+    );
+  }
   return document;
 }
 
@@ -263,7 +298,7 @@ export function changeImportRow(draft, number, removeIndex) {
       maker: '',
       modelNo: '',
       serialNo: '',
-      condition: 'Used',
+      condition: '',
       year: null,
       origin: '',
       quantity: null,

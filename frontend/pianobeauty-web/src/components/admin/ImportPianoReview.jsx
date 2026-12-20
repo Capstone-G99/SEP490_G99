@@ -9,9 +9,12 @@ import { getPdfComparisonBands } from '../../services/pdfComparisonBands.js';
 import { editImportItem, parseItemEdit, pianoFields } from '../../services/importItemDraft.js';
 import {
   changeImportRow,
+  getImportRowNumbers,
   importReviewIssue,
+  invalidImportFields,
   markImportPage,
   mergeImportOcrPage,
+  needsPageReview,
   getOcrPages,
   getAutomaticOcrPages,
 } from '../../services/pdfImportReview.js';
@@ -119,6 +122,14 @@ function ComparisonData({ comparing, widths, scrollPosition, onScroll, heading, 
   );
 }
 
+function revealReviewControl(target) {
+  if (!target) {
+    return;
+  }
+  target.focus({ preventScroll: true });
+  target.scrollIntoView({ block: 'center', inline: 'nearest' });
+}
+
 export function focusImportReview(event) {
   const container =
     event?.currentTarget?.closest(
@@ -131,34 +142,35 @@ export function focusImportReview(event) {
   const target = container.querySelector(
     '.import-header-field [aria-invalid="true"], .import-review-scroll [aria-invalid="true"], .import-review-scroll strong[role="status"]',
   );
-  if (target) {
-    target.scrollIntoView({ block: 'center', inline: 'nearest', behavior: 'smooth' });
-    target.focus({ preventScroll: true });
-  }
+  revealReviewControl(target);
 }
 
 export function ImportHeaderField({ draft, field, label, onChange, required, disabled }) {
   const value = draft[field] ?? '';
+  const readOnly = field === 'contractNo' || field === 'invoiceNo';
+  function handleChange(event) {
+    onChange({
+      ...draft,
+      [field]: event.target.value,
+      pdfReview: {
+        ...draft.pdfReview,
+        headerEdited: { ...draft.pdfReview.headerEdited, [field]: true },
+      },
+    });
+  }
+
   return (
     <label className="import-header-field">
       <span>{label}</span>
       <input
         value={value}
         disabled={disabled}
+        readOnly={readOnly}
         aria-invalid={Boolean(required && !String(value).trim())}
         type={
           field.endsWith('Date') && (!value || /^\d{4}-\d{2}-\d{2}$/.test(value)) ? 'date' : 'text'
         }
-        onChange={(event) =>
-          onChange({
-            ...draft,
-            [field]: event.target.value,
-            pdfReview: {
-              ...draft.pdfReview,
-              headerEdited: { ...draft.pdfReview.headerEdited, [field]: true },
-            },
-          })
-        }
+        onChange={readOnly ? undefined : handleChange}
       />
     </label>
   );
@@ -167,7 +179,6 @@ export function ImportHeaderField({ draft, field, label, onChange, required, dis
 export default function ImportPianoReview({
   draft,
   items = draft?.items,
-  reconciliation,
   onChange,
   onInvalid,
   children,
@@ -282,11 +293,19 @@ export default function ImportPianoReview({
   const addedRowPage = addPage ?? review?.rows.at(-1)?.page ?? review?.pages[0]?.number;
   const scannedPages = getOcrPages(draft);
   const pendingScans = scannedPages.filter((p) => p.status === 'pending');
-  const editable = pdfOpen || Boolean(reconciliation || review);
+  const editable = pdfOpen || Boolean(review || (!children && items?.length));
   const [edit, setEdit] = useState(null);
+  const editor = useRef(null);
+  useLayoutEffect(() => {
+    if (edit?.reveal) {
+      revealReviewControl(editor.current);
+    } else {
+      editor.current?.focus({ preventScroll: true });
+    }
+  }, [edit?.index, edit?.field, edit?.reveal]);
   useLayoutEffect(() => {
     if (!edit && returnFocus.current) {
-      root.current?.querySelector(`[data-cell="${returnFocus.current}"]`)?.focus();
+      root.current?.querySelector(`[data-cell="${returnFocus.current}"]`)?.focus({ preventScroll: true });
       returnFocus.current = null;
     }
   });
@@ -394,7 +413,11 @@ export default function ImportPianoReview({
     }
   }
   disabled = disabled || running;
-  const parsed = edit && parseItemEdit(edit.field, edit.text);
+  const parsed = edit && parseItemEdit(
+    edit.field,
+    edit.text,
+    review?.rows[edit.index]?.method === 'manual',
+  );
   useEffect(() => {
     onInvalid(Boolean(running || (editable && parsed?.error)));
     return () => onInvalid(false);
@@ -416,54 +439,35 @@ export default function ImportPianoReview({
         return;
       }
       const index = draft.items.findIndex(
-        (item) =>
-          !item.usedInstrument?.trim() ||
-          !Number.isSafeInteger(Number(item.quantity)) ||
-          Number(item.quantity) < 1 ||
-          item.price == null ||
-          String(item.price).trim() === '' ||
-          !Number.isFinite(Number(item.price)) ||
-          Number(item.price) < 0,
+        (item, index) => invalidImportFields(item, review?.rows[index]).length > 0,
       );
       if (index < 0) {
-        const pending = review?.pages.find((page) => page.status === 'pending');
-        const section = pending && element.querySelector(`[data-review-page="${pending.number}"]`);
-        if (section) {
+        const pending = review?.pages.find((page) => needsPageReview(page, review));
+        const target = !draft.items.length
+          ? element.querySelector('[data-add-row]')
+          : pending && element.querySelector(`[data-review-page="${pending.number}"] [data-confirm-page]`);
+        if (target) {
           event.preventDefault();
-          section.scrollIntoView({ block: 'center', inline: 'nearest' });
-          section.querySelector('button')?.focus({ preventScroll: true });
+          revealReviewControl(target);
         }
         return;
       }
       event.preventDefault();
       const item = draft.items[index];
-      const field = !item.usedInstrument?.trim()
-        ? 'usedInstrument'
-        : !Number.isSafeInteger(Number(item.quantity)) || Number(item.quantity) < 1
-          ? 'quantity'
-          : 'price';
-      flushSync(() => {
-        if (pdf && !pdfOpen) {
-          pdf.toggle();
-        }
-        setEdit({ index, field, text: String(item[field] ?? '') });
-      });
-      requestAnimationFrame(() => {
-        const input = element.querySelector(
-          '.import-review-table input, .import-review-table select',
-        );
-        input?.scrollIntoView({ block: 'center', inline: 'center' });
-        input?.focus({ preventScroll: true });
-      });
+      const [field] = invalidImportFields(item, review?.rows[index]);
+      if (pdf && !pdfOpen && children) {
+        pdf.toggle();
+      }
+      setEdit({ index, field, text: String(item[field] ?? ''), reveal: true });
     }
     element.addEventListener('focus-import-issue', revealMissingRow);
     return () => element.removeEventListener('focus-import-issue', revealMissingRow);
-  }, [draft, review, pdfOpen, pdf]);
+  }, [draft, review, pdfOpen, pdf, children]);
   if (!editable || (!review && !documentItems?.length)) {
     return children ?? null;
   }
   const indexes = new Map(draft.items.map((item, index) => [item, index]));
-  const rowsByIndex = new Map(reconciliation?.rows?.map((row) => [row.invoiceItem?._origIdx, row]));
+  const rowNumbers = getImportRowNumbers(draft);
   function apply() {
     if (!edit || parsed.error) {
       return;
@@ -477,8 +481,7 @@ export default function ImportPianoReview({
     });
   }
 
-  const fieldCount =
-    reviewFields.length + 1 + Number(Boolean(reconciliation)) + Number(Boolean(review));
+  const fieldCount = reviewFields.length + 1 + Number(Boolean(review));
   const dataWidths = (() => {
     const context = document.createElement('canvas').getContext('2d');
     context.font = '600 10px "Inter", sans-serif';
@@ -495,16 +498,13 @@ export default function ImportPianoReview({
       return String(value ?? '') || '—';
     };
     return [
-      fit(['STT', draft.items.length]),
+      fit(['STT', ...rowNumbers]),
       ...reviewFields.map(([field, label]) =>
         fit([
           label + (field === 'price' && draft.currency ? ` (${draft.currency})` : ''),
           ...draft.items.map((item) => display(field, item[field])),
         ]),
       ),
-      ...(reconciliation
-        ? [fit(['Đối chiếu', ...[...rowsByIndex.values()].map((row) => row.statusLabel || '—')])]
-        : []),
       ...(review ? [fit(['Thao tác'])] : []),
     ];
   })();
@@ -515,6 +515,24 @@ export default function ImportPianoReview({
     onScroll: syncDataScroll,
   };
   const actionsDisabled = disabled || Boolean(parsed?.error);
+
+  function confirmPage(page) {
+    if (parsed?.error) {
+      revealReviewControl(editor.current);
+      return;
+    }
+    const index = review.rows.findIndex(
+      (row, index) =>
+        row.page === page.number && invalidImportFields(draft.items[index], row).length > 0,
+    );
+    if (index !== -1) {
+      const item = draft.items[index];
+      const [field] = invalidImportFields(item, review.rows[index]);
+      setEdit({ index, field, text: String(item[field] ?? ''), reveal: true });
+      return;
+    }
+    onChange(markImportPage(draft, page.number, page.hasItems ? 'reviewed' : 'empty'));
+  }
 
   function renderPageControls(page, loadError) {
     const canOcr = file && scannedPages.some((scan) => scan.number === page.number);
@@ -554,15 +572,14 @@ export default function ImportPianoReview({
           <button
             type="button"
             className="ocr-action"
-            disabled={actionsDisabled}
-            onClick={() =>
-              onChange(markImportPage(draft, page.number, page.hasItems ? 'reviewed' : 'empty'))
-            }
+            data-confirm-page
+            disabled={disabled}
+            onClick={() => confirmPage(page)}
           >
             <Check
               size={16}
               aria-hidden="true"
-            /> {page.hasItems ? 'Xác nhận trang' : 'Trang không có hàng'}
+            /> {page.hasItems ? 'Xác nhận' : 'Trang không có hàng'}
           </button>
         )}
       </div>
@@ -582,7 +599,6 @@ export default function ImportPianoReview({
             {key === 'price' && draft.currency ? ` (${draft.currency})` : ''}
           </th>
         ))}
-        {reconciliation && <th scope="col">Đối chiếu</th>}
         {review && <th scope="col">Thao tác</th>}
       </>
     );
@@ -654,6 +670,7 @@ export default function ImportPianoReview({
   function renderItem(item, band, sourcePage, raster) {
     const index = band?.row.index ?? indexes.get(item);
     const meta = review?.rows[index];
+    const invalidFields = review ? invalidImportFields(item, meta) : [];
     return (
       <tr
         className="import-comparison-item"
@@ -691,17 +708,18 @@ export default function ImportPianoReview({
             data-label="STT"
             title={meta ? `Trang PDF ${meta.page}` : undefined}
           >
-            {item.no ?? '—'}
+            {rowNumbers[index] ?? '—'}
           </td>
           {reviewFields.map(([field, label]) => {
             const active = edit?.index === index && edit.field === field;
             const value = item[field] ?? '';
+            const invalid = active ? Boolean(parsed?.error) : invalidFields.includes(field);
             const control = {
-              autoFocus: true,
+              ref: editor,
               value: edit?.text ?? '',
               'aria-label': label,
               'aria-invalid': Boolean(parsed?.error),
-              onChange: (e) => setEdit({ index, field, text: e.target.value }),
+              onChange: (e) => setEdit({ ...edit, text: e.target.value }),
               onBlur: () => {
                 returnFocus.current = null;
                 apply();
@@ -724,11 +742,15 @@ export default function ImportPianoReview({
                 role="cell"
                 key={field}
                 data-label={label}
+                className={invalid ? 'import-field-invalid' : undefined}
               >
                 {active ? (
                   <>
                     {field === 'condition' ? (
                       <select {...control}>
+                        {meta?.method === 'manual' && (
+                          <option value="" disabled>Chọn tình trạng</option>
+                        )}
                         <option value="Used">Đàn cũ</option>
                         <option value="New">Đàn mới</option>
                       </select>
@@ -749,18 +771,16 @@ export default function ImportPianoReview({
                     type="button"
                     className="ocr-cell-edit"
                     data-cell={`${index}-${field}`}
-                    aria-label={`Sửa ${label}, dòng ${index + 1}`}
+                    aria-label={`Sửa ${label}, dòng ${index + 1}${invalid ? ', cần kiểm tra' : ''}`}
                     disabled={disabled || Boolean(parsed?.error)}
                     onClick={() => {
                       returnFocus.current = `${index}-${field}`;
                       setEdit({ index, field, text: String(value) });
                     }}
                   >
-                    <ReconciliationValue
-                      field={field}
-                      value={value}
-                      currency={draft.currency}
-                    />
+                    {invalid && !String(value).trim() ? 'Cần nhập' : (
+                      <ReconciliationValue field={field} value={value} currency={draft.currency} />
+                    )}
                   </button>
                 )}
                 {field === 'serialNo' && renderSerialNote?.(item, index + 1)}
@@ -805,22 +825,9 @@ export default function ImportPianoReview({
                       </button>
                     </small>
                   ))}
-                {field === 'serialNo' &&
-                  rowsByIndex.get(index)?.contractItem?.serialNo &&
-                  rowsByIndex.get(index).contractItem.serialNo !== value && (
-                    <small>Hợp đồng: {rowsByIndex.get(index).contractItem.serialNo}</small>
-                  )}
               </td>
             );
           })}
-          {reconciliation && (
-            <td
-              role="cell"
-              data-label="Đối chiếu"
-            >
-              {rowsByIndex.get(index)?.statusLabel || '—'}
-            </td>
-          )}
           {review && (
             <td
               role="cell"
@@ -857,6 +864,7 @@ export default function ImportPianoReview({
   }
 
   const issue = importReviewIssue(draft);
+  const amountMismatch = review?.printedAmount != null && review.printedAmount !== draft.totalAmount;
   return (
     <div
       className="import-review-scroll"
@@ -914,7 +922,7 @@ export default function ImportPianoReview({
           {message}
         </p>
       )}
-      {review && (showHeader || issue || pendingScans.length > 1) && (
+      {review && (showHeader || issue || amountMismatch || pendingScans.length > 1) && (
         <fieldset
           className="import-page-review"
           disabled={actionsDisabled}
@@ -958,29 +966,11 @@ export default function ImportPianoReview({
               {issue}
             </strong>
           )}
-          {review.printedAmount != null &&
-            review.printedAmount !== draft.totalAmount &&
-            review.checkedAmount !== draft.totalAmount && (
-              <div className="ocr-total-review">
-                <span>Tổng PDF {review.printedAmount} · Tổng các dòng {draft.totalAmount} {draft.currency}
-                </span>
-                <button
-                  type="button"
-                  className="ocr-action"
-                  onClick={() =>
-                    onChange({
-                      ...draft,
-                      pdfReview: { ...review, checkedAmount: draft.totalAmount },
-                    })
-                  }
-                >
-                  <Check
-                    size={16}
-                    aria-hidden="true"
-                  /> Đã kiểm tra chênh lệch
-        </button>
-              </div>
-            )}
+          {amountMismatch && (
+            <div className="ocr-total-review">
+              Tổng PDF {review.printedAmount} · Tổng các dòng {draft.totalAmount} {draft.currency}
+            </div>
+          )}
         </fieldset>
       )}
       {!comparing &&
@@ -1084,7 +1074,9 @@ export default function ImportPianoReview({
               <table
                 role="table"
                 className={
-                  comparing ? 'import-review-table import-paired-table' : 'import-review-table'
+                  comparing
+                    ? 'import-review-table import-paired-table'
+                    : 'import-review-table import-standalone-table'
                 }
               >
                 {comparing && (
@@ -1236,7 +1228,7 @@ export default function ImportPianoReview({
                     </ImportPdfPage>
                   ))
                 ) : (
-                  <tbody>
+                  <tbody role="rowgroup">
                     {!documentItems?.length && (
                       <tr>
                         <td colSpan={fieldCount}>Chưa có dòng hàng.</td>
@@ -1248,6 +1240,7 @@ export default function ImportPianoReview({
               </table>
             </div>
           </div>
+          {!comparing && review && renderDocumentTotal()}
           {review && (
             <div className="ocr-review-footer">
               {review.pages.length > 1 && (
@@ -1277,14 +1270,9 @@ export default function ImportPianoReview({
                 onClick={() => {
                   const next = changeImportRow(draft, addedRowPage);
                   const index = next.pdfReview.rows.findIndex((row) => row.id === review.nextId);
-                  flushSync(() => {
-                    onChange(next);
-                    returnFocus.current = `${index}-usedInstrument`;
-                    setEdit({ index, field: 'usedInstrument', text: '' });
-                  });
-                  root.current
-                    ?.querySelector('.import-review-table input')
-                    ?.scrollIntoView({ block: 'center', inline: 'nearest' });
+                  onChange(next);
+                  returnFocus.current = `${index}-usedInstrument`;
+                  setEdit({ index, field: 'usedInstrument', text: '', reveal: true });
                 }}
               >
                 <Plus

@@ -29,7 +29,9 @@ export function ReconciliationColumnHeaders({ currency }) {
 }
 
 export function ReconciliationValue({ field, value, currency = 'JPY' }) {
+  if (value == null || String(value).trim() === '') return <span>—</span>;
   if (field === 'condition') {
+    if (value !== 'New' && value !== 'Used') return <span>{value}</span>;
     return (
       <span className={`document-condition ${value === 'New' ? 'is-new' : 'is-used'}`}>
         {value === 'New' ? 'Đàn mới' : 'Đàn cũ'}
@@ -47,17 +49,15 @@ export default function ReconciliationItemCells({ row, side, currency = 'JPY' })
   const item = row[`${side}Item`] || {};
   const values = {
     ...item,
-    usedInstrument: item.usedInstrument || item.type || row.type,
-    quantity: row[`${side}Qty`] ?? item.quantity,
-    price: row[`${side}Price`] ?? item.price,
-    serialNo: row[`${side}Serial`] || item.serialNo,
+    usedInstrument: item.usedInstrument || item.type,
   };
   return (
     <>
       {reconciliationFields.map((field) => (
         <td
           key={field}
-          className={`document-field-${field}`}
+          className={`document-field-${field}${row.differentFields?.includes(field) ? ' document-field-difference' : ''}`}
+          title={row.differentFields?.includes(field) ? `Cần kiểm tra ${pianoFields[field]}` : undefined}
         >
           <ReconciliationValue
             field={field}

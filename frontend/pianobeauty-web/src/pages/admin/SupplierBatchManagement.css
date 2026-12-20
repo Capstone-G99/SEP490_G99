@@ -73,12 +73,11 @@
   content: "";
   position: absolute;
   top: -100px;
-  right: -100px;
-  width: 400px;
+  right: 0;
+  width: min(300px, 100%);
   height: 400px;
-  background: radial-gradient(circle, rgba(139, 92, 246, 0.08) 0%, rgba(255, 255, 255, 0) 70%);
+  background: radial-gradient(circle 200px at calc(100% - 100px) 50%, rgba(139, 92, 246, 0.08), transparent);
   z-index: -1;
-  border-radius: 50%;
   pointer-events: none;
 }
 

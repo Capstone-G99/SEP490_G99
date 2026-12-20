@@ -5,13 +5,84 @@ import {
   getOcrPages,
   hasScannedPdfContent,
   changeImportRow,
+  getImportRowNumbers,
   importReviewIssue,
+  invalidImportFields,
   markImportPage,
   mergeImportOcrPage,
+  needsPageReview,
   readImportPdf,
   withoutPdfReview,
 } from './pdfImportReview.js';
 import { editImportItem } from './importItemDraft.js';
+
+test('a new invoice row requires valid fields and page confirmation even when totals differ', () => {
+  const draft = {
+    sellerName: 'Example seller',
+    invoiceNo: 'INV-1',
+    invoiceDate: '2026-09-15',
+    currency: 'JPY',
+    items: [{ usedInstrument: 'PIANO', quantity: 1, price: 154000 }],
+    pdfReview: {
+      printedAmount: 154000,
+      nextId: 2,
+      pages: [{ number: 1, status: 'reviewed' }],
+      rows: [{ id: 1, page: 1, method: 'text' }],
+    },
+  };
+  let next = changeImportRow(draft, 1);
+  const row = next.pdfReview.rows[1];
+  assert.deepEqual(getImportRowNumbers(next), [undefined, 2]);
+  assert.deepEqual(invalidImportFields(next.items[1], row), [
+    'maker', 'modelNo', 'usedInstrument', 'condition', 'serialNo', 'quantity', 'price',
+  ]);
+  assert.match(importReviewIssue(next), /Trang 1, dòng 2.*hãng, model, loại đàn, tình trạng, serial/);
+  next = editImportItem(next, 1, 'usedInstrument', 'BENCH');
+  next = editImportItem(next, 1, 'maker', 'YAMAHA');
+  next = editImportItem(next, 1, 'modelNo', 'BC-108');
+  next = editImportItem(next, 1, 'condition', 'Used');
+  next = editImportItem(next, 1, 'serialNo', '00102');
+  assert.deepEqual(invalidImportFields(next.items[1], row), ['quantity', 'price']);
+  next = editImportItem(next, 1, 'quantity', 1);
+  assert.match(importReviewIssue(next), /kiểm tra đơn giá/);
+  next = editImportItem(next, 1, 'price', 0);
+  assert.match(importReviewIssue(next), /rà soát trang 1/);
+  next = editImportItem(next, 1, 'price', 12);
+  assert.equal(next.totalAmount, 154012);
+  assert.match(importReviewIssue(next), /rà soát trang 1/);
+  next = markImportPage(next, 1, 'reviewed');
+  assert.equal(importReviewIssue(next), '');
+  assert.equal(withoutPdfReview(next).items[1].no, 2);
+});
+
+test('manual numbers follow the last printed number without changing OCR row identities', () => {
+  const draft = {
+    items: [{ no: 7 }, { no: 10 }],
+    pdfReview: {
+      nextId: 3,
+      pages: [{ number: 1 }, { number: 2 }],
+      rows: [{ page: 1, id: 1, method: 'text' }, { page: 2, id: 2, method: 'text' }],
+    },
+  };
+  const next = changeImportRow(changeImportRow(draft, 1), 2);
+  assert.deepEqual(getImportRowNumbers(next), [7, 11, 10, 12]);
+  assert.deepEqual(next.items.map((item) => item.no), [7, undefined, 10, undefined]);
+  assert.deepEqual(withoutPdfReview(next).items.map((item) => item.no), [7, 11, 10, 12]);
+});
+
+test('invalid quantities and prices are flagged and pending page checks respect OCR settings', () => {
+  const item = { usedInstrument: 'PIANO', quantity: 1, price: 0 };
+  assert.deepEqual(invalidImportFields(item), []);
+  for (const quantity of [0, -1, 1.5, '', null]) {
+    assert.deepEqual(invalidImportFields({ ...item, quantity }), ['quantity']);
+  }
+  for (const price of [-1, ' ', null, Infinity]) {
+    assert.deepEqual(invalidImportFields({ ...item, price }), ['price']);
+  }
+  const page = { status: 'pending', ocrComplete: true };
+  assert.equal(needsPageReview(page, { confirmOnSave: true }), false);
+  assert.equal(needsPageReview(page, { confirmOnSave: false }), true);
+});
 
 test('OCR page retries preserve edits and deleted rows, keep page order and recalculate totals', () => {
   const item = { no: 1, usedInstrument: 'PIANO', serialNo: '001', quantity: 1, price: 2 };

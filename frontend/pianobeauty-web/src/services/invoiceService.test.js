@@ -98,6 +98,9 @@ for (const [name, service, fixture] of [
     assert.equal(added.items[ix].price, null);
     assert.match(importReviewIssue(added), /Trang 2, dòng/);
     let edited = editImportItem(added, ix, 'usedInstrument', 'DIGITAL PIANO');
+    edited = editImportItem(edited, ix, 'maker', 'YAMAHA');
+    edited = editImportItem(edited, ix, 'modelNo', 'CLP158');
+    edited = editImportItem(edited, ix, 'condition', 'Used');
     edited = editImportItem(edited, ix, 'quantity', 1);
     edited = editImportItem(edited, ix, 'price', 0);
     edited = editImportItem(edited, ix, 'serialNo', '00102');
@@ -291,17 +294,35 @@ test('legacy receipt matches serials first and consumes only the saved accessory
   assert.equal(getInvoiceReceivedQuantities(invoice), null);
 });
 
-test('real model, serial and price differences are still reported', () => {
-  for (const [patch, expected] of [
-    [{ modelNo: 'CA99' }, 'MISMATCH_MODEL'],
-    [{ serialNo: 'E999999' }, 'MISMATCH_SERIAL'],
-    [{ price: 16000 }, 'MISMATCH_PRICE'],
+test('reconciliation compares every displayed item field', () => {
+  for (const [field, value, expected] of [
+    ['modelNo', 'CA99', 'MISMATCH_MODEL'],
+    ['serialNo', 'E999999', 'MISMATCH_SERIAL'],
+    ['price', 16000, 'MISMATCH_PRICE'],
+    ['maker', 'YAMAHA', 'MISMATCH_MODEL'],
+    ['condition', 'New', 'MISMATCH_DETAILS'],
+    ['usedInstrument', 'UPRIGHT PIANO', 'MISMATCH_DETAILS'],
+    ['year', 2000, 'MISMATCH_DETAILS'],
+    ['origin', 'VN', 'MISMATCH_DETAILS'],
+    ['quantity', 2, 'EXCESS'],
   ]) {
-    const invoice = { items: [{ ...contractItems[0], ...patch }] };
+    const invoice = { items: [{ ...contractItems[0], [field]: value }] };
     const result = invoiceService.reconcile(invoice, { items: [contractItems[0]] });
     assert.equal(result.summary.status, 'DISCREPANCY');
     assert.equal(result.rows[0].status, expected);
+    assert.deepEqual(result.rows[0].differentFields, [field]);
   }
+});
+
+test('reconciliation reports multiple differing cells in the same pair', () => {
+  const original = contractItems[0];
+  const invoice = {
+    items: [{ ...original, modelNo: 'CA99', origin: '', quantity: 3, price: 16000 }],
+  };
+  const result = invoiceService.reconcile(invoice, { items: [original] });
+  assert.deepEqual(result.rows[0].differentFields, ['modelNo', 'origin', 'quantity', 'price']);
+  assert.equal(result.summary.matchedCount, 0);
+  assert.deepEqual(result.mismatchRows, result.rows);
 });
 
 test('missing serials are distinct from discrepancies and discrepancies take precedence', () => {

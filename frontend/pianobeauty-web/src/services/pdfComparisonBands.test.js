@@ -40,3 +40,15 @@ test('comparison follows the physical order of the source when OCR returns a dif
   const indexes = getPdfComparisonBands(rows).flatMap((band) => (band.row ? [band.row.index] : []));
   assert.deepEqual(indexes, [1, 0]);
 });
+
+test('manual rows appear below the extracted rows and before the PDF footer', () => {
+  const extracted = { id: 1, method: 'text', sourcePosition: 0.25 };
+  const unlocated = { id: 2, method: 'text' };
+  const older = { id: 3, method: 'manual' };
+  const newest = { id: 4, method: 'manual' };
+  const bands = getPdfComparisonBands([extracted, unlocated, older, newest]);
+  assert.equal(bands[0].start, 0);
+  assert.equal(bands[1].row, extracted);
+  assert.deepEqual(bands.slice(2, -1), [{ row: unlocated }, { row: older }, { row: newest }]);
+  assert.equal(bands.at(-1).end, 1);
+});

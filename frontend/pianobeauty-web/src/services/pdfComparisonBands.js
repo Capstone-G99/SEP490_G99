@@ -5,7 +5,10 @@ export function getPdfComparisonBands(rows) {
   const positioned = rows
     .filter(
       (row) =>
-        Number.isFinite(row.sourcePosition) && row.sourcePosition > 0 && row.sourcePosition < 1,
+        row.method !== 'manual' &&
+        Number.isFinite(row.sourcePosition) &&
+        row.sourcePosition > 0 &&
+        row.sourcePosition < 1,
     )
     .sort((a, b) => a.sourcePosition - b.sourcePosition);
   for (const row of positioned) {
@@ -14,7 +17,8 @@ export function getPdfComparisonBands(rows) {
     }
   }
   const matched = new Set(located);
-  const unlocated = rows.filter((row) => !matched.has(row));
+  const unlocated = rows.filter((row) => row.method !== 'manual' && !matched.has(row));
+  const manual = rows.filter((row) => row.method === 'manual').sort((a, b) => a.id - b.id);
 
   const gaps = located
     .slice(1)
@@ -34,8 +38,13 @@ export function getPdfComparisonBands(rows) {
     end = Math.min((center + next) / 2, center + radius);
     bands.push({ row, center, start, end });
   }
+  // Keep supplemental rows with the data instead of below the PDF footer.
+  const supplemental = [...unlocated, ...manual].map((row) => ({ row }));
+  const beforeFooter = manual.length > 0 && located.length > 0;
+  if (beforeFooter) bands.push(...supplemental);
   if (end < 1) {
     bands.push({ start: end, end: 1 });
   }
-  return [...bands, ...unlocated.map((row) => ({ row }))];
+  if (!beforeFooter) bands.push(...supplemental);
+  return bands;
 }

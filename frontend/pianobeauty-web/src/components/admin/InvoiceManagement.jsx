@@ -228,7 +228,7 @@ export function InvoiceManagement({
   const [viewingInvoice, setViewingInvoice] = useState(initialInvoiceToView || null);
   const [viewingDocPage, setViewingDocPage] = useState(1);
   const [docSearch, setDocSearch] = useState('');
-  const [isExportingOriginal, setIsExportingOriginal] = useState(false);
+  const [isExportingInvoice, setIsExportingInvoice] = useState(false);
   const docPageSize = 10;
 
   useEffect(() => {
@@ -799,12 +799,14 @@ export function InvoiceManagement({
   const [isDragging, setIsDragging] = useState(false);
   const fileInputRef = useRef(null);
   const invoiceImportVersion = useRef(0);
+  const originalFileRef = useRef(null);
   const [pdfProgress, setPdfProgress] = useState('');
   const [sourcePdf, setSourcePdf] = useState(null);
   const eligibleContracts = contracts.filter((contract) => isInvoiceImportAllowed(contract.status));
 
   const resetImportPreview = () => {
     pdfPassword.dispose();
+    originalFileRef.current = null;
     invoiceImportVersion.current++;
     setSourcePdf(null);
     setImportPreview(null);
@@ -1316,12 +1318,13 @@ export function InvoiceManagement({
       }
 
       const rec = invoiceService.reconcile(parsed, targetContract || contracts[0]);
+      originalFileRef.current = documentPdf || file;
       setSourcePdf(documentPdf);
       setImportPreview(parsed);
       setImportReconciliation(rec);
       notify(
         'success',
-        `Đã đọc file: ${file.name} với ${parsed.items?.length || 0} sản phẩm. Đối chiếu tự động đã sẵn sàng.`,
+        `Đã đọc file: ${file.name} với ${parsed.items?.length || 0} sản phẩm.`,
       );
     } catch (err) {
       if (err?.name === 'AbortError') {
@@ -1383,6 +1386,7 @@ export function InvoiceManagement({
         importPreview,
         targetContract,
         importReconciliation?.summary,
+        originalFileRef.current,
       );
       if (!saved) {
         return;
@@ -1390,7 +1394,11 @@ export function InvoiceManagement({
       const isMatched = saved.reconciliationStatus === 'MATCHED';
       loadData();
       closeInvoiceImport();
-      setViewingInvoice(saved);
+      if (targetContract && onOpenReconciliation) {
+        onOpenReconciliation(targetContract);
+      } else {
+        setViewingInvoice(saved);
+      }
       notify(
         'success',
         `Đã lưu Commercial Invoice số ${saved.invoiceNo} thành công! Hợp đồng tự động chuyển sang trạng thái "${isMatched ? 'Trùng khớp' : 'Sai lệch'}".`,
@@ -1404,29 +1412,33 @@ export function InvoiceManagement({
     }
   };
 
-  const handleExportOriginalInvoice = async (invoice) => {
-    if (!invoice || isExportingOriginal) {
+  const handleExportInvoice = async (invoice) => {
+    if (!invoice || isExportingInvoice) {
       return;
     }
-    setIsExportingOriginal(true);
+    setIsExportingInvoice(true);
     try {
-      const original = await invoiceService.getOriginalFile(invoice.invoiceNo);
-      if (!original?.blob) {
-        notify('warning', `Không tìm thấy file gốc đã import của hóa đơn ${invoice.invoiceNo}.`);
-        return;
+      const original = await invoiceService.getOriginalFile(invoice.invoiceNo, invoice.invoiceId);
+      let blob = original?.blob;
+      let fileName = original?.fileName;
+      if (!blob) {
+        const { createInvoicePdf } = await import('../../services/invoicePdfExport.js');
+        blob = createInvoicePdf(invoice);
+        const number = String(invoice.invoiceNo || invoice.invoiceId || 'Invoice').replace(/[^\p{L}\p{N}._-]+/gu, '-');
+        fileName = `Commercial-Invoice-${number}-ban-xuat.pdf`;
       }
-      const blobUrl = URL.createObjectURL(original.blob);
+      const blobUrl = URL.createObjectURL(blob);
       const link = document.createElement('a');
       link.href = blobUrl;
-      link.download = original.fileName || `${invoice.invoiceNo}`;
+      link.download = fileName || 'Commercial-Invoice.pdf';
       document.body.appendChild(link);
       link.click();
       link.remove();
       window.setTimeout(() => URL.revokeObjectURL(blobUrl), 60_000);
     } catch (error) {
-      notify('error', `Không thể xuất file hóa đơn gốc: ${error?.message || 'Lỗi không xác định'}`);
+      notify('error', `Không thể xuất file hóa đơn: ${error?.message || 'Lỗi không xác định'}`);
     } finally {
-      setIsExportingOriginal(false);
+      setIsExportingInvoice(false);
     }
   };
 
@@ -2334,7 +2346,7 @@ export function InvoiceManagement({
                 </div>
 
                 <div className="inv-rec-metric-item">
-                  <span className="inv-rec-metric-label">Nhầm lẫn Serial/Model</span>
+                  <span className="inv-rec-metric-label">Sai thông tin</span>
                   <span
                     className="inv-rec-metric-val"
                     style={{ color: '#ea580c' }}
@@ -2664,10 +2676,7 @@ export function InvoiceManagement({
                         const rowIdx = (recPage - 1) * REC_PAGE_SIZE + idx + 1;
                         const isShortage = r.status === 'SHORTAGE';
                         const isExcess = r.status === 'EXCESS';
-                        const isSerialMismatch = r.status === 'MISMATCH_SERIAL';
-                        const isModelMismatch = r.status === 'MISMATCH_MODEL';
-                        const isPriceMismatch = r.status === 'MISMATCH_PRICE';
-                        const isMismatch = isSerialMismatch || isModelMismatch || isPriceMismatch;
+                        const isMismatch = r.status.startsWith('MISMATCH_');
                         const isMissingInfo = r.status === 'MISSING_INFO';
 
                         // Rule: Thừa hoặc thiếu thì bôi đỏ, sai thông tin thì bôi vàng, thiếu thông tin bôi xanh lam
@@ -2842,7 +2851,7 @@ export function InvoiceManagement({
         </div>
       )}
 
-      {/* ================= MODAL 2: IMPORT INVOICE & REAL-TIME RECONCILIATION PREVIEW ================= */}
+      {/* Import and review the invoice */}
       {isImportModalOpen && (
         <div
           className="inv-modal-overlay"
@@ -2860,7 +2869,7 @@ export function InvoiceManagement({
                   size={18}
                   color="#7c3aed"
                 />
-                Tiếp Nhận Commercial Invoice &amp; Tự Động Đối Chiếu Với Hợp Đồng
+                Tiếp nhận Commercial Invoice
               </h4>
               <button
                 type="button"
@@ -3028,7 +3037,7 @@ export function InvoiceManagement({
                 )}
               </div>
 
-              {/* Instant Reconciliation Preview */}
+              {/* Invoice PDF review */}
               {importPreview && importReconciliation && (
                 <div
                   style={{
@@ -3045,68 +3054,9 @@ export function InvoiceManagement({
                         color="#166534"
                       />
                       <strong style={{ fontSize: '15px', color: '#0f172a' }}>
-                        Kết quả đọc file &amp; Đối chiếu sơ bộ: Invoice [{importPreview.invoiceNo}]
+                        Rà soát Commercial Invoice [{importPreview.invoiceNo}]
                       </strong>
                       <ImportPdfToggle disabled={invalidItem} />
-                    </div>
-
-                    <span
-                      className={`inv-badge ${
-                        importReconciliation.summary.status === 'MATCHED'
-                          ? 'inv-badge-matched'
-                          : 'inv-badge-discrepancy'
-                      }`}
-                    >
-                      {importReconciliation.summary.statusText}
-                    </span>
-                  </div>
-
-                  {/* Comparison Summary KPIs */}
-                  <div
-                    style={{
-                      display: 'grid',
-                      gridTemplateColumns: 'repeat(auto-fit, minmax(130px, 1fr))',
-                      gap: '10px',
-                      background: '#f8fafc',
-                      padding: '12px',
-                      borderRadius: '8px',
-                      marginBottom: '14px',
-                    }}
-                  >
-                    <div>
-                      <span style={{ fontSize: '11px', color: '#64748b' }}>TỔNG ĐÀN HĐ</span>
-                      <div style={{ fontSize: '17px', fontWeight: 700 }}>
-                        {importReconciliation.summary.contractUnits} cây</div>
-                    </div>
-                    <div>
-                      <span style={{ fontSize: '11px', color: '#64748b' }}>TỔNG ĐÀN INVOICE</span>
-                      <div style={{ fontSize: '17px', fontWeight: 700, color: '#4f46e5' }}>
-                        {importReconciliation.summary.invoiceUnits} cây
-                      </div>
-                    </div>
-                    <div>
-                      <span style={{ fontSize: '11px', color: '#166534' }}>TRÙNG KHỚP 100%</span>
-                      <div style={{ fontSize: '17px', fontWeight: 700, color: '#166534' }}>
-                        {importReconciliation.summary.matchedCount}
-                      </div>
-                    </div>
-                    <div>
-                      <span style={{ fontSize: '11px', color: '#dc2626' }}>THIẾU HÀNG</span>
-                      <div style={{ fontSize: '17px', fontWeight: 700, color: '#dc2626' }}>
-                        {importReconciliation.summary.shortageCount}
-                      </div>
-                    </div>
-                    <div>
-                      <span style={{ fontSize: '11px', color: '#7c3aed' }}>THỪA HÀNG</span>
-                      <div style={{ fontSize: '17px', fontWeight: 700, color: '#7c3aed' }}>
-                        {importReconciliation.summary.excessCount}
-                      </div>
-                    </div>
-                    <div>
-                      <span style={{ fontSize: '11px', color: '#ea580c' }}>NHẦM LẪN SERIAL</span>
-                      <div style={{ fontSize: '17px', fontWeight: 700, color: '#ea580c' }}>
-                        {importReconciliation.summary.mismatchCount}
-                      </div>
                     </div>
                   </div>
 
@@ -3116,7 +3066,6 @@ export function InvoiceManagement({
                   <ImportPianoReview
                     session={pdfPassword.session.current}
                     draft={importPreview}
-                    reconciliation={importReconciliation}
                     onInvalid={setInvalidItem}
                     disabled={invoiceImportSave.saving}
                     onChange={(next) => {
@@ -3126,30 +3075,6 @@ export function InvoiceManagement({
                       );
                     }}
                   />
-                  {importReconciliation.rows.some(
-                    (row) => !row.invoiceItem && row.contractItem,
-                  ) && (
-                    <details className="inv-import-missing">
-                      <summary>Dòng hợp đồng chưa có trong Invoice</summary>
-                      <ul>
-                        {importReconciliation.rows
-                          .filter((row) => !row.invoiceItem && row.contractItem)
-                          .map((row) => (
-                            <li key={row.key}>
-                              {[
-                                row.contractItem.maker,
-                                row.contractItem.modelNo,
-                                row.contractItem.serialNo,
-                              ]
-                                .filter(Boolean)
-                                .join(' · ')}
-                              {' — '}
-                              {row.contractQty} {row.contractItem.usedInstrument}
-                            </li>
-                          ))}
-                      </ul>
-                    </details>
-                  )}
                 </div>
               )}
             </ImportPdfPanel>
@@ -3170,7 +3095,7 @@ export function InvoiceManagement({
                 disabled={!importPreview || invalidItem || invoiceImportSave.saving}
                 onClick={handleSaveImportedInvoice}
               >
-                <Check size={16} /> Lưu Commercial Invoice &amp; Xác Nhận Đối Chiếu
+                <Check size={16} /> Lưu Commercial Invoice
               </button>
             </div>
           </div>
@@ -3298,11 +3223,11 @@ export function InvoiceManagement({
                 <button
                   type="button"
                   className="sbm-btn sbm-btn-outline sbm-btn-sm export-file-button export-file-blue"
-                  onClick={() => handleExportOriginalInvoice(viewingInvoice)}
-                  title="Xuất file hóa đơn gốc đã import"
-                  disabled={isExportingOriginal}
+                  onClick={() => handleExportInvoice(viewingInvoice)}
+                  title="Tải file gốc hoặc xuất PDF từ dữ liệu hóa đơn"
+                  disabled={isExportingInvoice}
                 >
-                  <Download size={14} /> {isExportingOriginal ? 'Đang tải...' : 'Xuất file'}
+                  <Download size={14} /> {isExportingInvoice ? 'Đang xuất...' : 'Xuất file'}
                 </button>
                 <button
                   type="button"

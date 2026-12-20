@@ -1664,7 +1664,21 @@
 }
 
 .sc-import-preview-table-scroll .sc-table {
-  min-width: 980px;
+  min-width: 0;
+  width: 100%;
+}
+
+.sc-import-preview-table-scroll .sc-table :is(th, td) {
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
+.sc-import-preview-table-scroll .sc-table td[data-field="model"] > div {
+  flex-wrap: wrap;
+}
+
+.sc-import-preview-table-scroll .sc-table .sbm-badge {
+  white-space: normal !important;
 }
 
 .sc-import-preview-table-scroll .sc-table thead th {

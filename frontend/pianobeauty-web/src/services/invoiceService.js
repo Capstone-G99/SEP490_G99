@@ -1,6 +1,6 @@
 import { stripContainerTotal } from './containerDescription.js';
 import { readImportPdf } from './pdfImportReview.js';
-import { getImportItemTotals } from './importItemDraft.js';
+import { getImportItemTotals, pianoFields } from './importItemDraft.js';
 import * as XLSX from 'xlsx';
 import * as pdfjsLib from 'pdfjs-dist';
 import pdfWorker from 'pdfjs-dist/build/pdf.worker.min.mjs?url';
@@ -88,6 +88,25 @@ export const normalizeSerial = (serial) => {
   }
   return s;
 };
+
+function comparableItemFields(item) {
+  const text = (value) => normalizeInstrument(String(value ?? ''));
+  const numeric = (value) => {
+    const normalized = text(value);
+    return normalized && Number.isFinite(Number(normalized)) ? Number(normalized) : normalized;
+  };
+  return {
+    condition: text(item.condition),
+    usedInstrument: item._cleanInstrument,
+    maker: item._cleanMaker,
+    modelNo: item._cleanModel,
+    serialNo: item._normalizedSerial,
+    year: numeric(item.year),
+    origin: text(item.origin),
+    quantity: numeric(item.quantity),
+    price: numeric(item.price),
+  };
+}
 
 function getInvoiceReceivingSnapshot(invoice) {
   const snapshot = invoice?.receivingRecordJson;
@@ -490,23 +509,37 @@ export const validateInvoiceFileName = (fileName, targetContractNo = '') => {
 
 export const invoiceService = {
   validateInvoiceFileName,
-  async getOriginalFile(invoiceNo) {
-    if (!invoiceNo) {
+  async saveOriginalFile(invoiceId, file) {
+    if (!/^[1-9]\d*$/.test(String(invoiceId ?? ''))) {
+      throw new Error('Thiếu mã hóa đơn đã lưu trên máy chủ');
+    }
+    const formData = new FormData();
+    formData.append('file', file);
+    await axiosClient.post(
+      `/api/v1/invoices/${encodeURIComponent(invoiceId)}/original-file`,
+      formData,
+      { headers: { 'Content-Type': undefined } },
+    );
+  },
+  async getOriginalFile(invoiceNo, invoiceId) {
+    const hasServerId = /^[1-9]\d*$/.test(String(invoiceId ?? ''));
+    if (!invoiceNo && !hasServerId) {
       return null;
     }
     try {
       const response = await axiosClient.get(
-        `/api/v1/invoices/${encodeURIComponent(invoiceNo)}/original-file`,
-        { responseType: 'blob' },
+        `/api/v1/invoices/${encodeURIComponent(hasServerId ? invoiceId : invoiceNo)}/original-file`,
+        { responseType: 'blob', deduplicate: false },
       );
       const disposition = response.headers?.['content-disposition'] || '';
       const encodedName = disposition.match(/filename\*=UTF-8''([^;]+)/i)?.[1];
       const plainName = disposition.match(/filename="?([^";]+)"?/i)?.[1];
+      const mimeType = response.data?.type || response.headers?.['content-type'] || 'application/octet-stream';
+      const fallbackName = mimeType === 'application/pdf' ? `${invoiceNo || invoiceId}.pdf` : String(invoiceNo || invoiceId);
       return {
-        invoiceNo: String(invoiceNo).trim().toLowerCase(),
-        fileName: encodedName ? decodeURIComponent(encodedName) : plainName || String(invoiceNo),
-        mimeType:
-          response.data?.type || response.headers?.['content-type'] || 'application/octet-stream',
+        invoiceNo: String(invoiceNo ?? '').trim().toLowerCase(),
+        fileName: encodedName ? decodeURIComponent(encodedName) : plainName || fallbackName,
+        mimeType,
         blob: response.data,
         source: 'server',
       };
@@ -516,8 +549,11 @@ export const invoiceService = {
       }
     }
 
-    const db = await openOriginalFileDb();
+    if (!invoiceNo) return null;
+    let db;
     try {
+      db = await openOriginalFileDb();
+      if (!db.objectStoreNames.contains(ORIGINAL_FILE_STORE)) return null;
       return await new Promise((resolve, reject) => {
         const request = db
           .transaction(ORIGINAL_FILE_STORE, 'readonly')
@@ -526,8 +562,11 @@ export const invoiceService = {
         request.onsuccess = () => resolve(request.result || null);
         request.onerror = () => reject(request.error);
       });
+    } catch (error) {
+      console.warn('Could not read the original invoice from browser storage:', error?.message);
+      return null;
     } finally {
-      db.close();
+      db?.close();
     }
   },
 
@@ -1152,8 +1191,8 @@ export const invoiceService = {
 
         if (!modelMatch || !makerMatch) {
           rowStatus = 'MISMATCH_MODEL';
-          statusLabel = 'Sai lệch Model';
-          notes = `Trùng Serial nhưng khác Model: HĐ [${cItem.maker} ${cItem.modelNo}] vs Invoice [${invItem.maker} ${invItem.modelNo}].`;
+          statusLabel = modelMatch ? 'Sai lệch hãng' : 'Sai lệch Model';
+          notes = `Trùng Serial: HĐ [${cItem.maker} ${cItem.modelNo}] vs Invoice [${invItem.maker} ${invItem.modelNo}].`;
         } else if (!priceMatch) {
           rowStatus = 'MISMATCH_PRICE';
           statusLabel = 'Sai lệch đơn giá';
@@ -1410,14 +1449,41 @@ export const invoiceService = {
       row.notes = `${row.statusLabel} (HĐ: ${row.contractQty}, Invoice: ${row.invoiceQty}).${missingSerialNote}`;
     }
 
+    for (const row of rows) {
+      if (!row.contractItem || !row.invoiceItem) continue;
+      const contractFields = comparableItemFields(row.contractItem);
+      const invoiceFields = comparableItemFields(row.invoiceItem);
+      row.differentFields = Object.keys(contractFields).filter(
+        (field) => contractFields[field] !== invoiceFields[field],
+      );
+      if (row.status === 'MISSING_INFO' && !row.differentFields.includes('serialNo')) {
+        row.differentFields.push('serialNo');
+      }
+      if (!row.differentFields.length) {
+        if (row.status === 'MATCHED') row.notes = 'Các trường có dữ liệu trên dòng đều trùng khớp.';
+        continue;
+      }
+      const detail = `Cần kiểm tra: ${row.differentFields.map((field) => pianoFields[field]).join(', ')}.`;
+      const hasDetailDifference = row.differentFields.some((field) => field !== 'serialNo');
+      if (row.status === 'MATCHED' || (row.status === 'MISSING_INFO' && hasDetailDifference)) {
+        const priceOnly = row.differentFields.length === 1 && row.differentFields[0] === 'price';
+        row.status = priceOnly ? 'MISMATCH_PRICE' : 'MISMATCH_DETAILS';
+        row.statusLabel = priceOnly ? 'Sai lệch đơn giá' : 'Sai lệch thông tin';
+        row.notes = detail;
+      } else {
+        row.notes = `${row.notes} ${detail}`;
+      }
+    }
+
     // Compute Summaries
     const matchedCount = rows.filter((r) => r.status === 'MATCHED').length;
     const missingInfoCount = rows.filter((r) => r.status === 'MISSING_INFO').length;
     const shortageCount = rows.filter((r) => r.status === 'SHORTAGE').length;
     const excessCount = rows.filter((r) => r.status === 'EXCESS').length;
-    const mismatchCount = rows.filter(
-      (r) => r.status === 'MISMATCH_SERIAL' || r.status === 'MISMATCH_MODEL',
-    ).length;
+    const mismatchRows = rows.filter(
+      (r) => r.status.startsWith('MISMATCH_') && r.status !== 'MISMATCH_PRICE',
+    );
+    const mismatchCount = mismatchRows.length;
     const priceMismatchCount = rows.filter((r) => r.status === 'MISMATCH_PRICE').length;
 
     const hasDiscrepancy =
@@ -1434,7 +1500,7 @@ export const invoiceService = {
         parts.push(`Thừa ${excessCount} hạng mục`);
       }
       if (mismatchCount > 0) {
-        parts.push(`Nhầm lẫn ${mismatchCount} serial/model`);
+        parts.push(`Sai thông tin ${mismatchCount} hạng mục`);
       }
       if (priceMismatchCount > 0) {
         parts.push(`Lệch giá ${priceMismatchCount} cây`);
@@ -1476,9 +1542,7 @@ export const invoiceService = {
       missingInfoRows: rows.filter((r) => r.status === 'MISSING_INFO'),
       shortageRows: rows.filter((r) => r.status === 'SHORTAGE'),
       excessRows: rows.filter((r) => r.status === 'EXCESS'),
-      mismatchRows: rows.filter(
-        (r) => r.status === 'MISMATCH_SERIAL' || r.status === 'MISMATCH_MODEL',
-      ),
+      mismatchRows,
       priceMismatchRows: rows.filter((r) => r.status === 'MISMATCH_PRICE'),
     };
   },

@@ -6,16 +6,16 @@ import {
 import { useContractSerialCheck } from '../../services/useContractSerialCheck.js';
 import ReconciliationItemCells, {
   ReconciliationColumnHeaders,
+  ReconciliationValue,
   reconciliationFields,
 } from './ReconciliationItemCells.jsx';
+import { pianoFields } from '../../services/importItemDraft.js';
 import {
   shortageReminderKey,
   readAcknowledgedShortages,
   acknowledgeShortage,
 } from '../../services/shortageReminder.js';
 import { getCurrentUser } from '../../api/authStorage.js';
-import { changeInvoiceDraftRow } from '../../services/invoiceDraftRows.js';
-import InvoiceReconciliationCells from './InvoiceReconciliationCells.jsx';
 import { stripContainerTotal } from '../../services/containerDescription.js';
 import usePdfPassword from './usePdfPassword.jsx';
 import { importReviewIssue, withoutPdfReview } from '../../services/pdfImportReview.js';
@@ -501,14 +501,15 @@ export const getStatusMeta = (status, reconciliation = null) => {
   };
 };
 
-function ReconciliationMobileCard({ row, index, invoiceEditing }) {
+function ReconciliationMobileCard({ row, index, currency }) {
   const status = {
     MATCHED: ['matched', 'Trùng khớp'],
     MISSING_INFO: ['info', 'Thiếu thông tin Serial'],
     SHORTAGE: ['danger', 'Thiếu hàng'],
     EXCESS: ['danger', 'Thừa hàng'],
     MISMATCH_SERIAL: ['warning', 'Sai Serial'],
-    MISMATCH_MODEL: ['warning', 'Sai Model'],
+    MISMATCH_MODEL: ['warning', row.statusLabel],
+    MISMATCH_DETAILS: ['warning', 'Sai lệch thông tin'],
     MISMATCH_PRICE: ['warning', 'Lệch đơn giá'],
   }[row.status] || ['info', 'Cần kiểm tra'];
 
@@ -518,20 +519,23 @@ function ReconciliationMobileCard({ row, index, invoiceEditing }) {
       {["contract", "invoice"].map(side => {
         const item = row[`${side}Item`];
         const missing = !item && (side === "contract" ? row.status === "EXCESS" : row.status === "SHORTAGE");
-        const model = [item?.maker, item?.modelNo].filter(Boolean).join(" ") || [row.maker, row.modelNo].filter(Boolean).join(" ") || item?.name || item?.usedInstrument || row.type || "—";
-        const description = item?.type || item?.usedInstrument || row.type;
-        const serial = row[`${side}Serial`] || item?.serialNo || (row.status === "MISSING_INFO" ? "Chưa có Serial" : row.serialNo || "—");
-        const quantity = row[`${side}Qty`] ?? item?.quantity ?? 1;
-        const price = row[`${side}Price`];
         return (
           <section key={side} className={`sc-rec-item-side ${side}`} aria-label={side === "contract" ? "Sales Contract" : "Commercial Invoice"}>
             <h5>{side === "contract" ? "Sales Contract" : "Commercial Invoice"}</h5>
-            {missing ? <p className="sc-rec-item-missing">{side === "contract" ? "Không có trong hợp đồng (hàng thừa trên Invoice)" : "Thiếu trong Invoice (bên bán chưa xuất hàng)"}</p> : side === "invoice" && invoiceEditing ? <InvoiceReconciliationCells {...invoiceEditing} row={row} mobile /> : (
+            {missing ? <p className="sc-rec-item-missing">{side === "contract" ? "Không có trong hợp đồng (hàng thừa trên Invoice)" : "Thiếu trong Invoice (bên bán chưa xuất hàng)"}</p> : (
               <dl>
-                <div className={row.status === "MISMATCH_MODEL" ? "difference" : ""}><dt>Sản phẩm</dt><dd>{model}{description && description !== model && <small>{description}</small>}</dd></div>
-                <div className={row.status === "MISMATCH_SERIAL" || row.status === "MISSING_INFO" ? "difference" : ""}><dt>Serial</dt><dd className="serial">{serial}</dd></div>
-                <div className={row.contractQty !== row.invoiceQty ? "difference" : ""}><dt>Số lượng</dt><dd>{quantity}</dd></div>
-                <div className={row.status === "MISMATCH_PRICE" ? "difference" : ""}><dt>Đơn giá</dt><dd>{price > 0 ? `¥${Number(price).toLocaleString("vi-VN")}` : "—"}</dd></div>
+                {reconciliationFields.map(field => (
+                  <div key={field} className={row.differentFields?.includes(field) ? "difference" : ""}>
+                    <dt>{pianoFields[field]}</dt>
+                    <dd className={field === "serialNo" ? "serial" : undefined}>
+                      <ReconciliationValue
+                        field={field}
+                        value={field === "usedInstrument" ? item?.usedInstrument || item?.type : item?.[field]}
+                        currency={currency}
+                      />
+                    </dd>
+                  </div>
+                ))}
               </dl>
             )}
           </section>
@@ -634,42 +638,6 @@ export default function SalesContractManagement({
   const [invoiceModalContract, setInvoiceModalContract] = useState(null);
   const [invoiceModalPreview, setInvoiceModalPreview] = useState(null);
   const [invoiceSource, setInvoiceSource] = useState(null);
-  const [invoiceCellErrors, setInvoiceCellErrors] = useState(() => new Set());
-  useEffect(() => {
-    setInvoiceCellErrors(new Set());
-  }, [invoiceSource]);
-  const reportInvoiceCellError = (id, invalid) =>
-    setInvoiceCellErrors((previous) => {
-      if (previous.has(id) === invalid) {
-        return previous;
-      }
-      const next = new Set(previous);
-      if (invalid) {
-        next.add(id);
-      } else {
-        next.delete(id);
-      }
-      return next;
-    });
-  const updateInvoiceDraft = (next) => {
-    const reconciliation = invoiceService.reconcile(next, invoiceModalContract);
-    setInvoiceModalPreview(next);
-    setInvoiceModalReconcile(reconciliation);
-    return reconciliation;
-  };
-  const addInvoiceRow = () => {
-    const next = changeInvoiceDraftRow(invoiceModalPreview);
-    const reconciliation = updateInvoiceDraft(next);
-    const position = reconciliation.rows.findIndex(
-      (row) => row.invoiceItem?._origIdx === next.items.length - 1,
-    );
-    setInvoiceModalRecTab('all');
-    setInvoiceModalRecSearch('');
-    setInvoiceModalRecPage(Math.floor(Math.max(0, position) / invoiceRecPageSize) + 1);
-  };
-  const removeInvoiceRow = (index) => {
-    updateInvoiceDraft(changeInvoiceDraftRow(invoiceModalPreview, index));
-  };
   const invoiceImportVersion = useRef(0);
   useEffect(
     () => () => {
@@ -1121,12 +1089,6 @@ export default function SalesContractManagement({
   };
 
   const handleSaveInvoiceFromModal = async (event) => {
-    if (invoiceCellErrors.size) {
-      const input = document.querySelector('.invoice-edit-value input[aria-invalid="true"]');
-      input?.scrollIntoView({ block: 'center', inline: 'center' });
-      input?.focus();
-      return;
-    }
     if (importReviewIssue(invoiceModalPreview)) {
       focusImportReview(event);
       return;
@@ -1139,6 +1101,7 @@ export default function SalesContractManagement({
         invoiceModalPreview,
         invoiceModalContract,
         invoiceModalReconcile?.summary,
+        invoiceSource,
       );
       if (!saved) {
         return;
@@ -1148,6 +1111,7 @@ export default function SalesContractManagement({
         .find((c) => String(c.contractId) === String(invoiceModalContract.contractId));
       setInvoiceModalContract(contract || invoiceModalContract);
       setInvoiceModalPreview(saved);
+      setInvoiceModalReconcile(invoiceService.reconcile(saved, contract || invoiceModalContract));
       setInvoiceSource(null);
       setContracts(salesContractService.getAll());
       setInvoicesList(invoiceService.getAll());
@@ -1624,20 +1588,12 @@ export default function SalesContractManagement({
     };
   }, [pdfContractPending, isDocViewerOpen, docViewAll]);
 
-  const handleOpenContractPdf = (contract) => {
+  const handleOpenContractPdf = (contract, pdfWindow) => {
     const linkedInvoice = findActiveInvoice(contract, invoicesList);
     const enrichedContract = salesContractService.syncContractWithLinkedInvoice(
       contract,
       linkedInvoice,
     );
-    const pdfWindow = window.open('', '_blank');
-    if (!pdfWindow) {
-      notify(
-        'error',
-        'Trình duyệt đang chặn cửa sổ PDF. Vui lòng cho phép mở pop-up cho trang này.',
-      );
-      return;
-    }
     pdfWindow.document.title = `Đang tạo PDF ${enrichedContract.contractNo || 'hợp đồng'}...`;
     pdfWindow.document.body.innerHTML =
       '<div id="pdf-generation-status" style="font-family:Arial,sans-serif;padding:32px;color:#334155">Đang tạo file PDF, vui lòng chờ...</div>';
@@ -1692,11 +1648,7 @@ export default function SalesContractManagement({
     try {
       const original = await salesContractService.getOriginalPdf(contract.contractNo);
       if (!original?.blob) {
-        pdfWindow.close();
-        notify(
-          'warning',
-          `Không tìm thấy file PDF gốc của hợp đồng ${contract.contractNo}. Vui lòng import lại PDF gốc cho hợp đồng này.`,
-        );
+        if (!pdfWindow.closed) handleOpenContractPdf(contract, pdfWindow);
         return;
       }
       const blob =
@@ -5249,7 +5201,7 @@ export default function SalesContractManagement({
                 <div className="sc-rec-icon-badge">
                   <Receipt size={18} />
                 </div>
-                <h4>Đối chiếu Sales Contract và Commercial Invoice</h4>
+                <h4>{invoiceSource ? "Rà soát Commercial Invoice với PDF gốc" : "Đối chiếu Sales Contract và Commercial Invoice"}</h4>
               </div>
               <button
                 type="button"
@@ -5299,15 +5251,14 @@ export default function SalesContractManagement({
 
 
 
-              {invoiceSource && invoiceModalPreview && <ImportPianoReview session={pdfPassword.session.current} key={invoiceImportVersion.current} draft={invoiceModalPreview} reconciliation={invoiceModalReconcile}
+              {invoiceSource && invoiceModalPreview && <ImportPianoReview session={pdfPassword.session.current} key={invoiceImportVersion.current} draft={invoiceModalPreview}
                 onInvalid={setInvalidItem} disabled={invoiceImportSave.saving}
                 onChange={next => {
                   setInvoiceModalPreview(next);
                   setInvoiceModalReconcile(invoiceService.reconcile(next, invoiceModalContract));
                 }} />}
 
-              {/* Instant Reconciliation View */}
-              {invoiceModalPreview && invoiceModalReconcile ? (
+              {!invoiceSource && (invoiceModalPreview && invoiceModalReconcile ? (
                 <>
                   {/* Summary Metric Cards */}
                   <div className="sc-rec-metrics-bar">
@@ -5326,7 +5277,6 @@ export default function SalesContractManagement({
                     <div className="sc-rec-metric-card matched">
                       <span className="sc-rec-metric-label">Trùng khớp 100%</span>
                       <span className="sc-rec-metric-val" style={{ color: "#166534" }}>{invoiceModalReconcile.summary.matchedCount}</span>
-                      <span className="sc-rec-metric-sub" style={{ color: "#166534" }}>Đủ Serial &amp; Model</span>
                     </div>
 
                     <div className={`sc-rec-metric-card ${(invoiceModalReconcile.summary.missingInfoCount || 0) > 0 ? "info" : ""}`}>
@@ -5352,7 +5302,7 @@ export default function SalesContractManagement({
                     </div>
 
                     <div className={`sc-rec-metric-card ${invoiceModalReconcile.summary.mismatchCount > 0 ? "warning" : ""}`}>
-                      <span className="sc-rec-metric-label">Nhầm Serial</span>
+                      <span className="sc-rec-metric-label">Sai thông tin</span>
                       <span className="sc-rec-metric-val" style={{ color: invoiceModalReconcile.summary.mismatchCount > 0 ? "#ea580c" : "#64748b" }}>{invoiceModalReconcile.summary.mismatchCount}</span>
                       <span className="sc-rec-metric-sub" style={{ color: invoiceModalReconcile.summary.mismatchCount > 0 ? "#ea580c" : "#94a3b8" }}>Giao sai Serial</span>
                     </div>
@@ -5515,8 +5465,12 @@ export default function SalesContractManagement({
                       {paginatedInvoiceModalRows.length === 0 ? (
                         <p className="sc-rec-mobile-empty">{invoiceModalRecSearch ? `Không tìm thấy dòng đối chiếu nào khớp với "${invoiceModalRecSearch}"` : "Không có dòng đối chiếu nào trong danh mục này."}</p>
                       ) : paginatedInvoiceModalRows.map((row, index) => (
-                        <ReconciliationMobileCard key={row.key || index} row={row} index={(invoiceModalRecPage - 1) * invoiceRecPageSize + index + 1}
-                          invoiceEditing={invoiceSource && invoiceModalPreview ? {draft: invoiceModalPreview, onChange: updateInvoiceDraft, onInvalid: reportInvoiceCellError, onRemove: removeInvoiceRow, rowActionsDisabled: invoiceCellErrors.size > 0, disabled: invoiceImportSave.saving || invalidItem} : null} />
+                        <ReconciliationMobileCard
+                          key={row.key || index}
+                          row={row}
+                          currency={invoiceModalPreview.currency}
+                          index={(invoiceModalRecPage - 1) * invoiceRecPageSize + index + 1}
+                        />
                       ))}
                     </div>
                   ) : <div className="sc-rec-table-wrapper">
@@ -5608,10 +5562,7 @@ export default function SalesContractManagement({
                           const realIdx = (invoiceModalRecPage - 1) * invoiceRecPageSize + idx + 1;
                           const isShortage = r.status === "SHORTAGE";
                           const isExcess = r.status === "EXCESS";
-                          const isSerialMismatch = r.status === "MISMATCH_SERIAL";
-                          const isModelMismatch = r.status === "MISMATCH_MODEL";
-                          const isPriceMismatch = r.status === "MISMATCH_PRICE";
-                          const isMismatch = isSerialMismatch || isModelMismatch || isPriceMismatch;
+                          const isMismatch = r.status.startsWith("MISMATCH_");
                           const isMissingInfo = r.status === "MISSING_INFO";
 
                           // User rule: Thừa hoặc thiếu thì bôi đỏ, sai thông tin thì bôi vàng, thiếu thông tin bôi xanh lam
@@ -5678,23 +5629,13 @@ export default function SalesContractManagement({
 
                               {isShortage && !r.invoiceItem ? <td colSpan={reconciliationFields.length} className="document-missing-item">
                                 — Thiếu trong Invoice (Bên bán chưa xuất hàng) —
-                              </td> : invoiceSource && invoiceModalPreview ? <InvoiceReconciliationCells draft={invoiceModalPreview} row={r}
-                                  onChange={updateInvoiceDraft} onInvalid={reportInvoiceCellError}
-                                  onRemove={removeInvoiceRow} rowActionsDisabled={invoiceCellErrors.size > 0}
-                                  disabled={invoiceImportSave.saving || invalidItem} /> : <ReconciliationItemCells row={r} side="invoice" currency={invoiceModalPreview.currency} />}
+                              </td> : <ReconciliationItemCells row={r} side="invoice" currency={invoiceModalPreview.currency} />}
                             </tr>
                           );
                         })
                       )}
                       </tbody>
                     </table>
-                  </div>}
-
-                  {invoiceSource && invoiceModalPreview && <div className="invoice-comparison-footer">
-                    <button type="button" className="ocr-action" onClick={addInvoiceRow}
-                      disabled={invoiceImportSave.saving || invalidItem || invoiceCellErrors.size > 0}>
-                      <PlusCircle size={16} aria-hidden="true" /> Thêm dòng Invoice
-                    </button>
                   </div>}
 
                   {/* Pagination for Reconciliation Table */}
@@ -5721,7 +5662,7 @@ export default function SalesContractManagement({
                     <UploadCloud size={14} /> Tải Lên File Commercial Invoice Ngay
                   </button>
                 </div>
-              )}
+              ))}
             </ImportPdfPanel>
 
             <div className="sc-rec-modal-footer">

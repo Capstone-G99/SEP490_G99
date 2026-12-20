@@ -9,7 +9,7 @@ export function useInvoiceImportSave() {
   const busy = useRef(false);
   const checkpoint = useRef(null);
 
-  async function save(draft, contract, summary) {
+  async function save(draft, contract, summary, originalFile) {
     const issue = importReviewIssue(draft);
     if (issue) {
       throw new Error(issue);
@@ -21,9 +21,8 @@ export function useInvoiceImportSave() {
     setSaving(true);
     try {
       const matched = getInvoiceReconciliationKind(summary) === 'matched';
-      let saved = checkpoint.current?.draft === draft ? checkpoint.current.saved : null;
-      if (!saved) {
-        saved = await invoiceService.save(
+      if (checkpoint.current?.draft !== draft) {
+        const saved = await invoiceService.save(
           {
             ...withoutPdfReview(draft),
             reconciliationStatus: matched ? 'MATCHED' : 'DISCREPANCY',
@@ -32,7 +31,18 @@ export function useInvoiceImportSave() {
           },
           { requireSync: true },
         );
-        checkpoint.current = { draft, saved };
+        checkpoint.current = { draft, saved, fileUploaded: false };
+      }
+      const state = checkpoint.current;
+      const { saved } = state;
+      if (originalFile && !state.fileUploaded) {
+        try {
+          await invoiceService.saveOriginalFile(saved.invoiceId, originalFile);
+        } catch (error) {
+          const detail = error?.response?.data?.error?.message || error?.message;
+          throw new Error(`Chưa lưu được file gốc${detail ? `: ${detail}` : ''}. Bạn có thể bấm lưu để thử lại.`, { cause: error });
+        }
+        state.fileUploaded = true;
       }
       if (contract) {
         const status = matched ? 'PendingConfirmation_Matched' : 'PendingConfirmation_Discrepancy';

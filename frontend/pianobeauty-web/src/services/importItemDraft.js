@@ -10,7 +10,15 @@ export const pianoFields = {
   price: 'Đơn giá',
 };
 
-export function parseItemEdit(field, input) {
+export const manualImportRequiredFields = [
+  'maker',
+  'modelNo',
+  'usedInstrument',
+  'condition',
+  'serialNo',
+];
+
+export function parseItemEdit(field, input, manual = false) {
   const text = input.trim();
   if (field === 'year') {
     if (!text) {
@@ -33,8 +41,11 @@ export function parseItemEdit(field, input) {
     }
     return { value: Number(text) };
   }
-  if (field === 'usedInstrument' && !text) {
-    return { error: 'Nhập loại đàn.' };
+  if (field === 'condition' && manual && text !== 'Used' && text !== 'New') {
+    return { error: 'Chọn tình trạng đàn.' };
+  }
+  if (!text && (field === 'usedInstrument' || (manual && manualImportRequiredFields.includes(field)))) {
+    return { error: `Nhập ${pianoFields[field].toLowerCase()}.` };
   }
   return { value: text };
 }
