@@ -22,6 +22,9 @@ public interface IRepairOrderRepository
         RepairOrder repairOrder,
         CancellationToken cancellationToken = default);
 
+    Task<bool> TryCancelPendingAsync(
+        RepairOrder repairOrder,
+        CancellationToken cancellationToken = default);
     Task UpdateAsync(
         RepairOrder repairOrder,
         CancellationToken cancellationToken = default);

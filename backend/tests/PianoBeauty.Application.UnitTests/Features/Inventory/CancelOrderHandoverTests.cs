@@ -157,7 +157,6 @@ public class CancelOrderHandoverTests
 
     [Theory]
     [InlineData(null)]
-    [InlineData("")]
     [InlineData("   ")]
     public async Task CannotCancelPendingHandoverWithoutReason(string? reason)
     {

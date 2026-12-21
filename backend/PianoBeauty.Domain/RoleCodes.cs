@@ -13,6 +13,8 @@ public static class RoleCodes
         BusinessOwner, Admin, SaleStaff, WarehouseStaff, RepairTechnician
     });
 
+    public static bool IsSupportedForManagement(string? code) => code == "STAFF" || IsSupported(code);
+
     public static bool IsSupported(string? code)
     {
         return code != null && All.Contains(code);

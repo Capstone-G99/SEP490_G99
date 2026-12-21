@@ -17,6 +17,47 @@ import {
 } from './pdfImportReview.js';
 import { contractCondition, editImportItem } from './importItemDraft.js';
 
+test('invoice offers separate piano and accessory rows with category-specific validation', () => {
+  let draft = {
+    invoiceNo: 'INV-1', invoiceDate: '2026-12-22', sellerName: 'Seller', currency: 'JPY',
+    items: [], pdfReview: { nextId: 1, pages: [{ number: 1 }], rows: [] },
+  };
+  draft = changeImportRow(draft, 1, undefined, 'PIANO');
+  draft = changeImportRow(draft, 1, undefined, 'ACCESSORY');
+  assert.deepEqual(draft.items.map(item => item.category), ['PIANO', 'ACCESSORY']);
+  assert.equal(editImportItem(draft, 0, 'quantity', 3), draft);
+  assert.equal(draft.items[0].quantity, 1);
+  for (const [field, value] of Object.entries({
+    usedInstrument: 'Piano', condition: 'Used', maker: 'Yamaha', modelNo: 'U1', serialNo: '123', price: 100,
+  })) draft = editImportItem(draft, 0, field, value);
+  draft = editImportItem(draft, 1, 'usedInstrument', 'Pedal');
+  draft = editImportItem(draft, 1, 'quantity', 4);
+  assert.equal(confirmImportChanges(draft), draft);
+  draft = editImportItem(draft, 1, 'price', 0);
+  const confirmed = confirmImportChanges(draft);
+  assert.equal(importReviewIssue(confirmed), '');
+  assert.equal(withoutPdfReview(confirmed).items[1].quantity, 4);
+});
+
+test('contract changes require every added piano and accessory to be valid', () => {
+  let draft = {
+    contractNo: 'SC-1', contractDate: '2026-12-22', sellerName: 'Seller', currency: 'JPY',
+    items: [], pdfReview: { nextId: 1, pages: [{ number: 1 }], rows: [] },
+  };
+  draft = changeImportRow(draft, 1, undefined, 'PIANO');
+  draft = changeImportRow(draft, 1, undefined, 'ACCESSORY');
+  for (const [field, value] of Object.entries({
+    maker: 'Yamaha', modelNo: 'U1', usedInstrument: 'Piano', serialNo: '123', price: 100,
+  })) draft = editImportItem(draft, 0, field, value);
+  assert.deepEqual(invalidImportFields(draft.items[0], draft.pdfReview.rows[0]), ['condition']);
+  assert.equal(confirmImportChanges(draft), draft);
+  draft = editImportItem(draft, 0, 'condition', 'Used');
+  draft = editImportItem(draft, 1, 'usedInstrument', 'Pedal');
+  assert.equal(confirmImportChanges(draft), draft);
+  draft = editImportItem(draft, 1, 'price', 0);
+  assert.equal(importReviewIssue(confirmImportChanges(draft)), '');
+});
+
 test('explicit contract row type controls edits independently of condition', () => {
   let draft = { contractDate: '2026-12-22', items: [],
     pdfReview: { nextId: 1, pages: [{ number: 1 }], rows: [] } };
@@ -66,11 +107,11 @@ test('manual contract quantities follow condition selection and benches keep bul
   }, 1);
   const edit = (field, value) => { draft = editImportItem(draft, 0, field, value); };
   const errors = () => invalidImportFields(draft.items[0], draft.pdfReview.rows[0]);
-  assert.deepEqual(errors(), []);
+  assert.deepEqual(errors(), ['usedInstrument', 'price']);
   edit('condition', 'New');
   assert.ok(errors().includes('serialNo'));
   edit('condition', '');
-  assert.deepEqual(errors(), []);
+  assert.deepEqual(errors(), ['usedInstrument', 'price']);
   edit('usedInstrument', 'PIANO');
   edit('price', 10);
   edit('quantity', 6);
@@ -462,4 +503,19 @@ test('PDF analysis distinguishes raster scans from blank and native-text pages',
     [2],
   );
   assert.deepEqual(getAutomaticOcrPages(draft), [2]);
+});
+
+test('OCR piano quantities are fixed at one and accessory quantities remain editable on both documents', () => {
+  for (const date of ['contractDate', 'invoiceDate']) {
+    const draft = { [date]: '2026-12-22', items: [], pdfReview: { pages: [{ number: 1 }], rows: [], nextId: 1 } };
+    const rows = ['UPRIGHT PIANO', 'PIANO BENCH'].map((usedInstrument, index) => ({
+      item: { no: index + 1, usedInstrument, maker: 'Yamaha', condition: 'Used', quantity: 4, price: 10 },
+    }));
+    const read = mergeImportOcrPage(draft, 1, { rows });
+    assert.deepEqual(read.items.map(item => item.quantity), [1, 4]);
+    assert.equal(editImportItem(read, 0, 'quantity', 7), read);
+    const changed = editImportItem(read, 1, 'quantity', 7);
+    assert.equal(changed.items[1].quantity, 7);
+    assert.equal(changed.totalAmount, 80);
+  }
 });

@@ -64,20 +64,32 @@ public class InstrumentQueryTests
         }
     };
 
-    public static TheoryData<GetAllInstrumentsQuery, long> Filters => new()
-    {
-        { new(TypeId: 1), 100 }, // UT-INS-043
-        { new(BrandId: 1), 100 }, // UT-INS-044
-        { new(ModelId: 10), 100 }, // UT-INS-045
-        { new(Status: "Có sẵn"), 100 }, // UT-INS-046
-        { new(Condition: "Cũ"), 101 }, // UT-INS-047
-        { new(LocationId: 5), 100 }, // UT-INS-048
-        { new(LocationZone: "Grand", LocationAisle: "A-01"), 100 }, // UT-INS-049
-        { new(Search: "yamaha"), 100 } // UT-INS-050
-    };
+    [Fact] // UT-INS-040
+    public Task List_FiltersBySearchBeforeCounting() => AssertFilteredInstrument(new(Search: "yamaha"), 100);
 
-    [Theory, MemberData(nameof(Filters))]
-    public async Task List_FiltersBeforeCounting(GetAllInstrumentsQuery query, long expectedId)
+    [Fact] // UT-INS-041
+    public Task List_FiltersByZoneAndAisleBeforeCounting() =>
+        AssertFilteredInstrument(new(LocationZone: "Grand", LocationAisle: "A-01"), 100);
+
+    [Fact] // UT-INS-042
+    public Task List_FiltersByLocationBeforeCounting() => AssertFilteredInstrument(new(LocationId: 5), 100);
+
+    [Fact] // UT-INS-043
+    public Task List_FiltersByConditionBeforeCounting() => AssertFilteredInstrument(new(Condition: "Cũ"), 101);
+
+    [Fact] // UT-INS-044
+    public Task List_FiltersByStatusBeforeCounting() => AssertFilteredInstrument(new(Status: "Có sẵn"), 100);
+
+    [Fact] // UT-INS-045
+    public Task List_FiltersByModelBeforeCounting() => AssertFilteredInstrument(new(ModelId: 10), 100);
+
+    [Fact] // UT-INS-046
+    public Task List_FiltersByBrandBeforeCounting() => AssertFilteredInstrument(new(BrandId: 1), 100);
+
+    [Fact] // UT-INS-047
+    public Task List_FiltersByTypeBeforeCounting() => AssertFilteredInstrument(new(TypeId: 1), 100);
+
+    private async Task AssertFilteredInstrument(GetAllInstrumentsQuery query, long expectedId)
     {
         _repository.Setup(r => r.GetAllAsync()).ReturnsAsync([_first, _second]);
         var result = await new GetAllInstrumentsQueryHandler(_repository.Object).Handle(query, default);

@@ -1,3 +1,5 @@
+import { detectItemCategory } from './contractItemCategory.js';
+
 export function manualFieldEditable(category, field) {
   if (category === 'ACCESSORY') return ['usedInstrument', 'quantity', 'price'].includes(field);
   return category !== 'PIANO' || field !== 'quantity';
@@ -8,6 +10,17 @@ export const isPianoBench = item => /\bPIANO\s+BENCH\b/i.test(item.usedInstrumen
 export function contractCondition(item, row) {
   if (isPianoBench(item) && !row?.conditionSelected) return '';
   return ['Used', 'New'].includes(item.condition) ? item.condition : '';
+}
+
+export function isImportPiano(item, row) {
+  const category = row?.manualCategory || item.category;
+  if (category === 'PIANO' || category === 'ACCESSORY') return category === 'PIANO';
+  if (row?.conditionSelected) return Boolean(contractCondition(item, row));
+  return Boolean(contractCondition(item, row)) && detectItemCategory(item) === 'PIANO';
+}
+
+export function normalizeImportQuantity(item, row) {
+  return isImportPiano(item, row) && item.quantity !== 1 ? { ...item, quantity: 1 } : item;
 }
 
 export const pianoFields = {
@@ -98,21 +111,23 @@ export function getImportItemCondition(items) {
 export function editImportItem(draft, index, field, value) {
   const category = draft.pdfReview?.rows[index]?.manualCategory;
   if (!manualFieldEditable(category, field)) return draft;
-  const items = draft.items.map((item, i) =>
-    i === index ? { ...item, [field]: value, manuallyReviewed: true } : item,
-  );
   const rows = draft.pdfReview?.rows;
-  if (!('invoiceDate' in draft)) {
-    const item = items[index];
-    if (category === 'PIANO' || (field === 'condition' && value)) item.quantity = 1;
-    if (field === 'quantity' && contractCondition(item, rows?.[index])) return draft;
-    if (field === 'usedInstrument' && isPianoBench(item)) item.condition = '';
-  }
+  const row = rows?.[index];
+  const original = draft.items[index];
+  if (field === 'quantity' && isImportPiano(original, row)) return draft;
+  const edited = { ...original, [field]: value, manuallyReviewed: true };
+  if (field === 'usedInstrument' && isPianoBench(edited)) edited.condition = '';
+  const selectsCondition = field === 'condition' && (!('invoiceDate' in draft) || category === 'PIANO');
+  const updatedRow = selectsCondition ? { ...row, conditionSelected: Boolean(value) } : row;
+  if (field === 'quantity' && !edited.category && isImportPiano(edited, row)) edited.category = 'ACCESSORY';
+  const items = draft.items.map((item, i) =>
+    i === index ? normalizeImportQuantity(edited, updatedRow) : item,
+  );
   const next = { ...draft, items, ...getImportItemTotals(items) };
-  if (rows?.[index] && !('invoiceDate' in draft) && field === 'condition') {
+  if (row && selectsCondition) {
     next.pdfReview = {
       ...draft.pdfReview,
-      rows: rows.map((row, i) => i === index ? { ...row, conditionSelected: Boolean(value) } : row),
+      rows: rows.map((row, i) => i === index ? updatedRow : row),
     };
   }
   if (rows?.[index]?.pendingAddition) return next;

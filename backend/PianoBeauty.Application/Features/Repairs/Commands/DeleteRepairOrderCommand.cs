@@ -29,9 +29,13 @@ public sealed class DeleteRepairOrderCommandHandler
             return Result.Failure("Không tìm thấy repair order", 404);
         }
 
-        return Result.Failure(
-            "Không thể xóa repair order vì đây là dữ liệu lịch sử",
-            409);
+        if (!repairOrder.CanCancelBeforeWork() ||
+            !await _repairOrderRepository.TryCancelPendingAsync(repairOrder, cancellationToken))
+        {
+            return Result.Failure("Không thể hủy repair order đã bắt đầu, đã có linh kiện hoặc liên quan đến đơn xuất", 409);
+        }
+
+        return Result.Success(204);
     }
 }
 

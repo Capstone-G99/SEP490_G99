@@ -3,6 +3,8 @@ import {
   getImportItemCondition,
   getImportItemTotals,
   contractCondition,
+  isImportPiano,
+  normalizeImportQuantity,
   manualImportRequiredFields,
   markImportChanges,
   parseItemEdit,
@@ -164,9 +166,11 @@ export async function readImportPdf(pdfjs, file, parseLines, onProgress, session
       total && draft.currency === (total[1] === '$' ? 'USD' : 'JPY')
         ? Number(total[2].replace(/,/g, ''))
         : null;
+    const items = draft.items.map((item, index) => normalizeImportQuantity(item, rows[index]));
     return {
       ...draft,
-      ...getImportItemTotals(draft.items),
+      items,
+      ...getImportItemTotals(items),
       pdfReview: {
         pages,
         rows,
@@ -191,19 +195,18 @@ export async function readImportPdf(pdfjs, file, parseLines, onProgress, session
 
 export function invalidImportFields(item, row) {
   const manual = row?.method === 'manual';
-  const optional = row?.manualContract && !contractCondition(item, row);
-  let required = manual ? manualImportRequiredFields : ['usedInstrument'];
-  if (row?.manualContract) {
-    required = optional ? [] : required.filter(field => field !== 'condition');
-  }
+  const accessory = row?.manualCategory === 'ACCESSORY' ||
+    (row?.manualContract && !row.manualCategory && !contractCondition(item, row));
+  const required = manual && !accessory ? manualImportRequiredFields : ['usedInstrument'];
   const fields = required.filter(
     (field) => parseItemEdit(field, String(item[field] ?? ''), manual).error,
   );
-  if (!Number.isSafeInteger(Number(item.quantity)) || Number(item.quantity) < 1) {
+  if (!Number.isSafeInteger(Number(item.quantity)) || Number(item.quantity) < 1 ||
+      (isImportPiano(item, row) && Number(item.quantity) !== 1)) {
     fields.push('quantity');
   }
   const blankPrice = String(item.price ?? '').trim() === '';
-  if (blankPrice ? !optional : !Number.isFinite(Number(item.price)) || Number(item.price) < 0) {
+  if (blankPrice || !Number.isFinite(Number(item.price)) || Number(item.price) < 0) {
     fields.push('price');
   }
   return fields;
@@ -346,7 +349,7 @@ export function changeImportRow(draft, number, removeIndex, category) {
       condition: '',
       year: null,
       origin: '',
-      quantity: 'invoiceDate' in draft ? null : 1,
+      quantity: category || !('invoiceDate' in draft) ? 1 : null,
       price: null,
       manuallyReviewed: true,
     });
@@ -451,7 +454,7 @@ export function mergeImportOcrPage(draft, number, result) {
     ...local,
     ...entries.filter((e) => e.meta.page > number),
   ];
-  const items = ordered.map((e) => e.item);
+  const items = ordered.map((e) => normalizeImportQuantity(e.item, e.meta));
   const pages = review.pages.map((p) =>
     p.number === number
       ? {

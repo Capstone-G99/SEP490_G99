@@ -6,7 +6,7 @@ import { flushSync } from 'react-dom';
 import { useImportPdfSource } from './ImportPdfPanel.jsx';
 import { ImportPdfBand, ImportPdfPage, useImportPdfDocument } from './ImportPdfViewer.jsx';
 import { getPdfComparisonBands } from '../../services/pdfComparisonBands.js';
-import { contractCondition, editImportItem, manualFieldEditable, markImportChanges, parseItemEdit, pianoFields } from '../../services/importItemDraft.js';
+import { contractCondition, isImportPiano, editImportItem, manualFieldEditable, markImportChanges, parseItemEdit, pianoFields } from '../../services/importItemDraft.js';
 import {
   changeImportRow,
   confirmImportChanges,
@@ -21,9 +21,7 @@ import {
 import { parseOcrPrice } from '../../services/pdfOcrPrice.js';
 import { documentDate } from '../../services/pdfOcrHeader.js';
 
-const isLockedQuantity = (draft, item, field, meta) =>
-  field === 'quantity' && !('invoiceDate' in draft) &&
-  (meta?.manualCategory ? !manualFieldEditable(meta.manualCategory, field) : Boolean(contractCondition(item, meta)));
+const isLockedQuantity = (item, field, meta) => field === 'quantity' && isImportPiano(item, meta);
 
 const reviewFields = [
   'maker',
@@ -179,7 +177,8 @@ export function ConfirmImportChangesButton({ draft, onChange, disabled, invalidI
     <button
       type="button"
       className="ocr-action import-confirm-changes"
-      disabled={disabled || !hasUnconfirmedImportChanges(draft)}
+      disabled={disabled || invalidItem || !hasUnconfirmedImportChanges(draft) ||
+        Boolean(importReviewIssue(draft, { ignoreConfirmation: true }))}
       onClick={(event) => {
         const confirmed = invalidItem ? draft : confirmImportChanges(draft);
         if (confirmed === draft) {
@@ -476,11 +475,7 @@ export default function ImportPianoReview({
   }
   disabled = disabled || running;
   const editingRow = edit && review?.rows[edit.index];
-  const optionalBlank = editingRow?.manualContract && edit.field !== 'quantity' &&
-    !contractCondition(draft.items[edit.index], editingRow) && !edit.text.trim();
-  const parsed = edit && (optionalBlank
-    ? { value: ['price', 'year'].includes(edit.field) ? null : '' }
-    : parseItemEdit(edit.field, edit.text, editingRow?.method === 'manual'));
+  const parsed = edit && parseItemEdit(edit.field, edit.text, editingRow?.method === 'manual');
   useEffect(() => {
     onInvalid(Boolean(running || (editable && parsed?.error)));
     return () => onInvalid(false);
@@ -517,7 +512,7 @@ export default function ImportPianoReview({
       event.preventDefault();
       const item = draft.items[index];
       const [field] = invalidImportFields(item, review?.rows[index]);
-      if (isLockedQuantity(draft, item, field, review?.rows[index])) return;
+      if (isLockedQuantity(item, field, review?.rows[index])) return;
       if (pdf && !pdfOpen && children) {
         pdf.toggle();
       }
@@ -770,11 +765,12 @@ export default function ImportPianoReview({
               return <td key={field} role="cell" data-label={label} />;
             }
             const value = contractStatus ? contractCondition(item, meta) : item[field] ?? '';
-            if (contractStatus && meta?.manualContract) {
+            if (field === 'condition' && (meta?.manualContract || meta?.manualCategory === 'PIANO')) {
               return (
                 <td key={field} role="cell" data-label={label}>
                   <select
                     aria-label={`${label}, dòng ${index + 1}`}
+                    aria-invalid={invalidFields.includes(field)}
                     value={value}
                     disabled={disabled}
                     onChange={event => onChange(editImportItem(draft, index, field, event.target.value))}
@@ -787,7 +783,7 @@ export default function ImportPianoReview({
               );
             }
             const invalid = active ? Boolean(parsed?.error) : invalidFields.includes(field);
-            if (isLockedQuantity(draft, item, field, meta)) {
+            if (isLockedQuantity(item, field, meta)) {
               return (
                 <td key={field} role="cell" data-label={label} className={invalid ? 'import-field-invalid' : undefined}>
                   <ReconciliationValue field={field} value={value} currency={draft.currency} />
@@ -1321,10 +1317,7 @@ export default function ImportPianoReview({
                   </select>
                 </label>
               )}
-              {('invoiceDate' in draft
-                ? [['Thêm dòng']]
-                : [['Thêm đàn', 'PIANO'], ['Thêm phụ kiện', 'ACCESSORY']]
-              ).map(([label, category]) => (
+              {[['Thêm đàn', 'PIANO'], ['Thêm phụ kiện', 'ACCESSORY']].map(([label, category]) => (
                 <button
                   key={label}
                   type="button"

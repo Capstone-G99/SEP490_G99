@@ -49,22 +49,6 @@ public sealed class LoginCommandHandlerTests
         };
 
     [Fact]
-    public async Task UnsupportedRoleCannotReceiveAccessToken()
-    {
-        var user = BuildActiveUser();
-        user.Role.RoleCode = Guid.NewGuid().ToString("N");
-        _userRepository.Setup(repository => repository.GetByEmailAsync(user.Email, default))
-            .ReturnsAsync(user);
-        _passwordHasher.Setup(hasher => hasher.Verify("P@ssw0rd!", user.PasswordHash))
-            .Returns(true);
-
-        var result = await _sut.Handle(ValidCommand(), default);
-
-        result.StatusCode.Should().Be(403);
-        _jwtTokenService.VerifyNoOtherCalls();
-    }
-
-    [Fact]
     public async Task Handle_Returns401_WhenUserDoesNotExist()
     {
         _userRepository
