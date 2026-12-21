@@ -1068,6 +1068,13 @@
   color: #3730a3;
   margin-block: 12px;
 }
+.import-pdf-progress {
+  border-inline-start: 4px solid #4f46e5;
+}
+.import-pdf-progress .import-ocr-loading-track {
+  height: 6px;
+  margin-top: 8px;
+}
 .import-ocr-loading-content {
   flex: 1 1 160px;
   min-width: 0;

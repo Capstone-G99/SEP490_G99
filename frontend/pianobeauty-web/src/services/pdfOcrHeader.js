@@ -17,6 +17,7 @@ function documentDate(text) {
   ];
   const named = text.match(/([A-Za-z]+)\s+(\d{1,2})\s*,?\s*(\d{4})/);
   const iso = text.match(/\b(\d{4})[-/](\d{1,2})[-/](\d{1,2})\b/);
+  const numeric = text.match(/\b(\d{1,2})[-/](\d{1,2})[-/](\d{4})\b/);
   let year, month, day;
   if (named) {
     year = Number(named[3]);
@@ -24,6 +25,8 @@ function documentDate(text) {
     day = Number(named[2]);
   } else if (iso) {
     [, year, month, day] = iso.map(Number);
+  } else if (numeric) {
+    [, day, month, year] = numeric.map(Number);
   } else {
     return '';
   }
@@ -41,7 +44,10 @@ function documentDate(text) {
 
 export function parseOcrHeader(lines) {
   const title = lines.findIndex((line) => /SALES\s+CONTRACT|COMMERCIAL\s+INVOICE/i.test(line));
+  const text = lines.join('\n');
+  const sellerLabel = /^(?:SELLER(?:\s+NAME)?|BÊN BÁN)[ \t]*[:.][ \t]*(\S[^\r\n]*)$/im;
   const sellerName =
+    text.match(sellerLabel)?.[1] ||
     lines
       .slice(0, title < 0 ? 4 : title)
       .find(
@@ -49,28 +55,39 @@ export function parseOcrHeader(lines) {
           /\b(?:INC\.?|LTD\.?|LIMITED|CORPORATION|COMPANY)\b/i.test(line) &&
           !/ADDRESS|TEL|FAX/i.test(line),
       ) || '';
-  const dateLine =
-    lines.find((line) => /\bDATE\s*[:.]/i.test(line) && !/DATE\s+OF\s+SHIPMENT/i.test(line)) || '';
-  const date = documentDate(dateLine.split(/\bDATE\s*[:.]/i)[1] || '');
-  const buyerIndex = lines.findIndex((line) => /\b(?:MESS[ER]*S|BUYER)\s*[:.]/i.test(line));
+  const dateLabel = /(?:\bDATE|NGÀY KÝ|NGÀY HÓA ĐƠN)\s*[:.]/i;
+  const dateIndex = lines.findIndex((line) => dateLabel.test(line));
+  const dateText = lines[dateIndex]?.split(dateLabel)[1]?.trim();
+  const date = dateIndex < 0 ? '' : documentDate(dateText || lines[dateIndex + 1] || '');
+  const numberLabel = /^(?:(?:(?:COMMERCIAL\s+INVOICE|SALES\s+CONTRACT|INVOICE|CONTRACT)\s+)?NO|SỐ HỢP ĐỒNG|SỐ HÓA ĐƠN)\s*(?:[.:]\s*)+/i;
+  const number = lines
+    .filter((line) => numberLabel.test(line.trim()))
+    .map((line) => line.trim().replace(numberLabel, '').match(/^[A-Za-z0-9_-]*\d[A-Za-z0-9_-]*/)?.[0])
+    .find(Boolean) || '';
+  const buyerLabel = /^(?:MESS[ER]*S|BUYER(?:\s+NAME)?|BÊN MUA)\s*[:.]\s*/i;
+  const buyerIndex = lines.findIndex((line) => buyerLabel.test(line.trim()));
   let buyerName = '';
   if (buyerIndex >= 0) {
-    buyerName = lines[buyerIndex].replace(/^.*?\b(?:MESS[ER]*S|BUYER)\s*[:.]\s*/i, '');
+    buyerName = lines[buyerIndex].trim().replace(buyerLabel, '');
     for (const line of lines.slice(buyerIndex + 1, buyerIndex + 4)) {
-      if (/ADDRESS|TEL|FAX|EMAIL|TAX|SHIPPED|TERMS|FROM|\bDATE\b/i.test(line) || /[:]/.test(line)) {
+      if (/ADDRESS|TEL|FAX|EMAIL|TAX|SHIPPED|TERMS|FROM|\bDATE\b|^\s*(?:\d|NO\.|(?:USED\s+)?INSTRUMENT|MAKER|MODEL|PRICE)/i.test(line) || line.includes(':')) {
         break;
       }
       buyerName += ' ' + line;
     }
   }
-  const text = lines.join('\n');
+  const buyerTaxCode =
+    text.match(/(?:\bTAX\s+(?:CODE|ID|NUMBER)|MÃ SỐ THUẾ)[ \t]*[:.][ \t]*['"]?(\d{8,}(?:-\d+)?)/i)?.[1] || '';
+  const currency = text.match(/^(?:CURRENCY|TIỀN TỆ)\s*[:.]\s*([A-Z]{3})\b/im)?.[1];
   const yen = /\b(?:JPY|YEN|JP\s*YEN|JAPANESE\s+YEN)\b|[¥￥]/i.test(text);
   const dollar = /\b(?:USD|US\s*DOLLARS?)\b|\$/i.test(text);
   return {
+    number,
     date,
     sellerName: sellerName.trim(),
     buyerName: buyerName.trim(),
-    currency: yen !== dollar ? (yen ? 'JPY' : 'USD') : '',
+    buyerTaxCode,
+    currency: currency?.toUpperCase() || (yen !== dollar ? (yen ? 'JPY' : 'USD') : ''),
     text,
   };
 }

@@ -1,6 +1,6 @@
 import { stripContainerTotal } from './containerDescription.js';
 import { readImportPdf } from './pdfImportReview.js';
-import { getImportItemTotals, pianoFields } from './importItemDraft.js';
+import { getImportItemTotals, pianoFields, readImportCondition } from './importItemDraft.js';
 import * as XLSX from 'xlsx';
 import * as pdfjsLib from 'pdfjs-dist';
 import pdfWorker from 'pdfjs-dist/build/pdf.worker.min.mjs?url';
@@ -218,6 +218,26 @@ export function getInvoiceReceivedQuantities(invoice, receipt) {
 const INVOICE_DATE_LABEL =
   /^(?:INVOICE\s+NO\.?\s*:\s*\S+\s+)?(?:INVOICE\s+)?(?:DATE|NGÀY HÓA ĐƠN)\s*[:;,\t]\s*/i;
 const INVOICE_DATE_CELL = /^(?:INVOICE\s+)?(?:DATE|NGÀY HÓA ĐƠN)\s*:?\s*$/i;
+
+function readTabularInvoiceHeader(cells, header) {
+  const first = cells.findIndex((cell) => String(cell ?? '').trim());
+  const label = String(cells[first] ?? '').trim();
+  const [key, inlineValue] = label.split(/\s*:\s*/, 2);
+  const fields = [
+    [/^(seller(?:\s+name)?|bên bán)$/i, 'sellerName'],
+    [/^(currency|tiền tệ)$/i, 'currency'],
+    [/^(buyer(?:\s+name)?|messers|bên mua)$/i, 'buyerName'],
+    [/^(tax (code|id|number)|mã số thuế)$/i, 'buyerTaxCode'],
+    [/^((contract|invoice) no\.?|số hợp đồng|số hóa đơn)$/i, 'importSourceNumber'],
+  ];
+  const field = fields.find(([pattern]) => pattern.test(key))?.[1];
+  if (!field) return false;
+  const value = inlineValue?.trim() || String(cells[first + 1] ?? '').trim();
+  if (!value) return true;
+  if (field === 'currency' && !/^[A-Z]{3}$/i.test(value)) return true;
+  header[field] = field === 'currency' ? value.toUpperCase() : value;
+  return true;
+}
 
 function parseInvoiceDate(value) {
   const text = String(value ?? '')
@@ -1937,11 +1957,13 @@ export const invoiceService = {
     const rows = XLSX.utils.sheet_to_json(sheet, { header: 1 });
 
     let invoiceDate = '';
+    const header = { sellerName: '', currency: '', importSourceNumber: '' };
     const items = [];
     rows.forEach((r, idx) => {
       if (!r?.length) {
         return;
       }
+      if (readTabularInvoiceHeader(r, header)) return;
       const dateIndex = r.findIndex(
         (cell) =>
           INVOICE_DATE_CELL.test(String(cell ?? '').trim()) ||
@@ -1996,7 +2018,7 @@ export const invoiceService = {
         year: r[6] ? Number(r[6]) : null,
         origin: String(r[7] || 'JPN').trim(),
         price: Number(r[8] || 0),
-        condition: 'Used',
+        condition: readImportCondition(String(r[9] || rawInst)),
       });
     });
 
@@ -2018,10 +2040,8 @@ export const invoiceService = {
         ? validateInvoiceFileName(file.name).contractNo
         : file.name.replace(/\.[^/.]+$/, ''),
       invoiceDate,
-      sellerName: 'EPCO INC.',
-      sellerAddress: '1-21-10, CHUO, YASHIO-CITY, SAITAMA, 340-0816 JAPAN',
+      ...header,
       totalUnits,
-      currency: 'JPY',
       totalAmount,
       items,
       createdAt: new Date().toISOString(),
@@ -2032,6 +2052,7 @@ export const invoiceService = {
   parseCsv(text, fileName = '') {
     const lines = text.split(/\r?\n/).filter((l) => l.trim().length > 0);
     let invoiceDate = '';
+    const header = { sellerName: '', currency: '', importSourceNumber: '' };
     const items = [];
     lines.forEach((l, idx) => {
       const line = l.trim();
@@ -2041,13 +2062,14 @@ export const invoiceService = {
         return;
       }
       const parts = l.split(/[,;\t]/).map((p) => p.trim());
+      if (readTabularInvoiceHeader(parts, header)) return;
       if (
         parts[1]?.toLowerCase() === 'maker' ||
         (idx === 0 && parts[2]?.toLowerCase().startsWith('model'))
       ) {
         return;
       }
-      if (parts.length < 3) {
+      if (parts.length < 3 || !parts.slice(0, 3).some(Boolean)) {
         return;
       }
       items.push({
@@ -2060,7 +2082,7 @@ export const invoiceService = {
         year: parts[5] ? Number(parts[5]) : null,
         origin: parts[6] || 'JPN',
         price: Number(parts[7] || 0),
-        condition: 'Used',
+        condition: readImportCondition(parts[8] || parts[0]),
       });
     });
 
@@ -2086,9 +2108,8 @@ export const invoiceService = {
           ? fileName.replace(/\.[^/.]+$/, '')
           : '',
       invoiceDate,
-      sellerName: 'EPCO INC.',
+      ...header,
       totalUnits,
-      currency: 'JPY',
       totalAmount,
       items,
       createdAt: new Date().toISOString(),

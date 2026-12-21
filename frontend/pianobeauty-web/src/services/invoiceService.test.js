@@ -443,7 +443,9 @@ test('manual PDF corrections target the selected row, survive normalization and 
   let draft = editImportItem(source, 1, 'serialNo', '52413');
   draft = editImportItem(draft, 1, 'quantity', 2);
   assert.equal(draft.totalAmount, 450);
-  assert.equal(draft.totalUnits, 3);
+  assert.equal(draft.items[1].category, 'ACCESSORY');
+  assert.equal(draft.items[1].quantity, 2);
+  assert.equal(draft.totalUnits, 1);
   assert.equal(draft.items[0], source.items[0]);
   assert.equal(source.items[1].serialNo, '00102');
   const result = invoiceService.reconcile(draft, source);

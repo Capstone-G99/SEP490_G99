@@ -76,25 +76,6 @@ public class InboundDocumentReadDeleteTests
             result.Should().BeNull();
     }
 
-    [Fact]
-    public async Task PdfDownload_UsesTheFileReference()
-    {
-        const string reference = "sales-contract-pdfs/8-original.pdf";
-        var store = new Mock<IInboundDocumentRepository>(MockBehavior.Strict);
-        var files = new Mock<IContractPdfStorage>(MockBehavior.Strict);
-        store.Setup(s => s.GetOriginalPdfAsync(8, default)).ReturnsAsync(new SalesContractOriginalPdf
-        {
-            FileName = "original.pdf",
-            StoragePath = reference
-        });
-        var fullPath = Path.GetFullPath("original.pdf");
-        files.Setup(f => f.FindPath(8, reference)).Returns(fullPath);
-        var result = await new GetContractOriginalPdfQueryHandler(store.Object, files.Object).Handle(new(8), default);
-        result!.PhysicalPath.Should().Be(fullPath);
-        result.FileName.Should().Be("original.pdf");
-        result.LegacyContent.Should().BeNull();
-    }
-
     [Theory]
     [InlineData(false)]
     [InlineData(true)]

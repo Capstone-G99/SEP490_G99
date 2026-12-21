@@ -1,5 +1,5 @@
 import { createContext, useContext, useEffect, useId, useState } from 'react';
-import { Columns2 } from 'lucide-react';
+import { Columns2, Loader2 } from 'lucide-react';
 import './ImportPdfPanel.css';
 
 const PdfControls = createContext(null);
@@ -11,6 +11,20 @@ export function useImportPdfSource() {
 export function ImportPdfSummary({ children, comparisonAvailable = true }) {
   const controls = useImportPdfSource();
   return controls?.open && comparisonAvailable ? null : children;
+}
+
+export function ImportPdfProgress({ children }) {
+  return (
+    <div className="invoice-ocr-loading import-pdf-progress" role="status">
+      <Loader2 className="invoice-ocr-spinner" size={26} aria-hidden="true" />
+      <div className="import-ocr-loading-content">
+        <strong>{children}</strong>
+        <div className="import-ocr-loading-track" aria-hidden="true">
+          <span />
+        </div>
+      </div>
+    </div>
+  );
 }
 
 export function ImportPdfToggle({ disabled }) {

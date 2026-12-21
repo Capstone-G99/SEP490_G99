@@ -1,11 +1,15 @@
 import { extractSalesContractPdfRows, parseSalesContractPdfRow } from './salesContractPdfText.js';
+import { parseOcrHeader } from './pdfOcrHeader.js';
 import {
   getImportItemCondition,
   getImportItemTotals,
+  isImportPiano,
   manualImportRequiredFields,
   markImportChanges,
+  normalizeDetectedImportItem,
   parseItemEdit,
   pianoFields,
+  readImportCondition,
 } from './importItemDraft.js';
 
 // Keep PDF page/row identities in a session-only sidecar. Business items retain
@@ -163,6 +167,10 @@ export async function readImportPdf(pdfjs, file, parseLines, onProgress, session
       total && draft.currency === (total[1] === '$' ? 'USD' : 'JPY')
         ? Number(total[2].replace(/,/g, ''))
         : null;
+    const firstPageLines = lines.filter((_, index) => origins[index].page === 1);
+    const { number, date, sellerName, currency, buyerName, buyerTaxCode } =
+      parseOcrHeader(firstPageLines);
+    const defaultItemCondition = readDocumentItemCondition(firstPageLines);
     return {
       ...draft,
       ...getImportItemTotals(draft.items),
@@ -171,6 +179,8 @@ export async function readImportPdf(pdfjs, file, parseLines, onProgress, session
         rows,
         nextId: rows.length + 1,
         manualHeader,
+        headerTextFields: { number, date, sellerName, currency, buyerName, buyerTaxCode },
+        defaultItemCondition,
         printedAmount,
         confirmOnSave: Boolean(session?.confirmOnSave),
       },
@@ -190,7 +200,7 @@ export async function readImportPdf(pdfjs, file, parseLines, onProgress, session
 
 export function invalidImportFields(item, row) {
   const manual = row?.method === 'manual';
-  const required = manual ? manualImportRequiredFields : ['usedInstrument'];
+  const required = manual && isImportPiano(item) ? manualImportRequiredFields : ['usedInstrument'];
   const fields = required.filter(
     (field) => parseItemEdit(field, String(item[field] ?? ''), manual).error,
   );
@@ -226,6 +236,83 @@ function pendingImportPages(draft) {
 
 export function hasUnconfirmedImportChanges(draft) {
   return Boolean(draft?.importChangesPending || pendingImportPages(draft).length);
+}
+
+export function importRecognitionError(draft) {
+  const invoice = 'invoiceNo' in draft;
+  const numberField = invoice ? 'invoiceNo' : 'contractNo';
+  const dateField = invoice ? 'invoiceDate' : 'contractDate';
+  const review = draft.pdfReview;
+  const headerFields = [
+    [numberField, 'number', invoice ? 'số hóa đơn hoặc số hợp đồng' : 'số hợp đồng'],
+    [dateField, 'date', invoice ? 'ngày hóa đơn' : 'ngày ký'],
+    ['sellerName', 'sellerName', 'bên bán'],
+    ['currency', 'currency', 'tiền tệ'],
+    ['buyerName', 'buyerName', 'bên mua'],
+    ['buyerTaxCode', 'buyerTaxCode', 'mã số thuế'],
+  ];
+  const hasRecognizedHeader = headerFields.some(([field, key]) => {
+    if (review?.headerTextFields) {
+      return Boolean(review.headerTextFields[key] || review.headerOcr?.[key]);
+    }
+    const value = key === 'number' && 'importSourceNumber' in draft
+      ? draft.importSourceNumber
+      : draft[field];
+    return Boolean(String(value ?? '').trim());
+  });
+  const missing = [];
+  if (!hasRecognizedHeader) {
+    missing.push(`toàn bộ thông tin phần đầu (${headerFields.map(([, , label]) => label).join(', ')})`);
+  }
+  if (!draft.items?.length) missing.push('danh sách hàng hóa');
+  if (!missing.length) return '';
+  const document = invoice ? 'Commercial Invoice' : 'Sales Contract';
+  return `Chưa nhận dạng được ${missing.join(' và ')}. Vui lòng kiểm tra lại file ${document}.`;
+}
+
+function readDocumentItemCondition(lines) {
+  const heading = lines.find(
+    (line) => /\b(?:NEW|USED)\s+INSTRUMENT\b/i.test(line) || /^(?:NEW|USED)(?:\s+PRICE)?$/i.test(line.trim()),
+  );
+  return readImportCondition(heading);
+}
+
+export async function requireRecognizedImport(draft, session, onProgress) {
+  let error = importRecognitionError(draft);
+  const pages = session?.autoOcr && error ? getAutomaticOcrPages(draft) : [];
+  if (pages.length) {
+    const { loadImportOcrCatalog, recognizeImportDocument } = await import('./pdfPageOcr.js');
+    const { brands, models } = await loadImportOcrCatalog();
+    const { signal } = session;
+    signal.throwIfAborted();
+    await recognizeImportDocument(session.file, {
+      session,
+      signal,
+      pageNumbers: pages,
+      brands,
+      models,
+      currency: draft.currency,
+      onPage: onProgress,
+      onResult(result) {
+        draft = mergeImportOcrPage(draft, result.page, result);
+      },
+    });
+    error = importRecognitionError(draft);
+  }
+  if (error) throw new Error(error);
+  const review = draft.pdfReview;
+  const conditionFromPdf = review &&
+    (review.defaultItemCondition || readDocumentItemCondition(review.headerOcr?.text?.split('\n') || []));
+  const items = draft.items.map((item) => normalizeDetectedImportItem(
+    item,
+    review ? readImportCondition(item.usedInstrument) || conditionFromPdf : item.condition,
+  ));
+  return {
+    ...draft,
+    items,
+    ...getImportItemTotals(items),
+    ...('condition' in draft && { condition: getImportItemCondition(items) }),
+  };
 }
 
 export function importReviewIssue(draft, { ignoreConfirmation = false } = {}) {
@@ -311,7 +398,7 @@ export function getImportRowNumbers(draft) {
 }
 
 export function withoutPdfReview(draft) {
-  const { pdfReview, importChangesPending, ...document } = draft;
+  const { pdfReview, importChangesPending, importSourceNumber, ...document } = draft;
   if (pdfReview?.rows.some((row) => row.method === 'manual')) {
     const numbers = getImportRowNumbers(draft);
     document.items = document.items.map((item, index) =>
@@ -338,6 +425,7 @@ export function changeImportRow(draft, number, removeIndex) {
       modelNo: '',
       serialNo: '',
       condition: '',
+      category: 'ACCESSORY',
       year: null,
       origin: '',
       quantity: null,
@@ -374,7 +462,7 @@ export function mergeImportOcrPage(draft, number, result) {
     const dateField = 'invoiceDate' in draft ? 'invoiceDate' : 'contractDate';
     const values = { ...result.header, [dateField]: result.header.date };
     const updates = {};
-    for (const field of [dateField, 'sellerName', 'buyerName', 'currency']) {
+    for (const field of [dateField, 'sellerName', 'buyerName', 'buyerTaxCode', 'currency']) {
       if (!draft[field] && values[field] && !draft.pdfReview.headerEdited?.[field]) {
         updates[field] = values[field];
       }
@@ -391,8 +479,13 @@ export function mergeImportOcrPage(draft, number, result) {
   const matched = new Set();
   const occurrences = new Map();
   let nextId = review.nextId;
+  const conditionFromPdf = review.defaultItemCondition ||
+    readDocumentItemCondition(review.headerOcr?.text?.split('\n') || []);
   for (const row of result.rows) {
-    const item = row.item;
+    const item = normalizeDetectedImportItem(
+      row.item,
+      readImportCondition(row.item.usedInstrument) || conditionFromPdf,
+    );
     const occurrence = occurrences.get(item.no) || 0;
     occurrences.set(item.no, occurrence + 1);
     const key = row.sourceRow != null ? 'row/' + row.sourceRow : item.no + '/' + occurrence;

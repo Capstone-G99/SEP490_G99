@@ -23,7 +23,7 @@ public sealed class CreateRoleCommandHandler : IRequestHandler<CreateRoleCommand
         CancellationToken cancellationToken)
     {
         var roleCode = request.Dto.RoleCode.Trim().ToUpperInvariant();
-        if (!Domain.RoleCodes.IsSupported(roleCode))
+        if (!Domain.RoleCodes.IsSupportedForManagement(roleCode))
         {
             return Result<RoleDto>.Failure("Mã vai trò không được hỗ trợ", 400);
         }
@@ -58,7 +58,7 @@ public sealed class CreateRoleCommandValidator : AbstractValidator<CreateRoleCom
         RuleFor(request => request.Dto.RoleCode)
             .NotEmpty().WithMessage("Role code không được để trống")
             .MaximumLength(50).WithMessage("Role code không được vượt quá 50 ký tự")
-            .Matches("^[A-Za-z0-9_-]+$").WithMessage("Role code chỉ được chứa chữ, số, gạch ngang hoặc gạch dưới");
+            .Matches(@"^\s*[A-Za-z0-9_-]+\s*$").WithMessage("Role code chỉ được chứa chữ, số, gạch ngang hoặc gạch dưới");
 
         RuleFor(request => request.Dto.RoleName)
             .NotEmpty().WithMessage("Tên role không được để trống")

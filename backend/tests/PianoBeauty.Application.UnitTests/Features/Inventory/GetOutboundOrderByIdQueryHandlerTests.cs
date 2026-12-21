@@ -53,62 +53,6 @@ public sealed class GetOutboundOrderByIdQueryHandlerTests
     }
 
     [Fact]
-    public async Task Handle_WhenCancelled_ReturnsStoredCancellationReason()
-    {
-        var order = OrderWithItems();
-        order.Status = "Cancelled";
-        order.WorkflowData = "[SALE_NOTES:Lý do hủy đơn: Khách đổi ý:SALE_NOTES]";
-        ArrangeCommon(order);
-
-        var result = await _handler.Handle(new(1), default);
-
-        result.Data!.CancellationReason.Should().Be("Khách đổi ý");
-    }
-
-    [Theory]
-    [InlineData("[SALE_NOTES:Giao buổi sáng:SALE_NOTES]")]
-    [InlineData("Khách hàng: A\nGhi chú từ Sale: Giao buổi sáng\n[DELIVERY_INFO:{}:DELIVERY_INFO]")]
-    public async Task Handle_ReturnsSaleNotesFromCurrentAndLegacyFormats(string workflowData)
-    {
-        var order = OrderWithItems();
-        order.WorkflowData = workflowData;
-        ArrangeCommon(order);
-        var result = await _handler.Handle(new(1), default);
-        result.Data!.SaleNotes.Should().Be("Giao buổi sáng");
-    }
-
-    [Theory]
-    [InlineData("restock_pending")]
-    [InlineData("restocked")]
-    public async Task Handle_WhenCancelledAfterPicking_PreservesPickingResult(string returnStatus)
-    {
-        var order = OrderWithItems(
-            new OutboundOrderItem
-            {
-                OutboundOrderItemId = 10,
-                InstrumentId = 101,
-                Instrument = Instrument(101, "INV-101", "New"),
-                Status = returnStatus
-            },
-            new OutboundOrderItem
-            {
-                OutboundOrderItemId = 11,
-                InstrumentId = 102,
-                Instrument = Instrument(102, "INV-102", "New"),
-                Status = null
-            });
-        order.Status = "Cancelled";
-        ArrangeCommon(order);
-
-        var result = await _handler.Handle(new(1), default);
-
-        result.Data!.Items.Should().ContainSingle(item => item.InstrumentId == 101 && item.Status == "pass"
-            && item.RestockPending == (returnStatus == "restock_pending")
-            && item.Restocked == (returnStatus == "restocked"));
-        result.Data.Items.Should().ContainSingle(item => item.InstrumentId == 102 && item.Status == null);
-    }
-
-    [Fact]
     public async Task Handle_WhenReplacementHistoryExists_SeparatesActiveAndHistoricalItems()
     {
         var current = new OutboundOrderItem

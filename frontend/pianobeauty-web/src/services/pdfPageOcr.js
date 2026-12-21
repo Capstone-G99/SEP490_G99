@@ -297,6 +297,19 @@ export function recognizeImportDocument(file, options) {
   return recognizePages(file, null, options);
 }
 
+export async function loadImportOcrCatalog() {
+  const { brandService, instrumentModelService } = await import('../api/masterDataService.js');
+  const [brands, models] = await Promise.allSettled([
+    brandService.getAll(),
+    instrumentModelService.getAll(),
+  ]);
+  return {
+    brands: brands.status === 'fulfilled' && Array.isArray(brands.value) ? brands.value : [],
+    models: models.status === 'fulfilled' && Array.isArray(models.value) ? models.value : [],
+    incomplete: brands.status === 'rejected' || models.status === 'rejected',
+  };
+}
+
 async function recognizePage(page, worker, PSM, pdfjs, dpi, options) {
   const canvas = document.createElement('canvas');
   try {

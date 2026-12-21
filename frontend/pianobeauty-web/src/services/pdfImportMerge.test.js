@@ -36,16 +36,21 @@ test('a new invoice row requires valid fields and page confirmation even when to
   const row = next.pdfReview.rows[1];
   assert.deepEqual(getImportRowNumbers(next), [undefined, 2]);
   assert.deepEqual(invalidImportFields(next.items[1], row), [
-    'maker', 'modelNo', 'usedInstrument', 'condition', 'serialNo', 'quantity', 'price',
+    'usedInstrument', 'quantity', 'price',
   ]);
-  assert.match(importReviewIssue(next), /Trang 1, dòng 2.*hãng, model, loại đàn, tình trạng, serial/);
-  next = editImportItem(next, 1, 'usedInstrument', 'BENCH');
+  assert.match(importReviewIssue(next), /Trang 1, dòng 2.*loại đàn, số lượng, đơn giá/);
+  next = editImportItem(next, 1, 'usedInstrument', 'UPRIGHT PIANO');
+  next = editImportItem(next, 1, 'quantity', 5);
+  assert.equal(next.items[1].category, 'ACCESSORY');
+  assert.equal(next.items[1].quantity, 5);
   next = editImportItem(next, 1, 'maker', 'YAMAHA');
-  next = editImportItem(next, 1, 'modelNo', 'BC-108');
+  next = editImportItem(next, 1, 'modelNo', 'U1');
   next = editImportItem(next, 1, 'condition', 'Used');
   next = editImportItem(next, 1, 'serialNo', '00102');
-  assert.deepEqual(invalidImportFields(next.items[1], row), ['quantity', 'price']);
-  next = editImportItem(next, 1, 'quantity', 1);
+  assert.deepEqual(invalidImportFields(next.items[1], row), ['price']);
+  assert.equal(next.items[1].category, 'PIANO');
+  next = editImportItem(next, 1, 'quantity', 9);
+  assert.equal(next.items[1].quantity, 1);
   assert.match(importReviewIssue(next), /kiểm tra đơn giá/);
   next = editImportItem(next, 1, 'price', 0);
   assert.match(importReviewIssue(next), /rà soát trang 1/);
@@ -55,6 +60,10 @@ test('a new invoice row requires valid fields and page confirmation even when to
   next = confirmImportChanges(next);
   assert.equal(importReviewIssue(next), '');
   assert.equal(withoutPdfReview(next).items[1].no, 2);
+  next = editImportItem(next, 1, 'condition', '');
+  next = editImportItem(next, 1, 'quantity', 3);
+  assert.equal(next.items[1].category, 'ACCESSORY');
+  assert.equal(next.items[1].quantity, 3);
 });
 
 test('editing a reviewed document requires confirmation again, including completed OCR pages', () => {

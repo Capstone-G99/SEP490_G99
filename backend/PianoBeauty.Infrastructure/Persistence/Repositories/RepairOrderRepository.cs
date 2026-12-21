@@ -1,3 +1,4 @@
+using System.Data;
 using Microsoft.EntityFrameworkCore;
 using PianoBeauty.Application.Common.Interfaces;
 using PianoBeauty.Domain.Entities;
@@ -146,6 +147,45 @@ public sealed class RepairOrderRepository : IRepairOrderRepository
             await tx.CommitAsync(cancellationToken);
         });
         return repairOrder;
+    }
+
+    public Task<bool> TryCancelPendingAsync(
+        RepairOrder repairOrder,
+        CancellationToken cancellationToken = default)
+    {
+        async Task<bool> CancelAsync()
+        {
+            var entry = _context.Entry(repairOrder);
+            await entry.ReloadAsync(cancellationToken);
+            if (entry.State == EntityState.Detached ||
+                !repairOrder.CanCancelBeforeWork() ||
+                repairOrder.Notes?.Contains("[AFTER_SALES_RETURN:", StringComparison.Ordinal) == true ||
+                await _context.OutboundOrderItems.AnyAsync(i => i.RepairOrderId == repairOrder.RepairOrderId, cancellationToken) ||
+                await _context.RepairMaterialAllocations.AnyAsync(
+                    a => a.RepairPart.RepairDetail.RepairOrderId == repairOrder.RepairOrderId &&
+                        (a.UsedQuantity == null || a.UsedQuantity > 0), cancellationToken))
+            {
+                return false;
+            }
+
+            repairOrder.Status = "CANCELLED";
+            await UpdateAsync(repairOrder, cancellationToken);
+            return true;
+        }
+
+        if (_context.Database.CurrentTransaction != null || !_context.Database.IsRelational())
+        {
+            return CancelAsync();
+        }
+
+        return _context.Database.CreateExecutionStrategy().ExecuteAsync(async () =>
+        {
+            await using var transaction = await _context.Database.BeginTransactionAsync(
+                IsolationLevel.Serializable, cancellationToken);
+            var cancelled = await CancelAsync();
+            await transaction.CommitAsync(cancellationToken);
+            return cancelled;
+        });
     }
 
     public async Task UpdateAsync(

@@ -205,7 +205,7 @@ public sealed class StockAdjustmentReviewCommandTests
 
     [Theory]
     [InlineData(true)] // UT-ADJ-026
-    [InlineData(false)] // UT-ADJ-035
+    [InlineData(false)]
     public async Task Review_RejectsAnonymousUserBeforeRepositoryAccess(bool approve)
     {
         _currentUser.SetupGet(u => u.IsAuthenticated).Returns(false);
@@ -247,6 +247,19 @@ public sealed class StockAdjustmentReviewCommandTests
         });
         var validation = new RejectStockAdjustmentCommandValidator().Validate(command);
         validation.Errors.Should().ContainSingle().Which.PropertyName.Should().Be("Dto.RejectionReason");
+    }
+
+    [Theory]
+    [InlineData(1000, true)] // UT-ADJ-035
+    [InlineData(1001, false)] // UT-ADJ-036
+    public void Reject_ReasonLengthBoundary(int length, bool expected)
+    {
+        var command = new RejectStockAdjustmentCommand(AdjustmentId, new()
+        {
+            RejectionReason = new string('a', length)
+        });
+
+        new RejectStockAdjustmentCommandValidator().Validate(command).IsValid.Should().Be(expected);
     }
 
     [Fact] // UT-ADJ-027, UT-INV-023

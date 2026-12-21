@@ -29,6 +29,43 @@ public partial class BusinessOperationsTests
     }
 
     [Theory]
+    [InlineData(false, 204, "CANCELLED", "Out-for-repair")] // UT-REP-003
+    [InlineData(true, 409, "PENDING", "Under-repair")] // UT-REP-002
+    public async Task DeletePendingRepairPreservesHistoryAndRejectsConsumedMaterials(
+        bool hasConsumedMaterials, int expectedCode, string expectedOrderStatus, string expectedInstrumentStatus)
+    {
+        await using var db = Database();
+        await SeedRepairInventory(db);
+        var order = await db.RepairOrders.SingleAsync();
+        order.Status = "PENDING";
+        order.Instrument.Status = "Under-repair";
+        if (hasConsumedMaterials)
+        {
+            db.RepairMaterialAllocations.Add(new RepairMaterialAllocation
+            {
+                RepairPartId = 1,
+                SparePartLotId = 2,
+                Quantity = 2,
+                UsedQuantity = 2,
+                UnitCost = 20
+            });
+        }
+        await Save(db);
+        db.ChangeTracker.Clear();
+
+        var handler = new DeleteRepairOrderCommandHandler(new RepairOrderRepository(db, new Actor(1)));
+        var result = await handler.Handle(new(1), default);
+
+        result.StatusCode.Should().Be(expectedCode);
+        db.ChangeTracker.Clear();
+        (await db.RepairOrders.SingleAsync()).Status.Should().Be(expectedOrderStatus);
+        (await db.Instruments.SingleAsync()).Status.Should().Be(expectedInstrumentStatus);
+        (await db.SpareParts.SingleAsync()).StockQuantity.Should().Be(7);
+        (await db.RepairParts.CountAsync()).Should().Be(1);
+        (await db.RepairMaterialAllocations.CountAsync()).Should().Be(hasConsumedMaterials ? 1 : 0);
+    }
+
+    [Theory]
     [InlineData("ELECTRIC UPRIGHT PIANO", "Digital Piano", "WORK_ELECTRIC", false)]
     [InlineData("Digital Piano CA93", "Electric Piano", "WORK_ELECTRIC", false)]
     [InlineData("AP200", "DIGITAL PIANO", "WORK_ELECTRIC", false)]

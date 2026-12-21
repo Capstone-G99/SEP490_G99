@@ -4,14 +4,14 @@ import ReconciliationItemCells, {
 } from './ReconciliationItemCells.jsx';
 import { stripContainerTotal } from '../../services/containerDescription.js';
 import usePdfPassword from './usePdfPassword.jsx';
-import { hasUnconfirmedImportChanges, importReviewIssue } from '../../services/pdfImportReview.js';
+import { hasUnconfirmedImportChanges, importReviewIssue, requireRecognizedImport } from '../../services/pdfImportReview.js';
 import ImportPianoReview, {
   ConfirmImportChangesButton,
   ImportReviewMessages,
   focusImportReview,
 } from './ImportPianoReview.jsx';
 import { useInvoiceImportSave } from './useInvoiceImportSave.js';
-import ImportPdfPanel, { ImportPdfToggle } from './ImportPdfPanel.jsx';
+import ImportPdfPanel, { ImportPdfProgress, ImportPdfToggle } from './ImportPdfPanel.jsx';
 import {
   importImageExtensions,
   isImportImage,
@@ -1284,23 +1284,24 @@ export function InvoiceManagement({
     }
 
     setImportLoading(true);
+    setPdfProgress('Đang đọc file…');
     try {
       let parsed,
-        documentPdf = null;
+        documentPdf = null,
+        session;
       const lowerName = file.name.toLowerCase();
       if (lowerName.endsWith('.pdf') || file.type === 'application/pdf' || isImportImage(file)) {
         documentPdf = await prepareImportPdf(file);
         if (version !== invoiceImportVersion.current) {
           return;
         }
-        const session = pdfPassword.create(documentPdf, { autoOcr: true, confirmOnSave: false });
+        session = pdfPassword.create(documentPdf, { autoOcr: true, confirmOnSave: false });
         parsed = await invoiceService.parsePdf(
           documentPdf,
           (page, count) => {
             if (version !== invoiceImportVersion.current) {
               return false;
             }
-            setSourcePdf(documentPdf);
             setPdfProgress(`Đang đọc trang ${page}/${count}`);
           },
           session,
@@ -1311,6 +1312,12 @@ export function InvoiceManagement({
       } else {
         parsed = await invoiceService.parseExcel(file);
       }
+      if (version !== invoiceImportVersion.current) {
+        return;
+      }
+      parsed = await requireRecognizedImport(parsed, session, (page, count) =>
+        setPdfProgress(`Đang nhận dạng trang ${page}/${count}`),
+      );
       if (version !== invoiceImportVersion.current) {
         return;
       }
@@ -1326,16 +1333,14 @@ export function InvoiceManagement({
       setSourcePdf(documentPdf);
       setImportPreview(parsed);
       setImportReconciliation(rec);
-      notify(
-        'success',
-        `Đã đọc file: ${file.name} với ${parsed.items?.length || 0} sản phẩm.`,
-      );
+      notify('success', `Đã đọc file: ${file.name} với ${parsed.items?.length || 0} sản phẩm.`);
     } catch (err) {
       if (err?.name === 'AbortError') {
         return;
       }
       console.error(err);
       if (version === invoiceImportVersion.current) {
+        pdfPassword.dispose();
         notify('error', 'Lỗi đọc file Invoice: ' + err.message);
       }
     } finally {
@@ -2891,11 +2896,7 @@ export function InvoiceManagement({
               file={sourcePdf}
               bodyClassName="inv-modal-body"
             >
-              {sourcePdf && !importPreview && (
-                <div>
-                  <ImportPdfToggle /> {importLoading && pdfProgress}
-                </div>
-              )}
+              {importLoading && <ImportPdfProgress>{pdfProgress}</ImportPdfProgress>}
               {/* Target Contract Selector */}
               <div
                 className="inv-import-target"

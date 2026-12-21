@@ -18,7 +18,7 @@ import {
 import { getCurrentUser } from '../../api/authStorage.js';
 import { stripContainerTotal } from '../../services/containerDescription.js';
 import usePdfPassword from './usePdfPassword.jsx';
-import { hasUnconfirmedImportChanges, importReviewIssue, withoutPdfReview } from '../../services/pdfImportReview.js';
+import { hasUnconfirmedImportChanges, importReviewIssue, requireRecognizedImport, withoutPdfReview } from '../../services/pdfImportReview.js';
 import ImportPianoReview, {
   ConfirmImportChangesButton,
   ImportHeaderField,
@@ -26,7 +26,7 @@ import ImportPianoReview, {
   focusImportReview,
 } from './ImportPianoReview.jsx';
 import { useInvoiceImportSave } from './useInvoiceImportSave.js';
-import ImportPdfPanel, { ImportPdfSummary, ImportPdfToggle } from './ImportPdfPanel.jsx';
+import ImportPdfPanel, { ImportPdfProgress, ImportPdfSummary, ImportPdfToggle } from './ImportPdfPanel.jsx';
 import { importImageExtensions, prepareImportPdf } from '../../services/importDocumentFile.js';
 import Pagination, { PaginationSummary } from '../common/Pagination';
 import { useState, useEffect, useMemo, useRef, Fragment } from 'react';
@@ -887,27 +887,32 @@ export default function SalesContractManagement({
     }
 
     setImportingContractId(contract.contractId);
+    setPdfProgress('Đang đọc file…');
+    let invoiceSession;
     try {
       const documentPdf = await prepareImportPdf(file);
       if (version !== invoiceImportVersion.current) {
         return;
       }
-      const invoiceSession = pdfPassword.create(documentPdf, {
+      invoiceSession = pdfPassword.create(documentPdf, {
         autoOcr: true,
         confirmOnSave: false,
       });
-      const parsed = await invoiceService.parsePdf(
+      const draft = await invoiceService.parsePdf(
         documentPdf,
         (page, count) => {
           if (version !== invoiceImportVersion.current) {
             return false;
           }
-          setInvoiceModalContract(contract);
-          setInvoiceModalPreview(null);
-          setInvoiceSource(documentPdf);
           setPdfProgress(`Đang đọc trang ${page}/${count}`);
         },
         invoiceSession,
+      );
+      if (version !== invoiceImportVersion.current) {
+        return;
+      }
+      const parsed = await requireRecognizedImport(draft, invoiceSession, (page, count) =>
+        setPdfProgress(`Đang nhận dạng trang ${page}/${count}`),
       );
       if (version !== invoiceImportVersion.current) {
         return;
@@ -933,6 +938,9 @@ export default function SalesContractManagement({
       }
       if (version !== invoiceImportVersion.current) {
         return;
+      }
+      if (invoiceSession && invoiceSession === pdfPassword.session.current) {
+        pdfPassword.dispose();
       }
       console.error('Lỗi khi import file Invoice:', err);
       notify('error', 'Lỗi đọc / import file Invoice: ' + (err.message || err));
@@ -1868,6 +1876,10 @@ export default function SalesContractManagement({
   // ================= IMPORT HANDLING =================
   const closeContractImport = () => {
     contractImportVersion.current++;
+    if (pdfSession.current && pdfSession.current === pdfPassword.session.current) {
+      pdfPassword.dispose();
+    }
+    pdfSession.current = null;
     setImportLoading(false);
     setImportPreview(null);
     setOriginalContractPdf(null);
@@ -1898,6 +1910,7 @@ export default function SalesContractManagement({
     setImportError('');
 
     setImportLoading(true);
+    setPdfProgress('Đang đọc file…');
     try {
       const documentPdf = await prepareImportPdf(file);
       if (version !== contractImportVersion.current) {
@@ -1905,16 +1918,21 @@ export default function SalesContractManagement({
       }
       const session = pdfPassword.create(documentPdf);
       pdfSession.current = session;
-      const parsed = await salesContractService.parsePdf(
+      const draft = await salesContractService.parsePdf(
         documentPdf,
         (page, count) => {
           if (version !== contractImportVersion.current) {
             return false;
           }
-          setOriginalContractPdf(documentPdf);
           setPdfProgress(`Đang đọc trang ${page}/${count}`);
         },
         session,
+      );
+      if (version !== contractImportVersion.current) {
+        return;
+      }
+      const parsed = await requireRecognizedImport(draft, session, (page, count) =>
+        setPdfProgress(`Đang nhận dạng trang ${page}/${count}`),
       );
       if (version !== contractImportVersion.current) {
         return;
@@ -1986,6 +2004,10 @@ export default function SalesContractManagement({
       if (version !== contractImportVersion.current) {
         return;
       }
+      if (pdfSession.current && pdfSession.current === pdfPassword.session.current) {
+        pdfPassword.dispose();
+      }
+      pdfSession.current = null;
       setImportError(err.message);
       console.error(err);
       notify('error', 'Lỗi đọc file: ' + (err.message || 'Định dạng file không hợp lệ.'));
@@ -3129,9 +3151,9 @@ export default function SalesContractManagement({
             </div>
 
             <ImportPdfPanel file={originalContractPdf} bodyClassName="sc-modal-body">
-              {originalContractPdf && !importPreview && <div><ImportPdfToggle /> {importLoading && pdfProgress}</div>}
+              {importLoading && <ImportPdfProgress>{pdfProgress}</ImportPdfProgress>}
               {importError && (
-                <div style={{
+                <div role="alert" style={{
                   marginBottom: "16px",
                   padding: "12px 16px",
                   borderRadius: "8px",
@@ -5234,7 +5256,9 @@ export default function SalesContractManagement({
                   <span className="sc-rec-meta-v" style={{ color: "#166534", fontWeight: 700, fontSize: "13.5px" }}>¥{Number(invoiceModalContract.totalAmount || 0).toLocaleString()} JPY</span>
                 </div>
               </div>
-              {invoiceSource && !invoiceModalPreview && <p role="status">{pdfProgress}</p>}
+              {importingContractId === invoiceModalContract.contractId && (
+                <ImportPdfProgress>{pdfProgress}</ImportPdfProgress>
+              )}
 
 
 

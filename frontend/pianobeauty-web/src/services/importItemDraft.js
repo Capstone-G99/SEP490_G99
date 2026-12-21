@@ -14,7 +14,6 @@ export const manualImportRequiredFields = [
   'maker',
   'modelNo',
   'usedInstrument',
-  'condition',
   'serialNo',
 ];
 
@@ -41,13 +40,33 @@ export function parseItemEdit(field, input, manual = false) {
     }
     return { value: Number(text) };
   }
-  if (field === 'condition' && manual && text !== 'Used' && text !== 'New') {
-    return { error: 'Chọn tình trạng đàn.' };
-  }
   if (!text && (field === 'usedInstrument' || (manual && manualImportRequiredFields.includes(field)))) {
     return { error: `Nhập ${pianoFields[field].toLowerCase()}.` };
   }
   return { value: text };
+}
+
+export function isImportPiano(item) {
+  return item.condition === 'New' || item.condition === 'Used';
+}
+
+export function normalizeImportItem(item) {
+  return isImportPiano(item)
+    ? { ...item, category: 'PIANO', quantity: 1 }
+    : { ...item, category: 'ACCESSORY', condition: '' };
+}
+
+export function readImportCondition(text) {
+  if (/\bNEW\b|mới/i.test(text)) return 'New';
+  if (/\bUSED\b|cũ/i.test(text)) return 'Used';
+  return '';
+}
+
+export function normalizeDetectedImportItem(item, condition) {
+  const selected = detectItemCategory({ ...item, category: undefined, quantity: 1, qty: 1 }) === 'PIANO'
+    ? condition ?? item.condition
+    : '';
+  return normalizeImportItem({ ...item, condition: selected });
 }
 
 export function getImportItemTotals(items) {
@@ -56,7 +75,9 @@ export function getImportItemTotals(items) {
   const totalAmount = items.reduce((sum, it) => sum + Number(it.price || 0) * quantity(it), 0);
   const totalUnits = items.reduce(
     (sum, it) =>
-      /bench|ghế|phụ kiện|accessory/i.test(it.usedInstrument) ? sum : sum + quantity(it),
+      (it.category ? it.category === 'PIANO' : !/bench|ghế|phụ kiện|accessory/i.test(it.usedInstrument))
+        ? sum + quantity(it)
+        : sum,
     0,
   );
   return {
@@ -79,13 +100,13 @@ export function markImportChanges(draft, pageNumber) {
 }
 
 export function getImportItemCondition(items) {
-  const conditions = new Set(items.map((item) => item.condition || 'Used'));
+  const conditions = new Set(items.filter(isImportPiano).map((item) => item.condition));
   return conditions.size > 1 ? 'Mixed' : conditions.values().next().value ?? 'Used';
 }
 
 export function editImportItem(draft, index, field, value) {
   const items = draft.items.map((item, i) =>
-    i === index ? { ...item, [field]: value, manuallyReviewed: true } : item,
+    i === index ? normalizeImportItem({ ...item, [field]: value, manuallyReviewed: true }) : item,
   );
   const next = { ...draft, items, ...getImportItemTotals(items) };
   const rows = draft.pdfReview?.rows;
@@ -97,3 +118,4 @@ export function editImportItem(draft, index, field, value) {
   }
   return markImportChanges(next, rows?.[index]?.page);
 }
+import { detectItemCategory } from './contractItemCategory.js';

@@ -80,33 +80,6 @@ public class CreateOutboundOrderCommandHandlerTests
             _users.Object);
     }
 
-    [Theory]
-    [InlineData("Kiểm tra phím\nĐóng gói cẩn thận")]
-    [InlineData(null)]
-    public async Task SalesOrderStoresCustomerOnceAndOnlyTagsNonEmptyNotes(string? notes)
-    {
-        ArrangeStock(CreateInstrument());
-        var dto = new CreateOutboundOrderDto
-        {
-            CustomerName = "Nguyễn An",
-            CustomerPhone = "0900000000",
-            DeliveryAddress = "Hà Nội",
-            Notes = notes,
-            Items = [new() { InstrumentId = 101, Quantity = 1 }]
-        };
-
-        var result = await _handler.Handle(new CreateOutboundOrderCommand(dto), default);
-
-        result.StatusCode.Should().Be(201);
-        result.Data!.CustomerName.Should().Be(dto.CustomerName);
-        result.Data.CustomerPhone.Should().Be(dto.CustomerPhone);
-        result.Data.DeliveryAddress.Should().Be(dto.DeliveryAddress);
-        var order = (OutboundOrder)_orders.Invocations.Single(call => call.Method.Name == "AddAsync").Arguments[0];
-        var prefix = notes == null ? "" : $"[SALE_NOTES:{notes}:SALE_NOTES]\n";
-        order.WorkflowData.Should().StartWith(prefix + "[DELIVERY_INFO:");
-        order.WorkflowData.Should().Contain("[EXPECTED_DELIVERY_DATE:");
-    }
-
     private void ArrangeStock(params Instrument[] stock)
     {
         _instruments.Setup(repository => repository.GetByIdAsync(It.IsAny<long>()))

@@ -7,19 +7,43 @@ namespace PianoBeauty.Application.UnitTests.Features.Repairs;
 public class DeleteRepairOrderTests
 {
     [Theory]
-    [InlineData(null, 404)] // UsedRepair UTC040
-    [InlineData("COMPLETED", 409)] // UsedRepair UTC041
-    [InlineData("PENDING", 409)] // UsedRepair UTC042
-    public async Task Delete_PreservesRepairHistory(string? status, int code)
+    [InlineData(null, false, false, 404)] // UT-REP-001
+    [InlineData("COMPLETED", true, false, 409)] // UT-REP-002
+    public async Task Delete_RejectsMissingOrIneligibleRepair(string? status, bool started, bool materialsIssued, int code)
     {
+        var id = status is null ? 999 : 1;
         var repository = new Mock<IRepairOrderRepository>(MockBehavior.Strict);
-        repository.Setup(r => r.GetByIdAsync(1, default))
-            .ReturnsAsync(status == null ? null : new RepairOrder { RepairOrderId = 1, Status = status });
-        var result = await new DeleteRepairOrderCommandHandler(repository.Object).Handle(new(1), default);
+        repository.Setup(r => r.GetByIdAsync(id, default)).ReturnsAsync(status is null ? null : new RepairOrder
+        {
+            RepairOrderId = id,
+            Status = status,
+            StartDate = started ? new DateTime(2026, 12, 15) : null,
+            IsMaterialsIssued = materialsIssued
+        });
+
+        var result = await new DeleteRepairOrderCommandHandler(repository.Object).Handle(new(id), default);
+
+        result.IsSuccess.Should().BeFalse();
         result.StatusCode.Should().Be(code);
-        if (status != null)
-            result.Error.Should().Contain("dữ liệu lịch sử");
-        repository.Verify(r => r.GetByIdAsync(1, default), Times.Once);
+        repository.Verify(r => r.GetByIdAsync(id, default), Times.Once);
         repository.VerifyNoOtherCalls();
+    }
+
+    [Theory]
+    [InlineData(true, 204)] // UT-REP-003
+    public async Task Delete_CancelsPendingRepairOnlyWhenRepositoryConfirmsEligibility(bool cancelled, int code)
+    {
+        using var cancellation = new CancellationTokenSource();
+        var ct = cancellation.Token;
+        var order = new RepairOrder { RepairOrderId = 1, Status = "PENDING" };
+        var repository = new Mock<IRepairOrderRepository>(MockBehavior.Strict);
+        repository.Setup(r => r.GetByIdAsync(1, ct)).ReturnsAsync(order);
+        repository.Setup(r => r.TryCancelPendingAsync(order, ct)).ReturnsAsync(cancelled);
+
+        var result = await new DeleteRepairOrderCommandHandler(repository.Object).Handle(new(1), ct);
+
+        result.IsSuccess.Should().Be(cancelled);
+        result.StatusCode.Should().Be(code);
+        repository.Verify(r => r.TryCancelPendingAsync(order, ct), Times.Once);
     }
 }

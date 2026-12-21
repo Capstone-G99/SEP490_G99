@@ -1,5 +1,6 @@
 // The modal owns this handle. OCR borrows the same document as native extraction.
 export function createPdfSession(file, { onPassword, autoOcr = true, confirmOnSave = true } = {}) {
+  const controller = new AbortController();
   let task,
     closed = false,
     cancel;
@@ -11,6 +12,7 @@ export function createPdfSession(file, { onPassword, autoOcr = true, confirmOnSa
     file,
     autoOcr,
     confirmOnSave,
+    signal: controller.signal,
     get isClosed() {
       return closed;
     },
@@ -43,6 +45,7 @@ export function createPdfSession(file, { onPassword, autoOcr = true, confirmOnSa
         return;
       }
       closed = true;
+      controller.abort();
       cancel();
       return task?.destroy?.();
     },

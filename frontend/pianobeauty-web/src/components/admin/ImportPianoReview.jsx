@@ -6,7 +6,7 @@ import { flushSync } from 'react-dom';
 import { useImportPdfSource } from './ImportPdfPanel.jsx';
 import { ImportPdfBand, ImportPdfPage, useImportPdfDocument } from './ImportPdfViewer.jsx';
 import { getPdfComparisonBands } from '../../services/pdfComparisonBands.js';
-import { editImportItem, markImportChanges, parseItemEdit, pianoFields } from '../../services/importItemDraft.js';
+import { editImportItem, isImportPiano, markImportChanges, parseItemEdit, pianoFields } from '../../services/importItemDraft.js';
 import {
   changeImportRow,
   confirmImportChanges,
@@ -401,21 +401,9 @@ export default function ImportPianoReview({
           ? recoveredPdf.session.current
           : recoveredPdf.create(file);
     try {
-      const { recognizeImportDocument } = await import('../../services/pdfPageOcr.js');
-      const { brandService, instrumentModelService } =
-        await import('../../api/masterDataService.js');
-      const catalog = await Promise.allSettled([
-        brandService.getAll(),
-        instrumentModelService.getAll(),
-      ]);
-      const brands =
-        catalog[0].status === 'fulfilled' && Array.isArray(catalog[0].value)
-          ? catalog[0].value
-          : [];
-      const models =
-        catalog[1].status === 'fulfilled' && Array.isArray(catalog[1].value)
-          ? catalog[1].value
-          : [];
+      const { loadImportOcrCatalog, recognizeImportDocument } =
+        await import('../../services/pdfPageOcr.js');
+      const { brands, models, incomplete } = await loadImportOcrCatalog();
       controller.signal.throwIfAborted();
       await recognizeImportDocument(file, {
         session: ocrSession,
@@ -437,7 +425,7 @@ export default function ImportPianoReview({
       });
       if (!controller.signal.aborted) {
         setMessage(
-          catalog.some((result) => result.status === 'rejected')
+          incomplete
             ? 'Đã xử lý OCR. Chưa tải đủ danh mục để gợi ý model. Kiểm tra từng trang trước khi lưu.'
             : 'Đã xử lý xong. Kiểm tra từng trang trước khi lưu.',
         );
@@ -461,7 +449,7 @@ export default function ImportPianoReview({
   const parsed = edit && parseItemEdit(
     edit.field,
     edit.text,
-    review?.rows[edit.index]?.method === 'manual',
+    review?.rows[edit.index]?.method === 'manual' && isImportPiano(draft.items[edit.index]),
   );
   useEffect(() => {
     onInvalid(Boolean(running || (editable && parsed?.error)));
@@ -558,7 +546,7 @@ export default function ImportPianoReview({
       10;
     const display = (field, value) => {
       if (field === 'condition') {
-        return value === 'New' ? 'Đàn mới' : 'Đàn cũ';
+        return value === 'New' ? 'Đàn mới' : value === 'Used' ? 'Đàn cũ' : 'Phụ kiện';
       }
       if (field === 'price' && value != null && String(value).trim()) {
         return `${draft.currency === 'JPY' ? '¥' : draft.currency === 'USD' ? '$' : draft.currency + ' '}${Number(value).toLocaleString()}`;
@@ -778,13 +766,13 @@ export default function ImportPianoReview({
                 data-label={label}
                 className={invalid ? 'import-field-invalid' : undefined}
               >
-                {active ? (
+                {field === 'quantity' && isImportPiano(item) ? (
+                  <ReconciliationValue field={field} value={item.quantity} />
+                ) : active ? (
                   <>
                     {field === 'condition' ? (
                       <select {...control}>
-                        {meta?.method === 'manual' && (
-                          <option value="" disabled>Chọn tình trạng</option>
-                        )}
+                        <option value="">Phụ kiện</option>
                         <option value="Used">Đàn cũ</option>
                         <option value="New">Đàn mới</option>
                       </select>
@@ -812,7 +800,7 @@ export default function ImportPianoReview({
                       setEdit({ index, field, text: String(value) });
                     }}
                   >
-                    {invalid && !String(value).trim() ? 'Cần nhập' : (
+                    {field === 'condition' && !isImportPiano(item) ? 'Phụ kiện' : invalid && !String(value).trim() ? 'Cần nhập' : (
                       <ReconciliationValue field={field} value={value} currency={draft.currency} />
                     )}
                   </button>

@@ -248,7 +248,9 @@ export const salesContractService = {
             ...it,
             modelNo,
             serialNo,
-            condition: it.condition || (/new|mới/i.test(it.usedInstrument || '') ? 'New' : 'Used'),
+            condition: it.category === 'ACCESSORY'
+              ? ''
+              : it.condition || (/new|mới/i.test(it.usedInstrument || '') ? 'New' : 'Used'),
           };
         });
 
@@ -457,9 +459,12 @@ export const salesContractService = {
     const mappedItems = items.map((it, idx) => ({
       no: idx + 1,
       isPiano: detectItemCategory(it) === 'PIANO',
+      ...(it.category && { category: it.category }),
       ...(it.manuallyReviewed && { manuallyReviewed: true }),
       usedInstrument: it.usedInstrument || 'UPRIGHT PIANO',
-      condition: it.condition || (/new|mới/i.test(it.usedInstrument || '') ? 'New' : 'Used'),
+      condition: it.category === 'ACCESSORY'
+        ? ''
+        : it.condition || (/new|mới/i.test(it.usedInstrument || '') ? 'New' : 'Used'),
       maker: (it.maker || '').trim(),
       modelNo: (it.modelNo || '').trim(),
       serialNo: String(it.serialNo || it.serial || '').trim(),

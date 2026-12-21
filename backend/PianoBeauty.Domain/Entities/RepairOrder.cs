@@ -25,6 +25,10 @@ namespace PianoBeauty.Domain.Entities
         public RepairAssignmentItem? AssignmentItem { get; set; }
 
         public static readonly string[] ClosedStatuses = ["COMPLETED", "CANCELLED", "REJECTED", "UNREPAIRABLE"];
+        public bool CanCancelBeforeWork() =>
+            Status == "PENDING" && StartDate is null && CompletionDate is null &&
+            !IsMaterialsIssued && MaterialsIssuedAt is null;
+
         public bool IsUnassigned()
         {
             return AssignmentItem?.Assignment?.UnassignedAt != null && !ClosedStatuses.Contains(Status);
