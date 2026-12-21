@@ -1,7 +1,24 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { parseOcrHeader } from './pdfOcrHeader.js';
+import { documentDate, parseOcrHeader } from './pdfOcrHeader.js';
 import { mergeImportOcrPage } from './pdfImportReview.js';
+
+test('contract date picker preserves the calendar day', () => {
+  for (const input of ['September 4, 2026', '2026-09-04', '2026-09-04T00:00:00+07:00']) {
+    assert.equal(documentDate(input), '2026-09-04');
+  }
+  assert.equal(documentDate('February 30, 2026'), '');
+});
+
+test('contract 200007 ignores OCR strokes between month and day', () => {
+  const header = parseOcrHeader([
+    'JRA NO: ses 200007 io eapestiace 11 DATE: | September I 11 15, 2026',
+    'FROM: YOKOHAMA DATE OF SHIPMENT: October 2026',
+  ]);
+  assert.equal(header.date, '2026-09-15');
+  assert.equal(parseOcrHeader(['DATE: September 11, 2026']).date, '2026-09-11');
+  assert.equal(parseOcrHeader(['DATE: September I 11 31, 2026']).date, '');
+});
 
 test('header reads seller, wrapped buyer, document date and currency from image text', () => {
   const result = parseOcrHeader([

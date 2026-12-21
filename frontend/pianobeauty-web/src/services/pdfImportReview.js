@@ -2,6 +2,7 @@ import { extractSalesContractPdfRows, parseSalesContractPdfRow } from './salesCo
 import {
   getImportItemCondition,
   getImportItemTotals,
+  contractCondition,
   manualImportRequiredFields,
   markImportChanges,
   parseItemEdit,
@@ -190,19 +191,19 @@ export async function readImportPdf(pdfjs, file, parseLines, onProgress, session
 
 export function invalidImportFields(item, row) {
   const manual = row?.method === 'manual';
-  const required = manual ? manualImportRequiredFields : ['usedInstrument'];
+  const optional = row?.manualContract && !contractCondition(item, row);
+  let required = manual ? manualImportRequiredFields : ['usedInstrument'];
+  if (row?.manualContract) {
+    required = optional ? [] : required.filter(field => field !== 'condition');
+  }
   const fields = required.filter(
     (field) => parseItemEdit(field, String(item[field] ?? ''), manual).error,
   );
   if (!Number.isSafeInteger(Number(item.quantity)) || Number(item.quantity) < 1) {
     fields.push('quantity');
   }
-  if (
-    item.price == null ||
-    String(item.price).trim() === '' ||
-    !Number.isFinite(Number(item.price)) ||
-    Number(item.price) < 0
-  ) {
+  const blankPrice = String(item.price ?? '').trim() === '';
+  if (blankPrice ? !optional : !Number.isFinite(Number(item.price)) || Number(item.price) < 0) {
     fields.push('price');
   }
   return fields;
@@ -321,7 +322,7 @@ export function withoutPdfReview(draft) {
   return document;
 }
 
-export function changeImportRow(draft, number, removeIndex) {
+export function changeImportRow(draft, number, removeIndex, category) {
   const isAdding = removeIndex == null;
   const isDiscardingAddition = !isAdding && draft.pdfReview.rows[removeIndex].pendingAddition;
   const next = isAdding || isDiscardingAddition ? draft : markImportChanges(draft, number);
@@ -331,8 +332,13 @@ export function changeImportRow(draft, number, removeIndex) {
   if (isAdding) {
     const after = rows.findIndex((row) => row.page > number);
     const index = after < 0 ? rows.length : after;
-    rows.splice(index, 0, { page: number, id: review.nextId, method: 'manual', pendingAddition: true });
+    rows.splice(index, 0, {
+      page: number, id: review.nextId, method: 'manual', pendingAddition: true,
+      manualContract: !('invoiceDate' in draft),
+      ...(category && { manualCategory: category }),
+    });
     items.splice(index, 0, {
+      ...(category && { category }),
       usedInstrument: '',
       maker: '',
       modelNo: '',
@@ -340,7 +346,7 @@ export function changeImportRow(draft, number, removeIndex) {
       condition: '',
       year: null,
       origin: '',
-      quantity: null,
+      quantity: 'invoiceDate' in draft ? null : 1,
       price: null,
       manuallyReviewed: true,
     });

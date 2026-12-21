@@ -2309,7 +2309,7 @@ export default function SalesContractManagement({
       const contractItems = selectedContract.items || [];
       // Map contract items to batchItems
       const mappedBatchItems = contractItems.map((item) => {
-        const isBench = /bench|ghế|phụ kiện/i.test(item.usedInstrument || '');
+        const isBench = item.category === 'ACCESSORY' || /bench|ghế|phụ kiện/i.test(item.usedInstrument || '');
         return {
           isSparePart: isBench,
           instrumentName: `${item.maker || ''} ${item.modelNo || ''}`.trim() || item.usedInstrument,

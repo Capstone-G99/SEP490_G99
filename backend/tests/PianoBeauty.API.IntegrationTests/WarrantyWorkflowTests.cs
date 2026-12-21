@@ -22,7 +22,7 @@ public partial class BusinessOperationsTests
         var instrument = dispatch.OutboundOrder.Items.Single().Instrument;
         instrument.WarrantyExpirationDate = DateOnly.FromDateTime(DateTime.UtcNow.AddDays(2));
         db.SpareParts.Add(new SparePart { SparePartId = 22, PartCode = "W-22", PartName = "Dây đàn", Unit = "Cái", StockQuantity = 5 });
-        db.SparePartLots.Add(new SparePartLot { SparePartLotId = 22, SparePartId = 22, ContainerName = "Lô", ReceivedQuantity = 5, RemainingQuantity = 5 });
+        db.SparePartLots.Add(new SparePartLot { SparePartLotId = 22, SparePartId = 22, LocationId = 2, ContainerName = "Lô", ReceivedQuantity = 5, RemainingQuantity = 5 });
         await Save(db);
         var sale = As(DispatchControllerFactory.Create(db, new Actor(1)), "SALE_STAFF");
         (await sale.CreateWarranty(id, new(0, instrument.InstrumentId, 1, "Hỏng dây"), default)).Should().BeOfType<OkObjectResult>();
@@ -40,6 +40,12 @@ public partial class BusinessOperationsTests
             .SingleAsync();
         issue.WarrantyRepairTicketId.Should().Be(requestId);
         issue.Source.Should().Be(SparePartIssue.Warranty);
+        var warehouse = new PianoBeauty.Infrastructure.Persistence.Repositories.WarehouseLocationRepository(db);
+        var withdrawal = (await warehouse.GetPartStockAsync([2])).Single(b => b.SparePartLotId == 22).Withdrawals.Single();
+        withdrawal.WarrantySlipCode.Should().Be(issue.SlipCode);
+        withdrawal.Quantity.Should().Be(2);
+        withdrawal.UsedQuantity.Should().Be(2);
+        withdrawal.IssuedAt.Should().Be(issue.IssuedAt!.Value);
         issue.Items.Single().Allocations.Single().UsedQuantity.Should().Be(2);
         DispatchOrderCompletionPolicy.ReadSection(dispatch.OutboundOrder.WorkflowData, "WARRANTY").Should().BeNull();
         (await technician.ReportWarranty(id, requestId, new(2, "Repaired", [new(22, 2)]), default)).Should().BeOfType<ConflictObjectResult>();

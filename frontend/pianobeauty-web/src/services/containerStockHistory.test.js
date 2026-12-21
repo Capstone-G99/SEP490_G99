@@ -3,6 +3,51 @@ import assert from 'node:assert/strict';
 import { containerStockHistory } from './containerStockHistory.js';
 
 const base = { receivedQuantity: 77, quantity: 0, unit: 'cái' };
+test('on-site issues count as held until reported and only actual returns restore stock', () => {
+  const issue = { onSiteSlipCode: 'XK-LK-DSP-10', quantity: 2, issuedAt: '2026-12-21T14:54:04Z' };
+  const history = (quantity, usage) => containerStockHistory({
+    receivedQuantity: 100, quantity,
+    withdrawals: [{ quantity: 23, returnedQuantity: 15, usedQuantity: 8 }, { ...issue, ...usage }],
+  });
+  const pending = history(90, {});
+  assert.equal(pending.totalPicked, 25);
+  assert.equal(pending.pendingQty, 2);
+  assert.equal(pending.consumedQty, 8);
+  assert.equal(pending.unexplainedDelta, 0);
+  assert.ok(pending.events.some(e => e.description.includes(issue.onSiteSlipCode)));
+  const results = h => h.events.filter(e => e.kind === 'return' && e.description.includes(issue.onSiteSlipCode));
+  const reported = history(90, { usedQuantity: 1, status: 'Issued' });
+  assert.equal(results(reported).length, 0);
+  assert.equal(results(history(90, { usedQuantity: 2, status: 'Issued' })).length, 0);
+  assert.equal(results(history(90, { usedQuantity: 2, status: 'Closed' })).length, 1);
+  assert.equal(reported.pendingQty, 0);
+  assert.equal(reported.totalReturned, 15);
+  const returnedAt = '2026-12-21T15:04:00Z';
+  const returned = history(91, { usedQuantity: 1, returnedQuantity: 1, status: 'Closed', returnedAt });
+  assert.deepEqual(results(returned).map(e => e.date), [returnedAt]);
+  assert.equal(returned.totalReturned, 16);
+  assert.equal(returned.unexplainedDelta, 0);
+});
+test('warranty report accounts for two parts in the issuing box exactly once', () => {
+  const issuedAt = '2026-12-21T16:10:00Z';
+  const history = containerStockHistory({
+    receivedQuantity: 100, quantity: 90,
+    withdrawals: [
+      { quantity: 17, returnedQuantity: 9, usedQuantity: 8 },
+      { warrantySlipCode: 'XK-BH-123', quantity: 2, usedQuantity: 2, issuedAt },
+    ],
+  });
+  assert.equal(history.totalPicked, 19);
+  assert.equal(history.totalReturned, 9);
+  assert.equal(history.consumedQty, 10);
+  assert.equal(history.pendingQty, 0);
+  assert.equal(history.unexplainedDelta, 0);
+  const events = history.events.filter(e => e.description.includes('XK-BH-123'));
+  assert.equal(events.length, 1);
+  assert.equal(events[0].date, issuedAt);
+  assert.equal(events[0].delta, -2);
+});
+
 const audit = {
   before: 77,
   after: 0,

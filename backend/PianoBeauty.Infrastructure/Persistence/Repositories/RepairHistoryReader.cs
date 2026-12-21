@@ -186,11 +186,21 @@ public sealed class RepairHistoryReader(PianoBeautyDbContext db) : IRepairHistor
             .AsNoTracking()
             .Where(p => reportIds.Contains(p.RepairDetailId))
             .ToListAsync(ct);
+        // Reconciliation changes RepairPart.Quantity to actual usage. Each lot allocation
+        // retains its original issued quantity, including units later returned.
+        var partIds = parts.Select(p => p.RepairPartId).ToList();
+        var issuedByPart = partIds.Count == 0 ? new Dictionary<long, decimal>() :
+            await db.RepairMaterialAllocations
+                .Where(a => partIds.Contains(a.RepairPartId))
+                .GroupBy(a => a.RepairPartId)
+                .Select(group => new { PartId = group.Key, Quantity = group.Sum(a => a.Quantity) })
+                .ToDictionaryAsync(row => row.PartId, row => (decimal)row.Quantity, ct);
         foreach (var report in reports)
         {
             var reportParts = parts.Where(p => p.RepairDetailId == report.RepairDetailId).ToList();
             var partSummary = reportParts.Count == 0 ? "Không kèm linh kiện."
-                : "Linh kiện: " + string.Join("; ", reportParts.Select(p => $"{p.PartName} × {p.Quantity:0.##}"));
+                : "Linh kiện: " + string.Join("; ", reportParts.Select(p =>
+                    $"{p.PartName} × {issuedByPart.GetValueOrDefault(p.RepairPartId, p.Quantity):0.##}"));
             events.Add(new(
                 $"repair-report-{report.RepairDetailId}",
                 report.CreatedAt,

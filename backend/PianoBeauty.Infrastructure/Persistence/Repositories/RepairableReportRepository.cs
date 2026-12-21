@@ -95,6 +95,16 @@ public sealed class RepairableReportRepository(
                                         "Linh kiện được chọn không còn tồn tại.");
                 }
 
+                foreach (var group in report.Items.GroupBy(item => item.SparePartId))
+                {
+                    var part = parts[group.Key];
+                    if (group.Sum(item => (long)item.Quantity) > part.StockQuantity)
+                    {
+                        return Result<RepairStatusUpdateDto>.Failure(
+                            $"Số lượng {part.PartName} vượt tồn kho. Hiện còn {part.StockQuantity} {part.Unit}.");
+                    }
+                }
+
                 var detail = new RepairDetail
                 {
                     RepairOrderId = repairOrderId,

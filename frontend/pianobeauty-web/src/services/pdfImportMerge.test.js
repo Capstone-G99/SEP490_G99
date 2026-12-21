@@ -15,7 +15,80 @@ import {
   readImportPdf,
   withoutPdfReview,
 } from './pdfImportReview.js';
-import { editImportItem } from './importItemDraft.js';
+import { contractCondition, editImportItem } from './importItemDraft.js';
+
+test('explicit contract row type controls edits independently of condition', () => {
+  let draft = { contractDate: '2026-12-22', items: [],
+    pdfReview: { nextId: 1, pages: [{ number: 1 }], rows: [] } };
+  draft = changeImportRow(draft, 1, undefined, 'PIANO');
+  for (const status of ['', 'New', 'Used', '']) {
+    draft = editImportItem(draft, 0, 'condition', status);
+    draft = editImportItem(draft, 0, 'quantity', 60);
+    assert.equal(draft.items[0].quantity, 1);
+  }
+  draft = changeImportRow(draft, 1, undefined, 'ACCESSORY');
+  for (const field of ['maker', 'modelNo', 'condition', 'serialNo', 'year', 'origin']) {
+    assert.equal(editImportItem(draft, 1, field, 'Used'), draft);
+  }
+  draft = editImportItem(draft, 1, 'usedInstrument', 'Pedal');
+  draft = editImportItem(draft, 1, 'quantity', 60);
+  draft = editImportItem(draft, 1, 'price', 10);
+  assert.equal(draft.totalAmount, 600);
+  assert.equal(draft.totalUnits, 1);
+  assert.equal(withoutPdfReview(draft).items[1].category, 'ACCESSORY');
+});
+
+test('imported contract rows allow bulk quantities only with empty condition', () => {
+  for (const usedInstrument of ['PIANO BENCH', 'DIGITAL PIANO']) {
+    let draft = {
+      contractDate: '2026-12-22', items: [{ usedInstrument, condition: 'Used', quantity: 1, price: 10 }],
+      pdfReview: { rows: [{ method: 'text', page: 1 }], pages: [{ number: 1 }] },
+    };
+    const edit = (field, value) => { draft = editImportItem(draft, 0, field, value); };
+    if (usedInstrument === 'PIANO BENCH') assert.equal(contractCondition(draft.items[0], draft.pdfReview.rows[0]), '');
+    for (const condition of ['Used', 'New']) {
+      edit('condition', '');
+      edit('quantity', 60);
+      assert.equal(draft.totalAmount, 600);
+      edit('condition', condition);
+      assert.equal(contractCondition(draft.items[0], draft.pdfReview.rows[0]), condition);
+      assert.equal(draft.items[0].quantity, 1);
+      edit('quantity', 60);
+      assert.equal(draft.totalAmount, 10);
+    }
+  }
+});
+
+test('manual contract quantities follow condition selection and benches keep bulk quantities', () => {
+  let draft = changeImportRow({
+    contractDate: '2026-12-21', items: [],
+    pdfReview: { nextId: 1, pages: [{ number: 1 }], rows: [] },
+  }, 1);
+  const edit = (field, value) => { draft = editImportItem(draft, 0, field, value); };
+  const errors = () => invalidImportFields(draft.items[0], draft.pdfReview.rows[0]);
+  assert.deepEqual(errors(), []);
+  edit('condition', 'New');
+  assert.ok(errors().includes('serialNo'));
+  edit('condition', '');
+  assert.deepEqual(errors(), []);
+  edit('usedInstrument', 'PIANO');
+  edit('price', 10);
+  edit('quantity', 6);
+  assert.equal(draft.totalAmount, 60);
+  for (const condition of ['New', 'Used']) {
+    edit('condition', condition);
+    assert.equal(draft.items[0].quantity, 1);
+    assert.equal(draft.totalAmount, 10);
+    edit('condition', '');
+    edit('quantity', 6);
+    assert.equal(draft.items[0].quantity, 6);
+  }
+  edit('usedInstrument', 'PIANO BENCH');
+  edit('quantity', 60);
+  assert.equal(draft.items[0].condition, '');
+  assert.equal(draft.totalAmount, 600);
+  assert.deepEqual(invalidImportFields(draft.items[0], draft.pdfReview.rows[0]), []);
+});
 
 test('a new invoice row requires valid fields and page confirmation even when totals differ', () => {
   const draft = {

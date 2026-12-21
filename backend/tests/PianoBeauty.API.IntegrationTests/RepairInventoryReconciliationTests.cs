@@ -271,16 +271,18 @@ public partial class BusinessOperationsTests
         (await db.RepairOrders.SingleAsync()).Status = "INSPECTING";
         await Save(db);
 
-        var input = new RepairableReportDto("Repairable", null, needsParts ? [new(1, 8)] : []);
+        var input = new RepairableReportDto("Repairable", null, needsParts ? [new(1, 7)] : []);
         var otherTech = As(RepairControllerFactory.Create(db, new Actor(2)), "REPAIR_TECHNICIAN");
-        (await otherTech.SubmitRepairableReport(1, input, default)).Should().BeOfType<ForbidResult>();
+        (await otherTech.SubmitRepairableReport(1, input, default)).Should().BeOfType<ObjectResult>().Which.StatusCode.Should().Be(403);
         var tech = As(RepairControllerFactory.Create(db, new Actor(1)), "REPAIR_TECHNICIAN");
-        (await tech.SubmitRepairableReport(1, new("Repairable", null, [new(99, 1)]), default)).Should().BeOfType<BadRequestObjectResult>();
+        (await tech.SubmitRepairableReport(1, new("Repairable", null, [new(99, 1)]), default)).Should().BeOfType<ObjectResult>().Which.StatusCode.Should().Be(400);
+        (await tech.SubmitRepairableReport(1, new("Repairable", null, [new(1, 8)]), default)).Should().BeOfType<ObjectResult>().Which.StatusCode.Should().Be(400);
+        (await tech.SubmitRepairableReport(1, new("Repairable", null, [new(1, 4), new(1, 4)]), default)).Should().BeOfType<ObjectResult>().Which.StatusCode.Should().Be(400);
         (await db.RepairOrders.SingleAsync()).Status.Should().Be("INSPECTING");
         (await db.RepairDetails.CountAsync()).Should().Be(1);
 
         (await tech.SubmitRepairableReport(1, input, default)).Should().BeOfType<OkObjectResult>();
-        (await tech.SubmitRepairableReport(1, input, default)).Should().BeOfType<ConflictObjectResult>();
+        (await tech.SubmitRepairableReport(1, input, default)).Should().BeOfType<ObjectResult>().Which.StatusCode.Should().Be(409);
         var order = await db.RepairOrders.SingleAsync();
         var report = await db.RepairDetails.SingleAsync(d => d.RepairType == "REPAIRABLE");
         order.Status.Should().Be("APPROVED");
@@ -290,7 +292,7 @@ public partial class BusinessOperationsTests
         (await db.RepairParts
             .Where(p => p.RepairDetailId == report.RepairDetailId)
             .SumAsync(p => p.Quantity))
-            .Should().Be(needsParts ? 8 : 0);
+            .Should().Be(needsParts ? 7 : 0);
         (await db.SpareParts.SingleAsync()).StockQuantity.Should().Be(7);
         (await db.RepairMaterialAllocations.CountAsync()).Should().Be(0);
     }
@@ -314,7 +316,7 @@ public partial class BusinessOperationsTests
         if (canContinue)
             result.Should().BeOfType<OkObjectResult>();
         else
-            result.Should().BeOfType<ConflictObjectResult>();
+            result.Should().BeOfType<ObjectResult>().Which.StatusCode.Should().Be(409);
         (await db.RepairOrders.SingleAsync()).Status.Should().Be(canContinue ? "APPROVED" : "PENDING_REVIEW");
         (await db.RepairDetails.SingleAsync()).Status.Should().Be(canContinue ? "APPROVED" : "PENDING_REVIEW");
         (await db.RepairParts.CountAsync()).Should().Be(1);
@@ -553,6 +555,9 @@ public partial class BusinessOperationsTests
         var history = await new PianoBeauty.Infrastructure.Persistence.Repositories.RepairHistoryReader(db).Read(1, default);
         history!.Events.Should().ContainSingle(e => e.Action == "Hoàn linh kiện dư về kho"
             && e.Note!.Contains("thực dùng 2, hoàn kho 3") && e.Actor != null && e.At != null);
+        history.Events.Should().ContainSingle(e => e.Action == "Tạo báo cáo kiểm định"
+            && e.Note!.Contains("Linh kiện: Part × 5"));
+        (await db.RepairParts.SingleAsync()).Quantity.Should().Be(2);
     }
 
 

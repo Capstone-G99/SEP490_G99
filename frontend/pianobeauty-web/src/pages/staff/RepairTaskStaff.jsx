@@ -2,7 +2,7 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { useSearchParams, Link, useNavigate } from 'react-router-dom';
 import RepairMaterialLedger from '../../components/repairs/RepairMaterialLedger';
 import RepairMaterialPickList from '../../components/repairs/RepairMaterialPickList';
-import { WarrantyTechnicianTasks } from '../../components/repairs/WarrantyWorkflow';
+import { technicianWarrantyRequests, WarrantyTechnicianTasks } from '../../components/repairs/WarrantyWorkflow';
 import Pagination from '../../components/common/Pagination';
 import { onSiteRepairTasks } from '../../utils/onSiteRepairHistory';
 import WarehouseLocationMapDialog from '../../components/admin/WarehouseLocationMapDialog';
@@ -201,6 +201,7 @@ export default function RepairTaskStaff() {
   };
   const [tasks, setTasks] = useState([]);
   const [onSiteTasks, setOnSiteTasks] = useState([]);
+  const [warrantyCount, setWarrantyCount] = useState(0);
   const [returnInspectionTasks, setReturnInspectionTasks] = useState([]);
   const [selectedOnSiteId, setSelectedOnSiteId] = useState(initialOnSiteId);
   const [selectedReturnTaskId, setSelectedReturnTaskId] = useState(initialReturnTaskId);
@@ -397,6 +398,7 @@ export default function RepairTaskStaff() {
   const loadDispatchTasks = async () => {
     try {
       const data = await businessGet('dispatch-orders');
+      setWarrantyCount(technicianWarrantyRequests(data, currentUserId).length);
       await Promise.all([loadOnSiteTasks(data, false), loadReturnInspectionTasks(data, false)]);
       window.dispatchEvent(new CustomEvent('repair-task-updated'));
     } catch (err) {
@@ -1371,6 +1373,23 @@ export default function RepairTaskStaff() {
     ]);
   };
 
+  const reportLimits = reportParts.map((row, index) => {
+    if (!row.sparePartId) return {};
+    const stock = Number(sparePartsDb.find(sp => String(sp.sparePartId) === row.sparePartId)?.stockQuantity ?? 0);
+    const other = reportParts.reduce((sum, part, i) =>
+      i !== index && part.sparePartId === row.sparePartId ? sum + (Number(part.quantity) || 0) : sum, 0);
+    const max = Math.max(0, stock - other);
+    const quantity = Number(row.quantity);
+    let error = '';
+    if (max === 0 || quantity > max || row.exceeded) {
+      error = `Tồn kho: ${stock}. ${other ? `Đã chọn ở dòng khác: ${other}. ` : ''}Dòng này được lấy tối đa ${max}.`;
+    } else if (!Number.isInteger(quantity) || quantity < 1) {
+      error = 'Vui lòng nhập số nguyên từ 1 trở lên.';
+    }
+    return { max, error };
+  });
+  const invalidReport = reportType === 'REPAIRABLE' && reportLimits.some(row => row.error);
+
   const handleReportPartChange = (index, field, value) => {
     const newParts = [...reportParts];
     if (field === 'sparePartId') {
@@ -1379,15 +1398,18 @@ export default function RepairTaskStaff() {
         newParts[index] = {
           ...newParts[index],
           sparePartId: value,
+          exceeded: false,
+          quantity: 1,
           partName: dbPart.partName,
           unitCost: dbPart.unitPrice,
           stockQuantity: dbPart.stockQuantity,
         };
       } else {
-        newParts[index] = { ...newParts[index], sparePartId: value };
+        newParts[index] = { ...newParts[index], sparePartId: value, exceeded: false, quantity: 1 };
       }
     } else {
-      newParts[index][field] = value;
+      const exceeded = Number(value) > reportLimits[index].max;
+      newParts[index] = { ...newParts[index], quantity: exceeded ? '' : value, exceeded };
     }
     setReportParts(newParts);
   };
@@ -1473,7 +1495,7 @@ export default function RepairTaskStaff() {
   };
 
   const submitReport = async () => {
-    if (submitting) {
+    if (submitting || invalidReport) {
       return;
     }
     if (reportType === 'UNREPAIRABLE' && !canReportUnrepairable) {
@@ -1610,6 +1632,7 @@ export default function RepairTaskStaff() {
         await refreshMaterialStock().catch(console.error);
       }
     } catch (err) {
+      if (reportType === 'REPAIRABLE') await refreshMaterialStock().catch(console.error);
       await modal.alert(apiErrorMessage(err, 'Không thể gửi báo cáo.'), 'Lỗi', {
         variant: 'danger',
       });
@@ -2140,7 +2163,7 @@ export default function RepairTaskStaff() {
                 onChange={value => { setTaskCategory(value); setSearch(''); }} options={[
                   { value: 'WORKSHOP', label: `Tại xưởng (${tasks.length + returnInspectionTasks.length})${pendingReturnCount > 0 ? ` · ${pendingReturnCount} chờ kiểm tra hoàn` : ''}` },
                   { value: 'ONSITE', label: `Tận nơi (${onSiteTasks.length})${onSitePendingCount > 0 ? ` · ${onSitePendingCount} chờ xuất linh kiện` : ''}` },
-                  { value: 'WARRANTY', label: 'Bảo hành đàn' },
+                  { value: 'WARRANTY', label: `Bảo hành đàn (${warrantyCount})` },
                 ]} />
             </div>
             {taskCategory !== 'WARRANTY' && <div className="repair-task-mobile-filter-field">
@@ -2199,6 +2222,7 @@ export default function RepairTaskStaff() {
             <button type="button" className={`repair-cat-btn warranty-category ${taskCategory === 'WARRANTY' ? 'active' : ''}`}
               aria-pressed={taskCategory === 'WARRANTY'} onClick={() => { setTaskCategory('WARRANTY'); setSearch(''); }}>
               <ShieldCheck size={15} aria-hidden="true" /> <span className="repair-category-label">Bảo hành đàn</span>
+              <span className="repair-category-total">{warrantyCount}</span>
             </button>
           </div>
 
@@ -2255,7 +2279,7 @@ export default function RepairTaskStaff() {
           </>}
 
           {/* Main 2-Column Split View */}
-          {taskCategory === 'WARRANTY' ? <WarrantyTechnicianTasks currentUserId={currentUserId} /> : <div className="repair-task-split-view">
+          {taskCategory === 'WARRANTY' ? <WarrantyTechnicianTasks currentUserId={currentUserId} onCountChange={setWarrantyCount} /> : <div className="repair-task-split-view">
             
             {/* Left Column: Task List */}
             <aside className={`repair-task-sidebar-card ${showMobileTaskList ? 'mobile-expanded' : ''}`}>
@@ -3205,7 +3229,7 @@ export default function RepairTaskStaff() {
                               style={{ fontSize: '13px', padding: '8px 16px', display: 'inline-flex', alignItems: 'center', gap: '6px' }}
                               onClick={() => setShowIssuePartsModal(true)}
                             >
-                              <Package size={16} /> {hasIssuedSlip ? 'Ghi nhận xuất kho linh kiện' : 'Tạo phiếu xuất linh kiện (Tự động duyệt)'}
+                              <Package size={16} /> {hasIssuedSlip ? 'Ghi nhận xuất kho linh kiện' : 'Tạo phiếu xuất linh kiện'}
                             </button>
                           )}
                           {!selectedOnSiteTask.isHistorical && hasIssuedSlip && !isReported && (repair.stockIssued || repair.noPartsNeeded) && (
@@ -3215,7 +3239,7 @@ export default function RepairTaskStaff() {
                               style={{ fontSize: '13px', padding: '8px 16px', display: 'inline-flex', alignItems: 'center', gap: '6px', background: '#059669', color: '#fff', border: '1px solid #047857' }}
                               onClick={() => setShowOnSiteReportModal(true)}
                             >
-                              <FileText size={16} /> Báo cáo kết quả sửa chữa (Tự động duyệt)
+                              <FileText size={16} /> Báo cáo kết quả sửa chữa
                             </button>
                           )}
                           {!selectedOnSiteTask.isHistorical && isReported && hasSurplusParts && !isSurplusReturned && (
@@ -3803,7 +3827,8 @@ export default function RepairTaskStaff() {
                       ) : (
                         <div style={{ display: 'flex', flexDirection: 'column', gap: '8px', marginTop: '6px' }}>
                           {reportParts.map((p, idx) => (
-                            <div key={idx} className="repair-report-part-row" style={{ display: 'flex', gap: '8px', alignItems: 'center' }}>
+                            <div key={idx}>
+                            <div className="repair-report-part-row" style={{ display: 'flex', gap: '8px', alignItems: 'center' }}>
                               <select
                                 style={{ flex: 1 }}
                                 value={p.sparePartId}
@@ -3818,6 +3843,10 @@ export default function RepairTaskStaff() {
                               </select>
                               <input
                                 aria-label={reportType === 'SUPPLEMENT' ? 'Số lượng cấp thêm' : 'Số lượng đề xuất'}
+                                disabled={!p.sparePartId}
+                                max={reportLimits[idx].max}
+                                aria-invalid={!!reportLimits[idx].error}
+                                aria-describedby={reportLimits[idx].error ? `part-error-${idx}` : undefined}
                                 type="number" inputMode="numeric"
                                 min="1"
                                 step="1"
@@ -3834,6 +3863,12 @@ export default function RepairTaskStaff() {
                               >
                                 <Trash2 size={16} />
                               </button>
+                            </div>
+                            {reportLimits[idx].error && (
+                              <div id={`part-error-${idx}`} role="alert" style={{ color: '#b91c1c', fontSize: 13, marginTop: 4 }}>
+                                {reportLimits[idx].error}
+                              </div>
+                            )}
                             </div>
                           ))}
                         </div>
@@ -3854,7 +3889,7 @@ export default function RepairTaskStaff() {
                     type="button"
                     className={`repair-task-btn ${reportType === 'UNREPAIRABLE' ? 'danger' : 'primary'}`}
                     onClick={submitReport}
-                    disabled={submitting}
+                    disabled={submitting || invalidReport}
                     style={reportType === 'UNREPAIRABLE' ? { background: '#dc2626', borderColor: '#b91c1c', color: '#fff' } : {}}
                   >
                     {submitting

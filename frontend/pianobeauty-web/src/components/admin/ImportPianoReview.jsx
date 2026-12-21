@@ -6,7 +6,7 @@ import { flushSync } from 'react-dom';
 import { useImportPdfSource } from './ImportPdfPanel.jsx';
 import { ImportPdfBand, ImportPdfPage, useImportPdfDocument } from './ImportPdfViewer.jsx';
 import { getPdfComparisonBands } from '../../services/pdfComparisonBands.js';
-import { editImportItem, markImportChanges, parseItemEdit, pianoFields } from '../../services/importItemDraft.js';
+import { contractCondition, editImportItem, manualFieldEditable, markImportChanges, parseItemEdit, pianoFields } from '../../services/importItemDraft.js';
 import {
   changeImportRow,
   confirmImportChanges,
@@ -19,6 +19,11 @@ import {
   getAutomaticOcrPages,
 } from '../../services/pdfImportReview.js';
 import { parseOcrPrice } from '../../services/pdfOcrPrice.js';
+import { documentDate } from '../../services/pdfOcrHeader.js';
+
+const isLockedQuantity = (draft, item, field, meta) =>
+  field === 'quantity' && !('invoiceDate' in draft) &&
+  (meta?.manualCategory ? !manualFieldEditable(meta.manualCategory, field) : Boolean(contractCondition(item, meta)));
 
 const reviewFields = [
   'maker',
@@ -189,8 +194,14 @@ export function ConfirmImportChangesButton({ draft, onChange, disabled, invalidI
   );
 }
 
+const contractDateFormat = new Intl.DateTimeFormat('en-US', {
+  dateStyle: 'long',
+  timeZone: 'UTC',
+});
+
 export function ImportHeaderField({ draft, field, label, onChange, required, disabled }) {
-  const value = draft[field] ?? '';
+  const rawValue = draft[field] ?? '';
+  const value = field === 'contractDate' ? documentDate(String(rawValue)) : rawValue;
   const readOnly = field === 'contractNo' || field === 'invoiceNo';
   function handleChange(event) {
     onChange(markImportChanges({
@@ -208,6 +219,11 @@ export function ImportHeaderField({ draft, field, label, onChange, required, dis
   return (
     <label className="import-header-field">
       <span>{label}</span>
+      {field === 'contractDate' && value && (
+        <time aria-hidden="true" dateTime={value}>
+          {contractDateFormat.format(new Date(value))}
+        </time>
+      )}
       <input
         value={value}
         disabled={disabled}
@@ -217,6 +233,7 @@ export function ImportHeaderField({ draft, field, label, onChange, required, dis
           field.endsWith('Date') && (!value || /^\d{4}-\d{2}-\d{2}$/.test(value)) ? 'date' : 'text'
         }
         onChange={readOnly ? undefined : handleChange}
+        onClick={field === 'contractDate' ? (event) => event.currentTarget.showPicker?.() : undefined}
       />
     </label>
   );
@@ -458,11 +475,12 @@ export default function ImportPianoReview({
     }
   }
   disabled = disabled || running;
-  const parsed = edit && parseItemEdit(
-    edit.field,
-    edit.text,
-    review?.rows[edit.index]?.method === 'manual',
-  );
+  const editingRow = edit && review?.rows[edit.index];
+  const optionalBlank = editingRow?.manualContract && edit.field !== 'quantity' &&
+    !contractCondition(draft.items[edit.index], editingRow) && !edit.text.trim();
+  const parsed = edit && (optionalBlank
+    ? { value: ['price', 'year'].includes(edit.field) ? null : '' }
+    : parseItemEdit(edit.field, edit.text, editingRow?.method === 'manual'));
   useEffect(() => {
     onInvalid(Boolean(running || (editable && parsed?.error)));
     return () => onInvalid(false);
@@ -499,6 +517,7 @@ export default function ImportPianoReview({
       event.preventDefault();
       const item = draft.items[index];
       const [field] = invalidImportFields(item, review?.rows[index]);
+      if (isLockedQuantity(draft, item, field, review?.rows[index])) return;
       if (pdf && !pdfOpen && children) {
         pdf.toggle();
       }
@@ -746,8 +765,36 @@ export default function ImportPianoReview({
           </td>
           {reviewFields.map(([field, label]) => {
             const active = edit?.index === index && edit.field === field;
-            const value = item[field] ?? '';
+            const contractStatus = field === 'condition' && !('invoiceDate' in draft);
+            if (meta?.manualCategory === 'ACCESSORY' && !manualFieldEditable(meta.manualCategory, field)) {
+              return <td key={field} role="cell" data-label={label} />;
+            }
+            const value = contractStatus ? contractCondition(item, meta) : item[field] ?? '';
+            if (contractStatus && meta?.manualContract) {
+              return (
+                <td key={field} role="cell" data-label={label}>
+                  <select
+                    aria-label={`${label}, dòng ${index + 1}`}
+                    value={value}
+                    disabled={disabled}
+                    onChange={event => onChange(editImportItem(draft, index, field, event.target.value))}
+                  >
+                    <option value="">—</option>
+                    <option value="Used">Đàn cũ</option>
+                    <option value="New">Đàn mới</option>
+                  </select>
+                </td>
+              );
+            }
             const invalid = active ? Boolean(parsed?.error) : invalidFields.includes(field);
+            if (isLockedQuantity(draft, item, field, meta)) {
+              return (
+                <td key={field} role="cell" data-label={label} className={invalid ? 'import-field-invalid' : undefined}>
+                  <ReconciliationValue field={field} value={value} currency={draft.currency} />
+                  {invalid && <small>Kiểm tra lại số lượng trong file gốc</small>}
+                </td>
+              );
+            }
             const control = {
               ref: editor,
               value: edit?.text ?? '',
@@ -781,8 +828,11 @@ export default function ImportPianoReview({
                 {active ? (
                   <>
                     {field === 'condition' ? (
-                      <select {...control}>
-                        {meta?.method === 'manual' && (
+                      <select {...control} onChange={contractStatus ? event => {
+                        onChange(editImportItem(draft, index, field, event.target.value));
+                        setEdit(null);
+                      } : control.onChange}>
+                        {contractStatus ? <option value="">—</option> : meta?.method === 'manual' && (
                           <option value="" disabled>Chọn tình trạng</option>
                         )}
                         <option value="Used">Đàn cũ</option>
@@ -812,7 +862,7 @@ export default function ImportPianoReview({
                       setEdit({ index, field, text: String(value) });
                     }}
                   >
-                    {invalid && !String(value).trim() ? 'Cần nhập' : (
+                    {contractStatus && !value ? '—' : invalid && !String(value).trim() ? 'Cần nhập' : (
                       <ReconciliationValue field={field} value={value} currency={draft.currency} />
                     )}
                   </button>
@@ -1271,25 +1321,28 @@ export default function ImportPianoReview({
                   </select>
                 </label>
               )}
-              <button
-                type="button"
-                className="ocr-action"
-                data-add-row
-                disabled={actionsDisabled}
-                aria-label={`Thêm dòng vào trang ${addedRowPage}`}
-                onClick={() => {
-                  const next = changeImportRow(draft, addedRowPage);
-                  const index = next.pdfReview.rows.findIndex((row) => row.id === review.nextId);
-                  onChange(next);
-                  returnFocus.current = `${index}-usedInstrument`;
-                  setEdit({ index, field: 'usedInstrument', text: '', reveal: true });
-                }}
-              >
-                <Plus
-                  size={16}
-                  aria-hidden="true"
-                /> Thêm dòng
-        </button>
+              {('invoiceDate' in draft
+                ? [['Thêm dòng']]
+                : [['Thêm đàn', 'PIANO'], ['Thêm phụ kiện', 'ACCESSORY']]
+              ).map(([label, category]) => (
+                <button
+                  key={label}
+                  type="button"
+                  className="ocr-action"
+                  data-add-row
+                  disabled={actionsDisabled}
+                  aria-label={`${label} vào trang ${addedRowPage}`}
+                  onClick={() => {
+                    const next = changeImportRow(draft, addedRowPage, undefined, category);
+                    const index = next.pdfReview.rows.findIndex(row => row.id === review.nextId);
+                    onChange(next);
+                    returnFocus.current = `${index}-usedInstrument`;
+                    setEdit({ index, field: 'usedInstrument', text: '', reveal: true });
+                  }}
+                >
+                  <Plus size={16} aria-hidden="true" /> {label}
+                </button>
+              ))}
             </div>
           )}
         </>

@@ -1,6 +1,6 @@
 import { ocrWords } from './pdfOcrTable.js';
 
-function documentDate(text) {
+export function documentDate(text) {
   const months = [
     'january',
     'february',
@@ -15,8 +15,10 @@ function documentDate(text) {
     'november',
     'december',
   ];
-  const named = text.match(/([A-Za-z]+)\s+(\d{1,2})\s*,?\s*(\d{4})/);
-  const iso = text.match(/\b(\d{4})[-/](\d{1,2})[-/](\d{1,2})\b/);
+  // OCR may insert vertical strokes ("I 11") before a comma-delimited day.
+  const named = text.match(/([A-Za-z]+)\s+(\d{1,2})\s*,?\s*(\d{4})\b/) ??
+    text.match(/\b([A-Za-z]+)\s+(?:[Iil|1]{1,3}\s+){1,3}(\d{1,2})\s*,\s*(\d{4})\b/);
+  const iso = text.match(/\b(\d{4})[-/](\d{1,2})[-/](\d{1,2})(?=\b|T\d{2}:)/);
   let year, month, day;
   if (named) {
     year = Number(named[3]);

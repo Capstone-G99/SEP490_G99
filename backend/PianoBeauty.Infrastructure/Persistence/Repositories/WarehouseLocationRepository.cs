@@ -1,5 +1,7 @@
 using Microsoft.EntityFrameworkCore;
 using System.Text.Json;
+using System.Text.Json.Nodes;
+using System.Globalization;
 using PianoBeauty.Application.Common.Interfaces;
 using PianoBeauty.Domain.Entities;
 using PianoBeauty.Application.Features.WarehouseLocations.DTOs;
@@ -77,6 +79,19 @@ public class WarehouseLocationRepository : IWarehouseLocationRepository
             .Where(e => entryIds.Contains(e.ReceivingQuantityEntryId))
                 .ToDictionaryAsync(e => e.ReceivingQuantityEntryId, cancellationToken);
 
+        // Direct purchases use receipt-line-box codes instead of receiving quantity entries.
+        var purchaseCodes = lots.Where(l => !l.ReceivingQuantityEntryId.HasValue)
+            .Select(l => System.Text.RegularExpressions.Regex.Match(
+                l.ContainerName ?? "", @"^(PN-LK-[0-9]+)-[0-9]+-B[0-9]+$"))
+            .Where(match => match.Success)
+            .DistinctBy(match => match.Value)
+            .ToDictionary(match => match.Value, match => match.Groups[1].Value);
+        var codes = purchaseCodes.Values.Distinct().ToList();
+        var purchases = codes.Count == 0 ? new Dictionary<string, long>() :
+            await _context.SparePartPurchaseReceipts.AsNoTracking()
+            .Where(r => codes.Contains(r.ReceiptCode))
+            .ToDictionaryAsync(r => r.ReceiptCode, r => r.Id, cancellationToken);
+
         var allLotIds = lots.Select(l => l.SparePartLotId).ToList();
         var applications = await _context.InventoryAuditStockApplications
             .AsNoTracking()
@@ -149,6 +164,69 @@ public class WarehouseLocationRepository : IWarehouseLocationRepository
             });
         })
             .ToDictionary(d => d.RepairDetailId);
+        // On-site and warranty issues have lot allocations but no workshop repair detail.
+        var fieldIssues = await _context.SparePartIssueAllocations.AsNoTracking()
+            .Where(a => a.SparePartLotId.HasValue && allLotIds.Contains(a.SparePartLotId.Value)
+                && a.IssueItem != null && (a.IssueItem.Issue.Source == SparePartIssue.OnSite
+                    || a.IssueItem.Issue.Source == SparePartIssue.Warranty)
+                && (a.IssueItem.Issue.Status == SparePartIssue.Issued ||
+                    a.IssueItem.Issue.Status == SparePartIssue.Closed))
+            .Select(a => new
+            {
+                a.SparePartLotId,
+                a.IssueItem!.Issue.DispatchOrderId,
+                a.IssueItem.Issue.SparePartIssueId,
+                Value = new PartWithdrawalDto
+                {
+                    RepairMaterialAllocationId = a.RepairMaterialAllocationId,
+                    OnSiteSlipCode = a.IssueItem!.Issue.Source == SparePartIssue.OnSite ? a.IssueItem.Issue.SlipCode : null,
+                    WarrantySlipCode = a.IssueItem.Issue.Source == SparePartIssue.Warranty ? a.IssueItem.Issue.SlipCode : null,
+                    PartCode = a.Lot.SparePart.PartCode,
+                    PartName = a.Lot.SparePart.PartName,
+                    TechnicianName = _context.Users.Where(u => u.UserId == a.IssueItem.Issue.TechnicianId)
+                        .Select(u => u.FullName).FirstOrDefault() ?? "",
+                    Status = a.IssueItem.Issue.Status,
+                    Quantity = a.Quantity,
+                    UnitCost = a.UnitCost,
+                    UsedQuantity = a.UsedQuantity,
+                    ReturnedQuantity = a.ReturnedQuantity,
+                    IssuedAt = a.IssueItem.Issue.IssuedAt ?? a.IssueItem.Issue.CreatedAt
+                }
+            }).ToListAsync(cancellationToken);
+        var onSite = fieldIssues.Where(a => a.Value.OnSiteSlipCode != null);
+        var dispatchIds = onSite.Where(a => a.DispatchOrderId.HasValue &&
+                (a.Value.UsedQuantity.HasValue || a.Value.ReturnedQuantity > 0))
+            .Select(a => a.DispatchOrderId!.Value).ToHashSet();
+        if (dispatchIds.Count > 0)
+        {
+            var workflows = await _context.DispatchOrders.AsNoTracking()
+                .Where(d => dispatchIds.Contains(d.DispatchOrderId))
+                .Select(d => d.OutboundOrder.WorkflowData).ToListAsync(cancellationToken);
+            var repairs = new Dictionary<string, JsonObject>();
+            foreach (var workflow in workflows)
+            {
+                var history = DispatchOrderCompletionPolicy.ReadSection(workflow, "ON_SITE_REPAIR_HISTORY");
+                if (history?["requests"] is JsonArray requests)
+                    foreach (var request in requests.OfType<JsonObject>())
+                        if (request["sparePartIssueId"]?.ToString() is string id)
+                            repairs[id] = request;
+                var current = DispatchOrderCompletionPolicy.ReadSection(workflow, "ON_SITE_REPAIR");
+                if (current?["sparePartIssueId"]?.ToString() is string currentId)
+                    repairs[currentId] = current;
+            }
+
+            foreach (var row in onSite)
+            {
+                if (!repairs.TryGetValue(row.SparePartIssueId, out var repair)) continue;
+                var timestamp = row.Value.ReturnedQuantity > 0
+                    ? repair["partsReturnedAt"]
+                    : repair["reportedAt"] ?? repair["approvedAt"];
+                if (DateTimeOffset.TryParse(timestamp?.ToString(), CultureInfo.InvariantCulture,
+                    DateTimeStyles.AssumeUniversal, out var time))
+                    row.Value.ReturnedAt = time.UtcDateTime;
+            }
+        }
+        withdrawals.AddRange(fieldIssues.Select(a => new { a.SparePartLotId, a.Value }));
         foreach (var withdrawal in withdrawals)
         {
             if (roundMetadata.TryGetValue(withdrawal.Value.RepairDetailId, out var round))
@@ -189,6 +267,8 @@ public class WarehouseLocationRepository : IWarehouseLocationRepository
             {
                 boxCode = l.ContainerName;
             }
+            var code = l.ReceivingQuantityEntryId == null ? purchaseCodes.GetValueOrDefault(l.ContainerName ?? "") : null;
+            long? purchaseId = code != null && purchases.TryGetValue(code, out var id) ? id : null;
             return new LocationPartStockDto
             {
                 LocationId = l.LocationId!.Value,
@@ -203,7 +283,8 @@ public class WarehouseLocationRepository : IWarehouseLocationRepository
                 Notes = entry?.Notes,
                 ReceivingQuantityEntryId = l.ReceivingQuantityEntryId,
                 ReceivingRecordId = entry?.ReceivingRecordId,
-                ReceivingCode = entry?.ReceivingRecord?.ReceivingCode,
+                ReceivingCode = entry?.ReceivingRecord?.ReceivingCode ?? (purchaseId.HasValue ? code : null),
+                PurchaseReceiptId = purchaseId,
                 ReceivedQuantity = l.ReceivedQuantity,
                 RemainingQuantity = l.RemainingQuantity,
                 UnitCost = l.UnitCost,

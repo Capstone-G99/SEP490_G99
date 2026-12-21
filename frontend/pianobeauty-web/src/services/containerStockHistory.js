@@ -35,12 +35,26 @@ export function containerStockHistory(container) {
     remainingQty - (initialQty - totalPicked + totalReturned + auditIncrease - auditDecrease);
   const events = withdrawals.flatMap((w) => {
     const technician = w.technicianName || 'Chưa ghi nhận tên KTV';
+    // Warranty stock is issued and consumed together when the report is saved.
+    if (w.warrantySlipCode) {
+      const usage = w.usedQuantity == null ? 'Chưa chốt số thực dùng.' : `Đã xác nhận dùng ${qty(w.usedQuantity)} ${unit}.`;
+      return [{
+        kind: 'out',
+        date: w.issuedAt,
+        delta: -qty(w.quantity),
+        title: 'Xuất linh kiện bảo hành',
+        description: `${technician} nhận ${qty(w.quantity)} ${unit}. Phiếu xuất bảo hành ${w.warrantySlipCode}. ${usage}`,
+        cause: `Hết do xuất bảo hành theo phiếu ${w.warrantySlipCode}.`,
+      }];
+    }
     const roundNumber = qty(w.repairRound);
     const totalRounds = qty(w.totalRepairRounds);
-    const roundLabel = roundNumber
+    const roundLabel = w.onSiteSlipCode ? 'Sửa chữa tận nơi' : roundNumber
       ? `Đợt ${roundNumber}${totalRounds > 1 ? `/${totalRounds}` : ''}${w.isCurrentRepairRound ? ' — hiện tại' : ' — đã chốt'}`
       : 'Chưa xác định đợt';
-    const order = `Đơn sửa chữa #${w.repairOrderId} · ${roundLabel}`;
+    const order = w.onSiteSlipCode
+      ? `Phiếu xuất tận nơi ${w.onSiteSlipCode}`
+      : `Đơn sửa chữa #${w.repairOrderId} · ${roundLabel}`;
     const result = [
       {
         kind: 'out',
@@ -51,10 +65,16 @@ export function containerStockHistory(container) {
         cause: `Hết do xuất cho KTV ${technician} sửa chữa (${order}).`,
       },
     ];
+    // An on-site slip stays open until all surplus across its boxes is returned.
+    if (w.onSiteSlipCode && (w.status === 'Issued' ||
+        qty(w.usedQuantity) + qty(w.returnedQuantity) < qty(w.quantity))) {
+      return result;
+    }
     if (w.usedQuantity != null || qty(w.returnedQuantity) > 0) {
       result.push({
         kind: 'return',
         date: w.returnedAt,
+        afterIssue: w.issuedAt,
         delta: qty(w.returnedQuantity),
         title: `${qty(w.returnedQuantity) > 0 ? 'Hoàn linh kiện về thùng' : 'Chốt sử dụng sửa chữa'} — ${roundLabel}`,
         description: `${technician} — ${order}. ${w.usedQuantity != null ? `Đã xác nhận dùng ${qty(w.usedQuantity)} ${unit}.` : 'Chưa chốt số thực dùng.'} Hoàn lại ${qty(w.returnedQuantity)} ${unit}.`,
@@ -77,7 +97,8 @@ export function containerStockHistory(container) {
       cause: `Hết do ${label.toLocaleLowerCase('vi-VN')} (báo cáo ${adjustment.reportId}).`,
     });
   }
-  events.sort((a, b) => time(a.date) - time(b.date));
+  // A return without a recorded timestamp must not precede its issue.
+  events.sort((a, b) => time(a.date ?? a.afterIssue) - time(b.date ?? b.afterIssue));
   let balance = initialQty;
   let depletion = null;
   let hasCountedBalance = false;

@@ -535,6 +535,8 @@ internal sealed partial class DispatchOrderOperations(
 
             if (status == "Approved" && previous["status"]?.ToString() != "Approved")
             {
+                repair["reportedAt"] = DateTime.UtcNow;
+                repair.Remove("partsReturnedAt");
                 if (repair["repairResult"]?.ToString() is not ("Repaired" or "Unrepairable"))
                 {
                     return BadRequest("Kết quả sửa chữa không hợp lệ.");
@@ -594,7 +596,7 @@ internal sealed partial class DispatchOrderOperations(
                 repair["hasSurplusParts"] = previous["hasSurplusParts"]?.DeepClone();
                 repair["repairResult"] = previous["repairResult"]?.DeepClone();
                 repair["instrumentReports"] = previous["instrumentReports"]?.DeepClone();
-                foreach (var field in new[] { "liquidationLocationId", "liquidationStoredAt", "liquidationStoredByUserId" })
+                foreach (var field in new[] { "reportedAt", "approvedAt", "partsReturnedAt", "liquidationLocationId", "liquidationStoredAt", "liquidationStoredByUserId" })
                 {
                     repair[field] = previous[field]?.DeepClone();
                 }
@@ -602,13 +604,7 @@ internal sealed partial class DispatchOrderOperations(
                 var returningSurplus = repair["sparePartsReturned"]?.ToString() == "true" && previous["sparePartsReturned"]?.ToString() != "true";
                 if (returningSurplus)
                 {
-                    var locationId = JsonInteger(repair["returnLocationId"]);
-                    var location = await db.WarehouseLocations.SingleOrDefaultAsync(l => l.LocationId == locationId && l.IsActive && l.LocationType == "SPARE_PART", ct);
-                    if (location == null)
-                    {
-                        return BadRequest("Chọn vị trí linh kiện đang hoạt động để hoàn linh kiện thừa.");
-                    }
-
+                    var returnLocations = new HashSet<long>();
                     foreach (var row in previous["issuedParts"]!.AsArray())
                     {
                         var usage = previous["parts"]!.AsArray().Single(p => JsonInteger(p?["sparePartId"]) == JsonInteger(row?["sparePartId"]));
@@ -628,17 +624,22 @@ internal sealed partial class DispatchOrderOperations(
                         var before = part.StockQuantity;
                         part.StockQuantity += remaining;
                         part.UpdatedAt = DateTime.UtcNow;
+                        var partLocations = new HashSet<long>();
                         foreach (var allocation in row!["allocations"]!.AsArray().Reverse())
                         {
                             var take = Math.Min(remaining, (int)JsonInteger(allocation?["quantity"])!.Value);
-                            if (take == 0)
-                            {
-                                break;
-                            }
+                            if (take == 0) break;
 
                             var lotId = JsonInteger(allocation?["lotId"]);
+                            var locationId = JsonInteger(allocation?["locationId"]);
+                            if (locationId == null || !await db.WarehouseLocations.AnyAsync(l =>
+                                l.LocationId == locationId && l.IsActive && l.LocationType == "SPARE_PART", ct))
+                                return Conflict("Vị trí xuất linh kiện không còn khả dụng.");
+
                             var lot = await db.SparePartLots.SingleOrDefaultAsync(l => l.SparePartLotId == lotId, ct);
-                            if (lot != null && lot.LocationId == location.LocationId)
+                            if (lotId != null && (lot == null || lot.LocationId != locationId || lot.SparePartId != partId))
+                                return Conflict("Thùng linh kiện không còn ở vị trí xuất ban đầu.");
+                            if (lot != null)
                             {
                                 lot.RemainingQuantity += take;
                                 lot.Revision++;
@@ -648,28 +649,30 @@ internal sealed partial class DispatchOrderOperations(
                                 db.SparePartLots.Add(new SparePartLot
                                 {
                                     SparePartId = part.SparePartId,
-                                    LocationId = location.LocationId,
-                                    ContainerName = lot?.ContainerName ?? $"Hoàn linh kiện DSP-{dispatch.DispatchOrderId}",
-                                    ReceivingQuantityEntryId = lot?.ReceivingQuantityEntryId,
+                                    LocationId = locationId.Value,
+                                    ContainerName = $"Hoàn linh kiện DSP-{dispatch.DispatchOrderId}",
                                     UnitCost = allocation!["unitCost"]!.GetValue<decimal>(),
                                     ReceivedQuantity = take,
                                     RemainingQuantity = take,
                                     ReceivedAt = DateTime.UtcNow
                                 });
                             }
-
+                            partLocations.Add(locationId.Value);
                             remaining -= take;
                         }
+                        if (remaining != 0) return Conflict("Không đủ thông tin xuất để hoàn linh kiện.");
+                        returnLocations.UnionWith(partLocations);
                         db.BusinessAuditEntries.Add(new BusinessAuditEntry
                         {
                             EntityType = "SparePart",
                             EntityId = part.SparePartId,
                             Action = "OnSiteSurplusReturn",
                             BeforeValue = $"stock={before}",
-                            AfterValue = $"stock={part.StockQuantity}; location={location.LocationId}; dispatch={dispatch.DispatchOrderId}",
+                            AfterValue = $"stock={part.StockQuantity}; location={string.Join(",", partLocations)}; dispatch={dispatch.DispatchOrderId}",
                             PerformedBy = actor.UserId!.Value
                         });
                     }
+                    repair["returnLocationId"] = returnLocations.Count == 1 ? returnLocations.Single() : (long?)null;
                     repair["partsReturnedAt"] = DateTime.UtcNow;
                     repair["partsReturnedByUserId"] = actor.UserId!.Value;
                     if (previousIssue != null)

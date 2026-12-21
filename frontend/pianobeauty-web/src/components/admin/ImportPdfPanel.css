@@ -278,6 +278,23 @@
   border: 1px solid #cbd5e1;
   border-radius: 6px;
 }
+.import-header-field time,
+.import-header-field time + input {
+  grid-area: 2 / 1;
+}
+.import-header-field time {
+  align-self: center;
+  text-align: center;
+  pointer-events: none;
+  z-index: 1;
+  color: #0f172a;
+}
+.import-header-field time + input:not(:focus-visible) {
+  color: transparent;
+}
+.import-header-field time:has(+ input:focus-visible) {
+  visibility: hidden;
+}
 .import-header-field input[readonly] {
   background: #f1f5f9;
 }

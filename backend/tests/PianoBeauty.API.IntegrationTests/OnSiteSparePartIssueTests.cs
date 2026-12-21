@@ -85,6 +85,13 @@ public partial class BusinessOperationsTests
         var issueId = repair["sparePartIssueId"]!.ToString();
         (await db.SparePartNotes.CountAsync()).Should().Be(0);
         (await db.SpareParts.SingleAsync()).StockQuantity.Should().Be(2);
+        var warehouse = new PianoBeauty.Infrastructure.Persistence.Repositories.WarehouseLocationRepository(db);
+        var box = (await warehouse.GetPartStockAsync([2])).Single(b => b.SparePartLotId == 21);
+        var pending = box.Withdrawals.Single();
+        pending.OnSiteSlipCode.Should().NotBeNullOrEmpty();
+        pending.Quantity.Should().Be(3);
+        pending.UsedQuantity.Should().BeNull();
+        pending.ReturnedQuantity.Should().Be(0);
         var report = new JsonObject
         {
             ["status"] = "Approved",
@@ -92,8 +99,12 @@ public partial class BusinessOperationsTests
             ["parts"] = new JsonArray(new JsonObject { ["sparePartId"] = 21, ["usedQuantity"] = 1 })
         };
         (await api.Update(id, new(1, OnSiteRepair: report.ToJsonString()), default)).Should().BeOfType<OkObjectResult>();
+        var reported = (await warehouse.GetPartStockAsync([2])).Single(b => b.SparePartLotId == 21).Withdrawals.Single();
+        reported.ReturnedAt.Should().NotBeNull();
+        var beforeReturn = DateTime.UtcNow;
         report["sparePartsReturned"] = true;
-        report["returnLocationId"] = 2;
+        // A client cannot redirect surplus away from the original lot.
+        report["returnLocationId"] = 999;
         (await api.Update(id, new(2, OnSiteRepair: report.ToJsonString()), default)).Should().BeOfType<OkObjectResult>();
         db.ChangeTracker.Clear();
         var issue = await db.SparePartIssues
@@ -108,5 +119,9 @@ public partial class BusinessOperationsTests
         allocation.ReturnedQuantity.Should().Be(2);
         (await db.SpareParts.SingleAsync()).StockQuantity.Should().Be(4);
         (await db.SparePartLots.SingleAsync()).RemainingQuantity.Should().Be(4);
+        var closed = (await warehouse.GetPartStockAsync([2])).Single(b => b.SparePartLotId == 21).Withdrawals.Single();
+        closed.UsedQuantity.Should().Be(1);
+        closed.ReturnedQuantity.Should().Be(2);
+        closed.ReturnedAt.Should().BeOnOrAfter(beforeReturn);
     }
 }

@@ -1757,38 +1757,45 @@ function LegacyReturnInspectionReportModal({
 
 // 2. Modal phân công Repair Technician đi sửa chữa cho khách
 function AssignOnSiteRepairModal({
-  isOpen,
-  onClose,
+  draftKey,
+  technicianLoad,
+  onClose: dismiss,
   onSubmit,
   technicianUsers = [],
   order,
   request,
 }) {
-  const [selectedInstrumentIds, setSelectedInstrumentIds] = useState([]);
+  const [selectedInstrumentIds, setSelectedInstrumentIds] = useState(() => request?.instrumentIds || []);
   const [saving, setSaving] = useState(false);
   const [selectedStaffId, setSelectedStaffId] = useState('');
-  const [issueDescription, setIssueDescription] = useState('');
-  const [deadline, setDeadline] = useState('');
-  const [notes, setNotes] = useState('');
+  const [issueDescription, setIssueDescription] = useState(() => {
+    try {
+      if (draftKey) return sessionStorage.getItem(draftKey) ?? request?.issueDescription ?? '';
+    } catch {
+      // Storage may be unavailable in private browsing.
+    }
+    return request?.issueDescription ?? '';
+  });
+  const [deadline, setDeadline] = useState(() => request?.deadline || '');
+  const [notes, setNotes] = useState(() => request?.notes || '');
   const [error, setError] = useState('');
 
-  useEffect(() => {
-    if (isOpen) {
-      setSelectedStaffId('');
-      setSelectedInstrumentIds(request?.instrumentIds || []);
-      setIssueDescription(request?.issueDescription || '');
-      setDeadline(request?.deadline || '');
-      setNotes(request?.notes || '');
-      setError('');
+  const saveDraft = (value) => {
+    if (!draftKey) return;
+    try {
+      if (value === null) sessionStorage.removeItem(draftKey);
+      else sessionStorage.setItem(draftKey, value);
+    } catch {
+      // Keep the form usable in memory.
     }
-  }, [isOpen, technicianUsers, request]);
-
-  if (!isOpen) {
-    return null;
-  }
+  };
+  const onClose = () => {
+    saveDraft(null);
+    dismiss();
+  };
 
   const technicianOptions = [
-    { value: '', label: 'Chọn KTV phụ trách' },
+    { value: '', label: technicianLoad.busy ? 'Đang tải KTV…' : 'Chọn KTV phụ trách' },
     ...technicianUsers.map((user) => ({
       value: String(user.userId || user.id),
       label: `${user.fullName || user.username} (Số lượng đang sửa chữa: ${user.activeRepairCount || 0})`,
@@ -1824,7 +1831,9 @@ function AssignOnSiteRepairModal({
         notes: notes.trim(),
         assignedAt: new Date().toISOString(),
       });
-      if (!saved) {
+      if (saved) {
+        saveDraft(null);
+      } else {
         setError('Chưa giao việc được. Vui lòng kiểm tra thông báo lỗi và thử lại.');
       }
     } catch (cause) {
@@ -1876,7 +1885,10 @@ function AssignOnSiteRepairModal({
                 rows={3}
                 placeholder="Ví dụ: Phím F4 bị kẹt, pedal vang bị kêu rè, nắp bàn phím bị lệch..."
                 value={issueDescription}
-                onChange={(e) => setIssueDescription(e.target.value)}
+                onChange={(e) => {
+                  setIssueDescription(e.target.value);
+                  saveDraft(e.target.value);
+                }}
               />
             </div>
 
@@ -1887,10 +1899,24 @@ function AssignOnSiteRepairModal({
                 id="onsite-technician"
                 label="KTV phụ trách"
                 value={String(selectedStaffId)}
-                onChange={setSelectedStaffId}
+                disabled={!technicianUsers.length}
+                onChange={(id) => {
+                  setSelectedStaffId(id);
+                  setError('');
+                }}
                 options={technicianOptions}
                 triggerClassName="dispatch-technician-select-trigger"
               />
+              {!technicianLoad.busy && !technicianUsers.length && (
+                <div role="status" className="dispatch-modal-hint">
+                  {technicianLoad.error
+                    ? `Không tải được danh sách KTV. ${technicianLoad.error}`
+                    : 'Không có kỹ thuật viên sửa chữa đang hoạt động.'}{' '}
+                  <button type="button" className="btn-secondary" onClick={technicianLoad.load}>
+                    Tải lại
+                  </button>
+                </div>
+              )}
             </div>
             <fieldset
               className="dispatch-form-group assign-repair-instruments"
@@ -1964,7 +1990,7 @@ function AssignOnSiteRepairModal({
             <button
               type="submit"
               className="btn-primary"
-              disabled={saving}
+              disabled={saving || !technicianUsers.length}
             >
               <Wrench size={16} /> {saving ? 'Đang lưu...' : 'Giao KTV sửa chữa'}
             </button>
@@ -1986,7 +2012,7 @@ export function IssueOnSitePartsModal({
 }) {
   const [selectedParts, setSelectedParts] = useState([]);
   const [partToAdd, setPartToAdd] = useState('');
-  const [partQty, setPartQty] = useState(1);
+  const [partQty, setPartQty] = useState('');
   const [partNote, setPartNote] = useState('');
   const [noPartsNeeded, setNoPartsNeeded] = useState(false);
   const [searchQuery, setSearchQuery] = useState('');
@@ -2034,7 +2060,7 @@ export function IssueOnSitePartsModal({
       setSelectedParts(onSiteRepair?.issuedParts || []);
       const firstValidPart = spareParts[0]?.sparePartId || spareParts[0]?.id;
       setPartToAdd(firstValidPart ? String(firstValidPart) : '');
-      setPartQty(1);
+      setPartQty('');
       setPartNote('');
       setNoPartsNeeded(Boolean(onSiteRepair?.noPartsNeeded));
       setSearchQuery('');
@@ -2047,19 +2073,46 @@ export function IssueOnSitePartsModal({
     return null;
   }
 
+  const alreadyAdded = selectedParts.find(
+    p => String(p.sparePartId) === String(partToAdd),
+  );
+  const available = selectedPartObj?.stockQuantity == null
+    ? Number.MAX_SAFE_INTEGER
+    : Math.max(0, selectedPartObj.stockQuantity - Number(alreadyAdded?.quantity || 0));
+
+  const validQuantity = (value, limit, allowEmpty = false) => {
+    if (allowEmpty && value === '') return true;
+    if (!/^[0-9]+$/.test(String(value)) || !Number.isSafeInteger(Number(value)) || Number(value) < 1) {
+      setError('Chỉ nhập số nguyên dương bằng các chữ số 0–9.');
+      return false;
+    }
+    if (limit != null && Number(value) > limit) {
+      setError(`Số lượng vượt tồn kho. Tối đa có thể chọn thêm ${limit}.`);
+      return false;
+    }
+    return true;
+  };
+
+  const changeQuantity = (value) => {
+    if (!validQuantity(value, available, true)) return;
+    setPartQty(value);
+    setError('');
+  };
+
   const handleAddPart = () => {
     if (!partToAdd || !selectedPartObj) {
       setError('Vui lòng chọn linh kiện từ danh mục kho.');
       return;
     }
-    const qty = Math.max(1, Number(partQty) || 1);
+    if (!validQuantity(partQty, available)) return;
+    const qty = Number(partQty);
     const existingIndex = selectedParts.findIndex(
       (p) => String(p.sparePartId) === String(selectedPartObj.sparePartId || selectedPartObj.id),
     );
 
     if (existingIndex >= 0) {
       const updated = [...selectedParts];
-      updated[existingIndex].quantity += qty;
+      updated[existingIndex] = { ...updated[existingIndex], quantity: Number(updated[existingIndex].quantity) + qty };
       if (partNote) {
         updated[existingIndex].note = partNote;
       }
@@ -2093,7 +2146,7 @@ export function IssueOnSitePartsModal({
         },
       ]);
     }
-    setPartQty(1);
+    setPartQty('');
     setPartNote('');
     setNoPartsNeeded(false);
     setError('');
@@ -2103,12 +2156,13 @@ export function IssueOnSitePartsModal({
     setSelectedParts(selectedParts.filter((_, i) => i !== index));
   };
 
-  const handleUpdatePartQty = (index, delta) => {
+  const handleUpdatePartQty = (index, value) => {
     const updated = [...selectedParts];
     const current = updated[index];
-    const nextQty = Math.max(1, (Number(current.quantity) || 1) + delta);
-    updated[index] = { ...current, quantity: nextQty };
+    if (!validQuantity(value, current.stockQuantity, true)) return;
+    updated[index] = { ...current, quantity: value === '' ? '' : Number(value) };
     setSelectedParts(updated);
+    setError('');
   };
 
   const handleUpdatePartNote = (index, note) => {
@@ -2131,6 +2185,7 @@ export function IssueOnSitePartsModal({
       );
       return;
     }
+    if (!noPartsNeeded && selectedParts.some(p => !validQuantity(p.quantity, p.stockQuantity))) return;
     onSubmit({
       parts: noPartsNeeded ? [] : selectedParts,
       noPartsNeeded,
@@ -2163,42 +2218,6 @@ export function IssueOnSitePartsModal({
         </div>
         <form onSubmit={handleSubmit}>
           <div className="dispatch-modal-body">
-            {/* Banner quy trình tự động duyệt */}
-            <div
-              style={{
-                background: '#eff6ff',
-                border: '1px solid #bfdbfe',
-                borderRadius: '10px',
-                padding: '12px 16px',
-                marginBottom: '16px',
-              }}
-            >
-              <div
-                style={{
-                  display: 'flex',
-                  alignItems: 'center',
-                  gap: '8px',
-                  color: '#1e40af',
-                  fontWeight: 700,
-                  fontSize: '13.5px',
-                }}
-              >
-                <CheckCircle2
-                  size={17}
-                  color="#2563eb"
-                /> Phiếu xuất kho này được hệ thống MẶC ĐỊNH ĐỒNG Ý ngay sau khi tạo
-              </div>
-              <p
-                style={{
-                  margin: '4px 0 0 25px',
-                  fontSize: '12.5px',
-                  color: '#3b82f6',
-                  lineHeight: '1.45',
-                }}
-              >
-                Kỹ thuật viên chuẩn bị các linh kiện cần mang theo đi sửa cho khách. Khi bấm xác nhận, hệ thống lập tức tạo và duyệt phiếu xuất kho để KTV nhanh chóng lên đường.
-              </p>
-            </div>
 
             {error && (
               <div
@@ -2299,48 +2318,6 @@ export function IssueOnSitePartsModal({
                   </div>
                 )}
 
-                {/* Gợi ý linh kiện phổ biến thường mang đi */}
-                <div style={{ marginBottom: '12px' }}>
-                  <span
-                    style={{
-                      fontSize: '11px',
-                      color: '#64748b',
-                      fontWeight: 600,
-                      marginRight: '6px',
-                    }}
-                  >
-                    Gợi ý nhanh:
-                  </span>
-                  <div
-                    style={{
-                      display: 'inline-flex',
-                      flexWrap: 'wrap',
-                      gap: '6px',
-                      verticalAlign: 'middle',
-                    }}
-                  >
-                    {spareParts.slice(0, 5).map((p) => {
-                      const isChosen = String(p.sparePartId || p.id) === String(partToAdd);
-                      return (
-                        <button
-                          key={p.sparePartId || p.id}
-                          type="button"
-                          className="part-quick-note-chip"
-                          style={{
-                            background: isChosen ? '#2563eb' : '#fff',
-                            color: isChosen ? '#fff' : '#334155',
-                            borderColor: isChosen ? '#2563eb' : '#cbd5e1',
-                            fontWeight: isChosen ? 700 : 500,
-                          }}
-                          onClick={() => handleSelectQuickPart(p)}
-                        >
-                          {p.partName || p.name}
-                        </button>
-                      );
-                    })}
-                  </div>
-                </div>
-
                 {/* Form chọn linh kiện & số lượng */}
                 <div className="part-selection-form">
                   <div
@@ -2400,29 +2377,24 @@ export function IssueOnSitePartsModal({
                       <button
                         type="button"
                         className="part-stepper-btn"
-                        onClick={() => setPartQty(Math.max(1, partQty - 1))}
+                        onClick={() => changeQuantity(Number(partQty) - 1)}
                         disabled={partQty <= 1}
                       >
                         -
                       </button>
                       <input
-                        type="number"
+                        type="text"
                         inputMode="numeric"
-                        min="1"
-                        max={
-                          selectedPartObj?.stockQuantity != null &&
-                          selectedPartObj.stockQuantity > 0
-                            ? selectedPartObj.stockQuantity
-                            : undefined
-                        }
+                        aria-label="Số lượng linh kiện cần mang theo"
                         className="part-stepper-input"
                         value={partQty}
-                        onChange={(e) => setPartQty(Math.max(1, parseInt(e.target.value) || 1))}
+                        onChange={(e) => changeQuantity(e.target.value)}
                       />
                       <button
                         type="button"
                         className="part-stepper-btn"
-                        onClick={() => setPartQty(partQty + 1)}
+                        onClick={() => changeQuantity(Number(partQty) + 1)}
+                        disabled={Number(partQty) >= available}
                       >
                         +
                       </button>
@@ -2527,26 +2499,6 @@ export function IssueOnSitePartsModal({
                           /> {selectedPartObj.locationName || selectedPartObj.locationCode}
                         </span>
                       )}
-                    </div>
-
-                    {/* Quick note preset chips */}
-                    <div className="part-quick-notes">
-                      <span style={{ fontSize: '11px', color: '#64748b' }}>Ghi chú nhanh:</span>
-                      {[
-                        'Dự phòng thay phím ẩm',
-                        'Dự phòng đứt dây đàn',
-                        'Cân chỉnh pedal',
-                        'Thay nỉ đệm mòn',
-                      ].map((note) => (
-                        <button
-                          key={note}
-                          type="button"
-                          className="part-quick-note-chip"
-                          onClick={() => setPartNote(note)}
-                        >
-                          {note}
-                        </button>
-                      ))}
                     </div>
                   </div>
                 )}
@@ -2662,30 +2614,26 @@ export function IssueOnSitePartsModal({
                                     type="button"
                                     className="part-stepper-btn"
                                     style={{ width: '26px' }}
-                                    onClick={() => handleUpdatePartQty(idx, -1)}
+                                    onClick={() => handleUpdatePartQty(idx, Number(p.quantity) - 1)}
                                     disabled={p.quantity <= 1}
                                   >
                                     -
                                   </button>
                                   <input
-                                    type="number"
+                                    type="text"
                                     inputMode="numeric"
-                                    min="1"
+                                    aria-label={`Số lượng ${p.partName}`}
                                     className="part-stepper-input"
                                     style={{ width: '45px', fontSize: '13px' }}
                                     value={p.quantity}
-                                    onChange={(e) => {
-                                      const val = Math.max(1, parseInt(e.target.value) || 1);
-                                      const updated = [...selectedParts];
-                                      updated[idx].quantity = val;
-                                      setSelectedParts(updated);
-                                    }}
+                                    onChange={(e) => handleUpdatePartQty(idx, e.target.value)}
                                   />
                                   <button
                                     type="button"
                                     className="part-stepper-btn"
                                     style={{ width: '26px' }}
-                                    onClick={() => handleUpdatePartQty(idx, 1)}
+                                    onClick={() => handleUpdatePartQty(idx, Number(p.quantity) + 1)}
+                                    disabled={p.stockQuantity != null && Number(p.quantity) >= p.stockQuantity}
                                   >
                                     +
                                   </button>
@@ -2807,7 +2755,7 @@ export function StaffReportRepairModal(props) {
       items={items}
     />
   ) : (
-    <SingleInstrumentRepairReportModal {...props} />
+    <SingleInstrumentRepairReportModal key={props.order?.dispatchOrderId} {...props} />
   );
 }
 
@@ -3235,11 +3183,8 @@ function SingleInstrumentRepairReportModal({ isOpen, onClose, onSubmit, onSiteRe
           sparePartId: p.sparePartId,
           partName: p.partName,
           partCode: p.partCode || '',
-          issuedQuantity: Number(p.quantity || p.issuedQuantity) || 1,
-          usedQuantity:
-            existing?.usedQuantity != null
-              ? Number(existing.usedQuantity)
-              : Number(p.quantity || p.issuedQuantity) || 1,
+          issuedQuantity: Number(p.quantity ?? p.issuedQuantity ?? 0),
+          usedQuantity: String(existing?.usedQuantity ?? p.quantity ?? p.issuedQuantity ?? 0),
           unitCost: p.unitCost || 0,
           note: existing?.note || p.note || '',
         };
@@ -3255,13 +3200,24 @@ function SingleInstrumentRepairReportModal({ isOpen, onClose, onSubmit, onSiteRe
     return null;
   }
 
-  const handleUsedQtyChange = (idx, val) => {
-    const updated = [...partUsages];
-    const item = updated[idx];
-    const maxQty = item.issuedQuantity;
-    const qty = Math.max(0, Math.min(maxQty, Number(val) || 0));
-    updated[idx] = { ...item, usedQuantity: qty };
-    setPartUsages(updated);
+  const quantityError = (value, max) => {
+    if (value === '') return 'Nhập 0 nếu không sử dụng.';
+    if (!/^[0-9]+$/.test(value)) return 'Chỉ nhập chữ số 0–9.';
+    if (!Number.isSafeInteger(Number(value)) || Number(value) > max) {
+      return 'Đã vượt số lượng mang đi.';
+    }
+    return '';
+  };
+  const usageErrors = partUsages.map(
+    p => p.inputError || quantityError(p.usedQuantity, p.issuedQuantity),
+  );
+  const hasInvalidUsage = repairResult === 'Repaired' && usageErrors.some(Boolean);
+  const handleUsedQtyChange = (idx, value) => {
+    setPartUsages(parts => parts.map((item, index) => {
+      if (index !== idx) return item;
+      const inputError = quantityError(value, item.issuedQuantity);
+      return { ...item, usedQuantity: inputError ? '' : value, inputError };
+    }));
   };
 
   const handlePartNoteChange = (idx, text) => {
@@ -3272,13 +3228,14 @@ function SingleInstrumentRepairReportModal({ isOpen, onClose, onSubmit, onSiteRe
 
   const handleSubmit = (e) => {
     e.preventDefault();
+    if (hasInvalidUsage) return;
     if (repairResult === 'Unrepairable' && !unrepairableReason.trim()) {
       setError('Vui lòng nêu rõ lý do không thể sửa chữa tận nơi.');
       return;
     }
 
     const finalParts = partUsages.map((p) => {
-      const used = repairResult === 'Repaired' ? Number(p.usedQuantity) || 0 : 0;
+      const used = repairResult === 'Repaired' ? Number(p.usedQuantity) : 0;
       const surplus = p.issuedQuantity - used;
       return {
         sparePartId: p.sparePartId,
@@ -3334,38 +3291,20 @@ function SingleInstrumentRepairReportModal({ isOpen, onClose, onSubmit, onSiteRe
         </div>
         <form onSubmit={handleSubmit}>
           <div className="dispatch-modal-body">
-            <div
-              style={{
-                background: '#f0fdf4',
-                border: '1px solid #bbf7d0',
-                borderRadius: '8px',
-                padding: '12px 14px',
-                marginBottom: '16px',
-              }}
-            >
-              <div
-                style={{
-                  display: 'flex',
-                  alignItems: 'center',
-                  gap: '8px',
-                  color: '#166534',
-                  fontWeight: 600,
-                  fontSize: '13px',
-                }}
-              >
-                <CheckCircle2 size={16} /> Báo cáo kết quả sửa chữa này được hệ thống MẶC ĐỊNH PHÊ DUYỆT ngay sau khi gửi
-              </div>
-              <p style={{ margin: '4px 0 0 24px', fontSize: '12px', color: '#15803d' }}>
-                Kỹ thuật viên xác nhận số lượng linh kiện thực tế đã dùng. Nếu có linh kiện mang theo nhưng không dùng hết, hệ thống sẽ yêu cầu hoàn trả lại kho.
-              </p>
-            </div>
-
-            {error && (
+            {(hasInvalidUsage || error) && (
               <div
                 className="dispatch-form-error"
+                role="alert"
                 style={{ marginBottom: '12px' }}
               >
-                <AlertTriangle size={16} /> {error}
+                <AlertTriangle size={16} />
+                <div>
+                  {hasInvalidUsage ? usageErrors.map((message, idx) => message && (
+                    <div key={idx} id={`usage-error-${idx}`}>
+                      <strong>{partUsages[idx].partName}</strong> — {message}
+                    </div>
+                  )) : error}
+                </div>
               </div>
             )}
 
@@ -3433,6 +3372,7 @@ function SingleInstrumentRepairReportModal({ isOpen, onClose, onSubmit, onSiteRe
                       </thead>
                       <tbody>
                         {partUsages.map((p, idx) => {
+                          const inputError = usageErrors[idx];
                           const used = Number(p.usedQuantity) || 0;
                           const surplus = p.issuedQuantity - used;
                           return (
@@ -3454,10 +3394,12 @@ function SingleInstrumentRepairReportModal({ isOpen, onClose, onSubmit, onSiteRe
                                 style={{ textAlign: 'center' }}
                               >
                                 <input
-                                  type="number"
+                                  type="text"
                                   inputMode="numeric"
-                                  min="0"
-                                  max={p.issuedQuantity}
+                                  aria-label={`Thực tế đã dùng: ${p.partName}`}
+                                  aria-invalid={!!inputError}
+                                  aria-describedby={inputError ? `usage-error-${idx}` : undefined}
+                                  onFocus={(e) => e.target.select()}
                                   value={p.usedQuantity}
                                   onChange={(e) => handleUsedQtyChange(idx, e.target.value)}
                                   style={{
@@ -3474,7 +3416,7 @@ function SingleInstrumentRepairReportModal({ isOpen, onClose, onSubmit, onSiteRe
                                 data-label="Xuất thừa (Hoàn kho)"
                                 style={{ textAlign: 'center' }}
                               >
-                                {surplus > 0 ? (
+                                {inputError ? '—' : surplus > 0 ? (
                                   <span
                                     style={{
                                       display: 'inline-flex',
@@ -3488,7 +3430,7 @@ function SingleInstrumentRepairReportModal({ isOpen, onClose, onSubmit, onSiteRe
                                       fontSize: '12px',
                                     }}
                                   >
-                                    Thừa {surplus} cái (Cần hoàn kho)
+                                    {surplus}
                                   </span>
                                 ) : (
                                   <span
@@ -3501,7 +3443,7 @@ function SingleInstrumentRepairReportModal({ isOpen, onClose, onSubmit, onSiteRe
                                       fontSize: '12px',
                                     }}
                                   >
-                                    Dùng hết ({p.issuedQuantity})
+                                    0
                                   </span>
                                 )}
                               </td>
@@ -3589,6 +3531,7 @@ function SingleInstrumentRepairReportModal({ isOpen, onClose, onSubmit, onSiteRe
             <button
               type="submit"
               className="btn-primary"
+              disabled={hasInvalidUsage}
               style={{ background: '#059669' }}
             >
               <CheckCircle2 size={16} /> Hoàn tất & Duyệt kết quả sửa chữa
@@ -3608,7 +3551,6 @@ export function ConfirmReturnSurplusPartsModal({
   onSiteRepair,
   locations = [],
 }) {
-  const [returnLocationId, setReturnLocationId] = useState('');
   const [returnNotes, setReturnNotes] = useState(
     'Đã nhập lại kho các linh kiện xuất thừa sau sửa chữa tận nơi',
   );
@@ -3628,24 +3570,42 @@ export function ConfirmReturnSurplusPartsModal({
 
   useEffect(() => {
     if (isOpen) {
-      const defaultLoc = locations.find(
-        (l) => l.isActive !== false && l.locationType === 'SPARE_PART',
-      );
-      setReturnLocationId(defaultLoc?.locationId ? String(defaultLoc.locationId) : '');
       setReturnNotes('Đã nhập lại kho các linh kiện xuất thừa sau sửa chữa tận nơi');
     }
-  }, [isOpen, locations]);
+  }, [isOpen]);
 
-  if (!isOpen) {
-    return null;
-  }
+  if (!isOpen) return null;
 
+  // Match the server's reverse allocation order for unused parts.
+  const destinations = surplusParts.flatMap(part => {
+    const issued = onSiteRepair.issuedParts?.find(p => String(p.sparePartId) === String(part.sparePartId));
+    let remaining = Number(part.surplusQuantity);
+    const rows = [];
+    for (const allocation of [...(issued?.allocations ?? [])].reverse()) {
+      if (!remaining) break;
+      const quantity = Math.min(remaining, Number(allocation.quantity));
+      if (!(quantity > 0)) continue;
+      const location = locations.find(l => String(l.locationId) === String(allocation.locationId));
+      const label = location?.locationName || allocation.locationName || location?.locationCode || allocation.locationCode;
+      rows.push({
+        id: allocation.locationId,
+        label: label || (allocation.locationId ? 'Vị trí #' + allocation.locationId : 'Thiếu vị trí xuất'),
+      });
+      remaining -= quantity;
+    }
+    if (remaining) rows.push({ label: 'Thiếu vị trí xuất' });
+    return rows;
+  });
+  const canReturn = destinations.length > 0 && destinations.every(row => row.id);
+  const locationLabels = [...new Set(destinations.map(row => row.label))];
   const handleSubmit = (e) => {
     e.preventDefault();
-    const loc = locations.find((l) => String(l.locationId) === String(returnLocationId));
+    if (!canReturn) return;
+    // Older APIs require one location. Never redirect a multi-shelf return to the first shelf.
+    const locationIds = new Set(destinations.map(row => Number(row.id)));
     onSubmit({
-      returnLocationId: returnLocationId ? Number(returnLocationId) : null,
-      returnLocationName: loc ? loc.locationName || loc.locationCode : 'Kho phụ tùng',
+      returnLocationId: locationIds.size === 1 ? Number(destinations[0].id) : null,
+      returnLocationName: locationLabels.join(', '),
       returnNotes: returnNotes.trim(),
       surplusParts,
     });
@@ -3728,24 +3688,11 @@ export function ConfirmReturnSurplusPartsModal({
             </div>
 
             <div className="dispatch-form-group">
-              <label>Vị trí nhận hoàn vào kho</label>
-              <select
-                required
-                value={returnLocationId}
-                onChange={(e) => setReturnLocationId(e.target.value)}
-              >
-                <option value="">-- Chọn vị trí kho linh kiện --</option>
-                {locations
-                  .filter((l) => l.isActive !== false && l.locationType === 'SPARE_PART')
-                  .map((l) => (
-                    <option
-                      key={l.locationId}
-                      value={l.locationId}
-                    >
-                      {storageLocationLabel(l)}
-                    </option>
-                  ))}
-              </select>
+              <strong>Vị trí nhận hoàn vào kho</strong>
+              {locationLabels.map(label => (
+                <div key={label}><MapPin size={14} /> {label}</div>
+              ))}
+              {!canReturn && <div role="alert">Không xác định được vị trí xuất để hoàn linh kiện.</div>}
             </div>
 
             <div className="dispatch-form-group">
@@ -3766,6 +3713,7 @@ export function ConfirmReturnSurplusPartsModal({
             >Hủy</button>
             <button
               type="submit"
+              disabled={!canReturn}
               className="dispatch-btn warning"
               style={{ background: '#d97706', minHeight: '38px', padding: '0 16px', color: '#fff' }}
             >
@@ -3988,7 +3936,7 @@ function DispatchOrderCard({
   handover,
   locations,
   technicianUsers,
-  warehouseStaffUsers,
+  technicianLoad,
   spareParts,
   userRole,
   currentUser,
@@ -3997,7 +3945,6 @@ function DispatchOrderCard({
 }) {
   const isSale = ['SALE_STAFF', 'SALE'].includes(userRole);
   const pendingDispatch = order.status === 'PendingDispatch';
-  const effectiveTechnicians = technicianUsers || warehouseStaffUsers || [];
   const [isCollapsed, setIsCollapsed] = useState(false);
   // Modals state
   const [showDeliveryModal, setShowDeliveryModal] = useState(false);
@@ -4130,6 +4077,10 @@ function DispatchOrderCard({
       return null;
     }
   }, [order.onSiteRepair, order.dispatchOrderId]);
+
+  const repairDraftKey = currentUser?.userId
+    ? `onsite-draft:${currentUser.userId}:${order.dispatchOrderId}:${order.createdAt}:${onSiteRepair?.requestedAt ?? 'new'}`
+    : null;
 
   // Workflow state comes exclusively from the backend. Remove legacy browser
   // mirrors so reused dispatch IDs cannot inherit another order's history.
@@ -5755,14 +5706,18 @@ function DispatchOrderCard({
         directReturn={directReturn}
       />
 
-      <AssignOnSiteRepairModal
-        isOpen={showAssignRepairModal}
-        onClose={() => setShowAssignRepairModal(false)}
-        onSubmit={handleAssignRepairSubmit}
-        technicianUsers={effectiveTechnicians}
-        request={onSiteRepair?.status === 'Requested' ? onSiteRepair : null}
-        order={{ ...order, items: order.items.filter((item) => !item.returnedToWarehouse) }}
-      />
+      {showAssignRepairModal && (
+        <AssignOnSiteRepairModal
+          key={repairDraftKey}
+          draftKey={repairDraftKey}
+          onClose={() => setShowAssignRepairModal(false)}
+          onSubmit={handleAssignRepairSubmit}
+          technicianUsers={technicianUsers}
+          technicianLoad={technicianLoad}
+          request={onSiteRepair?.status === 'Requested' ? onSiteRepair : null}
+          order={{ ...order, items: order.items.filter((item) => !item.returnedToWarehouse) }}
+        />
+      )}
 
       <OwnerReviewRepairModal
         isOpen={showOwnerReviewModal}
@@ -5802,7 +5757,6 @@ export default function DispatchOrders({ embedded = false }) {
     return {
       orders: orderList,
       locations: [],
-      users: [],
       spareParts: [],
       handovers: [],
       repairOrders: [],
@@ -5816,18 +5770,16 @@ export default function DispatchOrders({ embedded = false }) {
     let active = true;
     Promise.all([
       warehouseLocationService.getOptions().catch(() => []),
-      userService.getEveryUser().catch(() => ({ items: [] })),
       sparePartService.getAll().catch(() => []),
       orderHandoverService.getAll().catch(() => ({ items: [] })),
       repairService.getOrders().catch(() => []),
-    ]).then(([locations, users, spareParts, handovers, repairOrders]) => {
+    ]).then(([locations, spareParts, handovers, repairOrders]) => {
       if (!active) {
         return;
       }
       state.setData((current) => ({
         ...current,
         locations: Array.isArray(locations) ? locations : locations?.items || [],
-        users: users?.items || (Array.isArray(users) ? users : []),
         spareParts: Array.isArray(spareParts) ? spareParts : spareParts?.items || [],
         handovers: Array.isArray(handovers) ? handovers : handovers?.items || [],
         repairOrders: Array.isArray(repairOrders) ? repairOrders : repairOrders?.items || [],
@@ -5864,47 +5816,15 @@ export default function DispatchOrders({ embedded = false }) {
     }, {});
   }, [state.data?.repairOrders]);
 
-  // Lọc danh sách Kỹ thuật viên sửa chữa (Repair Technician)
-  const technicianUsers = useMemo(() => {
-    const list = (state.data?.users || []).filter((u) => {
-      if (u.isActive === false) {
-        return false;
-      }
-      const roleCode = String(
-        u.roleCode || u.role?.roleCode || (typeof u.role === 'string' ? u.role : '') || '',
-      )
-        .toUpperCase()
-        .trim();
-      const roleName = String(u.roleName || u.role?.roleName || '')
-        .toLowerCase()
-        .trim();
-      if (roleCode === 'REPAIR_TECHNICIAN' || roleCode === 'TECHNICIAN') {
-        return true;
-      }
-      if (
-        roleName.includes('repair') ||
-        roleName.includes('sửa chữa') ||
-        roleName.includes('kỹ thuật')
-      ) {
-        return true;
-      }
-      return false;
-    });
-    const technicians =
-      list.length > 0
-        ? list
-        : (state.data?.users || []).filter(
-            (u) =>
-              u.isActive !== false &&
-              ['REPAIR_TECHNICIAN', 'TECHNICIAN', 'WAREHOUSE_STAFF', 'STAFF'].includes(
-                String(u.roleCode || '').toUpperCase(),
-              ),
-          );
-    return technicians.map((user) => ({
+  const technicianLoad = useBusinessLoad(
+    () => userService.getEveryUser({ role: 'REPAIR_TECHNICIAN', status: 'active' }),
+    [currentUser?.userId],
+  );
+  const technicianUsers = useMemo(() =>
+    (technicianLoad.data?.items || []).map((user) => ({
       ...user,
-      activeRepairCount: activeRepairCountByTechnician[String(user.userId || user.id)] || 0,
-    }));
-  }, [state.data?.users, activeRepairCountByTechnician]);
+      activeRepairCount: activeRepairCountByTechnician[String(user.userId)] || 0,
+    })), [technicianLoad.data, activeRepairCountByTechnician]);
 
   const orders = state.data?.orders || [];
   const hasPendingAutoCompletion = orders.some(
@@ -6137,6 +6057,7 @@ export default function DispatchOrders({ embedded = false }) {
             handover={handover}
             locations={state.data?.locations || []}
             technicianUsers={technicianUsers}
+            technicianLoad={technicianLoad}
             spareParts={state.data?.spareParts || []}
             userRole={userRole}
             currentUser={currentUser}

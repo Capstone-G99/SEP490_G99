@@ -3256,6 +3256,32 @@
   text-align: right;
 }
 
+.wl-box-history-dialog {
+  width: min(760px, 94vw);
+  max-height: 85dvh;
+  margin: auto;
+  padding: 0;
+  border: 0;
+  border-radius: 16px;
+  color: #0f172a;
+  box-shadow: 0 16px 56px #0f172a33;
+}
+
+.wl-box-history-dialog[open] {
+  display: flex;
+  flex-direction: column;
+}
+
+.wl-box-history-dialog::backdrop {
+  background: rgb(15 23 42 / 45%);
+}
+
+.wl-box-history-dialog .im-modal-body {
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding: 24px;
+}
+
 .wl-hic-timeline {
   display: flex;
   flex-direction: column;

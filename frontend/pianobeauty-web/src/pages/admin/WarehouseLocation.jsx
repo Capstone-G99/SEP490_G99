@@ -1,6 +1,6 @@
 import { containerStockHistory } from '../../services/containerStockHistory';
 import React, { useState, useEffect, useMemo, useCallback, useRef } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { Link, useNavigate } from 'react-router-dom';
 import { getCurrentUser } from '../../api/authStorage';
 import Sidebar from '../../components/sidebar/Sidebar';
 import { Header } from '../../components/header/Header.jsx';
@@ -248,11 +248,103 @@ export const setLocationGridPos = (description, row, col) => {
   return clean ? `${clean} [grid:${row},${col}]` : `[grid:${row},${col}]`;
 };
 
+function BoxTimeline({ box: c, renderReceipt }) {
+  return (
+    <div className="wl-hic-timeline">
+      {c.isDepleted && (
+        <div className="wl-hic-timeline-item depleted">
+          <div className="wl-ht-dot depleted" />
+          <div className="wl-ht-content">
+            <div className="wl-ht-time"><strong>HẾT LINH KIỆN:</strong> {c.depletedAt ? new Date(c.depletedAt).toLocaleString('vi-VN') : 'Chưa xác định thời điểm'}</div>
+            <div className="wl-ht-desc">{c.depletionReason} Tồn hiện tại bằng 0; thùng được ẩn khỏi danh sách còn hàng trên kệ.</div>
+          </div>
+        </div>
+      )}
+      {[...(c.events || [])].reverse().map((event, eventIndex) => (
+        <div key={eventIndex} className={`wl-hic-timeline-item ${event.kind}`}>
+          <div className={`wl-ht-dot ${event.kind}`} />
+          <div className="wl-ht-content">
+            <div className="wl-ht-time"><strong>{event.title}:</strong> {event.date ? new Date(event.date).toLocaleString('vi-VN') : 'Chưa ghi nhận thời điểm'}</div>
+            <div className="wl-ht-desc">{event.description}</div>
+            {event.taskId && <button type="button" className="wl-hic-action-btn" onClick={() => navigate(`/inventory-audit/assignment?taskId=${encodeURIComponent(event.taskId)}`)}>Xem báo cáo kiểm kê</button>}
+          </div>
+        </div>
+      ))}
+      <div className="wl-hic-timeline-item in">
+        <div className="wl-ht-dot in" />
+        <div className="wl-ht-content">
+          <div className="wl-ht-time"><strong>NHẬP KHO:</strong> {c.receivedAt ? new Date(c.receivedAt).toLocaleString('vi-VN') : 'Chưa ghi nhận thời điểm'}</div>
+          <div className="wl-ht-desc">Nhập {c.initialQty} {c.unit || 'đơn vị'} {c.itemName}. Phiếu nhập <code>{renderReceipt(c)}</code>.</div>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+function BoxHistoryButton({ box: c, renderReceipt }) {
+  const dialog = useRef(null);
+  const [open, setOpen] = useState(false);
+  return (
+    <>
+      <button
+        type="button"
+        className="im-btn im-btn-outline"
+        style={{ alignSelf: 'flex-end' }}
+        aria-haspopup="dialog"
+        onClick={() => {
+          setOpen(true);
+          dialog.current.showModal();
+        }}
+      >
+        <History size={16} /> Lịch sử
+      </button>
+      <dialog
+        ref={dialog}
+        className="wl-box-history-dialog"
+        aria-label={`Lịch sử thùng ${c.boxCode || c.containerName}`}
+        onClose={() => setOpen(false)}
+        onKeyDown={event => {
+          if (event.key === 'Escape') event.stopPropagation();
+        }}
+      >
+        <div className="im-modal-header wl-history-modal-header">
+          <div>
+            <h3 className="im-modal-title">Lịch sử thùng {c.boxCode || c.containerName}</h3>
+            <span className="wl-history-subtitle">{c.itemName}</span>
+          </div>
+          <button type="button" className="im-close-btn" aria-label="Đóng lịch sử" onClick={() => dialog.current.close()}>
+            <X size={18} />
+          </button>
+        </div>
+        {open && (
+          <div className="im-modal-body">
+            <BoxTimeline box={c} renderReceipt={renderReceipt} />
+          </div>
+        )}
+        <div className="im-modal-footer">
+          <button type="button" className="im-btn im-btn-outline" onClick={() => dialog.current.close()}>Đóng</button>
+        </div>
+      </dialog>
+    </>
+  );
+}
+
 export default function WarehouseLocation() {
   const navigate = useNavigate();
   const user = getCurrentUser();
   const role = (user?.role || user?.roleCode || '').trim().toUpperCase();
   const isOwner = ['BUSINESS_OWNER', 'OWNER'].includes(role);
+  const renderReceipt = (container) =>
+    isOwner && container.purchaseReceiptId ? (
+      <Link
+        to={`/supplier-batch-management?tab=receiving&purchaseId=${container.purchaseReceiptId}`}
+        style={{ color: '#4f46e5', textDecoration: 'underline' }}
+      >
+        {container.receivingCode}
+      </Link>
+    ) : (
+      container.receivingCode || '—'
+    );
   const canArrange = canManageArrangement(role);
   const isReadOnlyViewer = ['REPAIR_TECHNICIAN', 'TECHNICIAN'].includes(role);
 
@@ -443,6 +535,11 @@ export default function WarehouseLocation() {
   const [historyModalRack, setHistoryModalRack] = useState(null);
   const [historyFilterTab, setHistoryFilterTab] = useState('ALL'); // 'ALL' | 'ACTIVE' | 'DEPLETED'
   const [historySearchTerm, setHistorySearchTerm] = useState('');
+  const openBoxHistory = (rack, box) => {
+    setHistoryModalRack({ ...rack, selectedBoxId: box.boxId });
+    setHistoryFilterTab('ALL');
+    setHistorySearchTerm('');
+  };
   const [manualDepletedMap, setManualDepletedMap] = useState(() => {
     try {
       const stored = localStorage.getItem('warehouse_depleted_containers');
@@ -1452,7 +1549,9 @@ export default function WarehouseLocation() {
     if (!historyModalRack) {
       return [];
     }
-    return getRackContainerDetails(historyModalRack.locationId, historyModalRack.containers);
+    const boxes = getRackContainerDetails(historyModalRack.locationId, historyModalRack.containers);
+    if (historyModalRack.selectedBoxId == null) return boxes;
+    return boxes.filter(box => box.boxId === historyModalRack.selectedBoxId);
   }, [historyModalRack, getRackContainerDetails]);
 
   const modalActiveList = useMemo(() => {
@@ -1469,14 +1568,6 @@ export default function WarehouseLocation() {
 
   const modalTotalRemaining = useMemo(() => {
     return modalContainerList.reduce((sum, c) => sum + (c.remainingQty || 0), 0);
-  }, [modalContainerList]);
-
-  const modalTotalConsumed = useMemo(() => {
-    return modalContainerList.reduce((sum, c) => sum + (c.consumedQty || 0), 0);
-  }, [modalContainerList]);
-
-  const modalTotalReturned = useMemo(() => {
-    return modalContainerList.reduce((sum, c) => sum + (c.totalReturned || 0), 0);
   }, [modalContainerList]);
 
   const modalFilteredList = useMemo(() => {
@@ -3540,9 +3631,7 @@ export default function WarehouseLocation() {
                                                   title={`Thùng ${c.boxCode || c.containerName} (Còn ${c.remainingQty} {c.unit || 'đơn vị'}) - Nhấp để xem lịch sử`}
                                                   onClick={(e) => {
                                                     e.stopPropagation();
-                                                    setHistoryModalRack(rackLoc);
-                                                    setHistoryFilterTab('ALL');
-                                                    setHistorySearchTerm(c.boxCode || c.containerName);
+                                                    openBoxHistory(rackLoc, c);
                                                   }}
                                                   style={{ cursor: 'pointer' }}
                                                 >
@@ -3817,16 +3906,14 @@ export default function WarehouseLocation() {
                                         <tr 
                                           key={i}
                                           onClick={() => {
-                                            setHistoryModalRack(selectedLocation);
-                                            setHistoryFilterTab('ALL');
-                                            setHistorySearchTerm(c.boxCode || c.containerName);
+                                            openBoxHistory(selectedLocation, c);
                                           }}
                                           style={{ cursor: 'pointer' }}
                                           title="Nhấp để xem chi tiết lịch sử thùng"
                                         >
                                           <td className="wl-code-col">{c.boxCode || c.containerName}</td>
                                           <td>
-                                            <span className="wl-rec-code-tag">{c.receivingCode}</span>
+                                            <span className="wl-rec-code-tag">{renderReceipt(c)}</span>
                                           </td>
                                           <td className="wl-qty-col">
                                             <strong style={{ color: '#047857' }}>{c.remainingQty}</strong>
@@ -4585,7 +4672,7 @@ export default function WarehouseLocation() {
                 </div>
                 <div>
                   <h3 className="im-modal-title">
-                    Lịch Sử Vào & Hết Của Thùng Hàng
+                    {historyModalRack.selectedBoxId != null ? 'Lịch sử thùng hàng' : 'Lịch Sử Vào & Hết Của Thùng Hàng'}
                   </h3>
                   <span className="wl-history-subtitle">
                     Kệ: <strong>{historyModalRack.rack || '—'}</strong> • Dãy: <strong>{historyModalRack.aisle || '—'}</strong> • Zone: <strong>{historyModalRack.zone || '—'}</strong>
@@ -4598,7 +4685,8 @@ export default function WarehouseLocation() {
             </div>
 
             <div className="im-modal-body wl-history-modal-body">
-              {/* KPI Cards in Modal */}
+              {historyModalRack.selectedBoxId == null && (
+              <>
               <div className="wl-history-kpi-grid">
                 <div className="wl-history-kpi-card total">
                   <span className="wl-hk-label">TỔNG THÙNG ĐÃ VÀO</span>
@@ -4620,9 +4708,6 @@ export default function WarehouseLocation() {
                   <div className="wl-hk-value" style={{ color: '#2563eb' }}>
                     {modalTotalRemaining} / {modalTotalInitial}
                   </div>
-                  <span className="wl-hk-sub">
-                    KTV xác nhận dùng {modalTotalConsumed}{modalTotalReturned > 0 ? ` • Hoàn lại +${modalTotalReturned}` : ''}
-                  </span>
                 </div>
               </div>
 
@@ -4663,6 +4748,8 @@ export default function WarehouseLocation() {
                 </div>
               </div>
 
+              </>
+              )}
               {/* Container Items List */}
               {modalFilteredList.length === 0 ? (
                 <div className="wl-history-empty">
@@ -4672,7 +4759,7 @@ export default function WarehouseLocation() {
               ) : (
                 <div className="wl-history-cards-list">
                   {modalFilteredList.map((c, idx) => (
-                    <div key={idx} className={`wl-history-item-card ${c.isDepleted ? 'depleted' : 'active'}`}>
+                    <div key={c.boxId ?? idx} className={`wl-history-item-card ${c.isDepleted ? 'depleted' : 'active'}`}>
                       {/* Header of container card */}
                       <div className="wl-hic-header">
                         <div className="wl-hic-title-wrap">
@@ -4688,7 +4775,7 @@ export default function WarehouseLocation() {
                             </span>
                           ) : (
                             <span className="wl-hic-status-badge active">
-                              🟢 ĐANG CHỨA ({c.remainingQty} {c.unit || 'đơn vị'})
+                              🟢 ĐANG CHỨA ({c.remainingQty}/{c.initialQty} {c.unit || 'đơn vị'})
                             </span>
                           )}
                           {!c.stockLedger && <button
@@ -4706,29 +4793,21 @@ export default function WarehouseLocation() {
                       <div className="wl-hic-meta-grid">
                         <div>
                           <span>Phiếu nhập:</span>
-                          <strong>{c.receivingCode || '—'}</strong>
+                          <strong>{renderReceipt(c)}</strong>
                         </div>
                         <div>
-                          <span>SL ban đầu:</span>
-                          <strong>{c.initialQty} {c.unit || 'đơn vị'}</strong>
+                          <span>Hiện tại / Ban đầu:</span>
+                          <strong style={{ color: c.remainingQty > 0 ? '#059669' : '#64748b' }}>
+                            {c.remainingQty}/{c.initialQty} {c.unit || 'đơn vị'}
+                          </strong>
                         </div>
                         <div>
-                          <span>Đã xuất (KTV lấy):</span>
+                          <span>Đã xuất:</span>
                           <strong style={{ color: '#d97706' }}>{c.totalPicked || 0} {c.unit || 'đơn vị'}</strong>
                         </div>
                         <div>
                           <span>Hoàn lại thùng:</span>
                           <strong style={{ color: '#059669' }}>+{c.totalReturned || 0} {c.unit || 'đơn vị'}</strong>
-                        </div>
-                        <div>
-                          <span>KTV xác nhận đã dùng:</span>
-                          <strong style={{ color: '#dc2626' }}>{c.consumedQty} {c.unit || 'đơn vị'}</strong>
-                        </div>
-                        <div>
-                          <span>Tồn hiện tại:</span>
-                          <strong style={{ color: c.remainingQty > 0 ? '#059669' : '#64748b' }}>
-                            {c.remainingQty} {c.unit || 'đơn vị'}
-                          </strong>
                         </div>
                       </div>
 
@@ -4740,35 +4819,11 @@ export default function WarehouseLocation() {
                       {!!c.unexplainedDelta && <p role="status" className="wl-ht-desc">
                         Chênh lệch chưa có đủ chứng từ: {c.unexplainedDelta > 0 ? '+' : ''}{c.unexplainedDelta} {c.unit || 'đơn vị'}. Cần đối chiếu thêm lịch sử; không tính vào số KTV đã dùng.
                       </p>}
-                      <div className="wl-hic-timeline">
-                        {c.isDepleted && (
-                          <div className="wl-hic-timeline-item depleted">
-                            <div className="wl-ht-dot depleted" />
-                            <div className="wl-ht-content">
-                              <div className="wl-ht-time"><strong>HẾT LINH KIỆN:</strong> {c.depletedAt ? new Date(c.depletedAt).toLocaleString('vi-VN') : 'Chưa xác định thời điểm'}</div>
-                              <div className="wl-ht-desc">{c.depletionReason} Tồn hiện tại bằng 0; thùng được ẩn khỏi danh sách còn hàng trên kệ.</div>
-                            </div>
-                          </div>
-                        )}
-                        {[...(c.events || [])].reverse().map((event, eventIndex) => (
-                          <div key={eventIndex} className={`wl-hic-timeline-item ${event.kind}`}>
-                            <div className={`wl-ht-dot ${event.kind}`} />
-                            <div className="wl-ht-content">
-                              <div className="wl-ht-time"><strong>{event.title}:</strong> {event.date ? new Date(event.date).toLocaleString('vi-VN') : 'Chưa ghi nhận thời điểm'}</div>
-                              <div className="wl-ht-desc">{event.description}</div>
-                              {event.taskId && <button type="button" className="wl-hic-action-btn" onClick={() => navigate(`/inventory-audit/assignment?taskId=${encodeURIComponent(event.taskId)}`)}>Xem báo cáo kiểm kê</button>}
-                            </div>
-                          </div>
-                        ))}
-                        <div className="wl-hic-timeline-item in">
-                          <div className="wl-ht-dot in" />
-                          <div className="wl-ht-content">
-                            <div className="wl-ht-time"><strong>NHẬP KHO:</strong> {c.receivedAt ? new Date(c.receivedAt).toLocaleString('vi-VN') : 'Chưa ghi nhận thời điểm'}</div>
-                            <div className="wl-ht-desc">Nhập {c.initialQty} {c.unit || 'đơn vị'} {c.itemName}. Phiếu nhập <code>{c.receivingCode || '—'}</code>.</div>
-                          </div>
-                        </div>
-                      </div>
-
+                      {historyModalRack.selectedBoxId != null ? (
+                        <BoxTimeline box={c} renderReceipt={renderReceipt} />
+                      ) : (
+                        <BoxHistoryButton box={c} renderReceipt={renderReceipt} />
+                      )}
                     </div>
                   ))}
                 </div>

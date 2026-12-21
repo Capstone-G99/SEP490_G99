@@ -11,6 +11,7 @@ public class LocationPartStockDto
     public long? ReceivingQuantityEntryId { get; set; }
     public long? ReceivingRecordId { get; set; }
     public string? ReceivingCode { get; set; }
+    public long? PurchaseReceiptId { get; set; }
     public int ReceivedQuantity { get; set; }
     public int RemainingQuantity { get; set; }
     public decimal UnitCost { get; set; }
@@ -38,6 +39,8 @@ public class PartStockAdjustmentDto
 
 public class PartWithdrawalDto
 {
+    public string? OnSiteSlipCode { get; set; }
+    public string? WarrantySlipCode { get; set; }
     public long RepairMaterialAllocationId { get; set; }
     public long RepairPartId { get; set; }
     public long RepairDetailId { get; set; }

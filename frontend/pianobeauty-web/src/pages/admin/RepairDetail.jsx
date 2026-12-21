@@ -18,7 +18,6 @@ import {
   AlertTriangle,
   AlertCircle,
   X,
-  Printer,
   ChevronDown,
   History,
 } from 'lucide-react';
@@ -2182,20 +2181,6 @@ export default function RepairDetail() {
                               ↩ Đã hoàn trả {slip.totalReturned} linh kiện về kho
                             </span>
                             )}
-                            <button
-                              type="button"
-                              onClick={() => window.print()}
-                              className="repair-btn-secondary"
-                              style={{
-                                padding: '6px 12px',
-                                fontSize: '12px',
-                                display: 'flex',
-                                alignItems: 'center',
-                                gap: '5px',
-                              }}
-                            >
-                              <Printer size={14} /> In phiếu
-                          </button>
                           </div>
                         </div>
 

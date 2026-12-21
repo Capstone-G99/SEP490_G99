@@ -21,6 +21,9 @@ import MobileSelect from '../common/MobileSelect';
 import Pagination from '../common/Pagination';
 import './WarrantyWorkflow.css';
 
+const technicianLabel = (user) =>
+  `${user.fullName || user.username} · ${user.activeRepairCount ?? 0} đàn đang sửa`;
+
 export function WarrantyOrderSection({ order, technicianUsers, isSale, onChanged, children }) {
   const [open, setOpen] = useState(false);
   const [instrumentIds, setInstrumentIds] = useState([]);
@@ -340,7 +343,7 @@ export function WarrantyOrderSection({ order, technicianUsers, isSale, onChanged
                         { value: '', label: 'Chọn kỹ thuật viên' },
                         ...technicianUsers.map((user) => ({
                           value: String(user.userId || user.id),
-                          label: user.fullName || user.username,
+                          label: technicianLabel(user),
                         })),
                       ]}
                     />
@@ -357,7 +360,7 @@ export function WarrantyOrderSection({ order, technicianUsers, isSale, onChanged
                           key={user.userId || user.id}
                           value={user.userId || user.id}
                         >
-                          {user.fullName || user.username}
+                          {technicianLabel(user)}
                         </option>
                       ))}
                     </select>
@@ -387,7 +390,15 @@ export function WarrantyOrderSection({ order, technicianUsers, isSale, onChanged
   );
 }
 
-export function WarrantyTechnicianTasks({ currentUserId }) {
+export function technicianWarrantyRequests(orders, currentUserId) {
+  return (Array.isArray(orders) ? orders : []).flatMap(order =>
+    (order.warrantyRequests || [])
+      .filter(request => String(request.technicianId) === String(currentUserId))
+      .map(request => ({ order, request })),
+  );
+}
+
+export function WarrantyTechnicianTasks({ currentUserId, onCountChange }) {
   const [tasks, setTasks] = useState([]);
   const [search, setSearch] = useState('');
   const [statusFilter, setStatusFilter] = useState('ALL');
@@ -407,17 +418,12 @@ export function WarrantyTechnicianTasks({ currentUserId }) {
         axiosClient.get('/api/v1/dispatch-orders', { cacheTtl: 0, deduplicate: false }),
         sparePartService.getAll(),
       ]);
-      const orders = response.data;
-      const found = (Array.isArray(orders) ? orders : []).flatMap((order) =>
-        (order.warrantyRequests || [])
-          .filter((request) => String(request.technicianId) === String(currentUserId))
-          .map((request) => ({
-            order,
-            request,
-            instrument: order.items.find(
-              (item) => Number(item.instrumentId) === Number(request.instrumentId),
-            ),
-          })),
+      const found = technicianWarrantyRequests(response.data, currentUserId).map(
+        ({ order, request }) => ({
+          order,
+          request,
+          instrument: order.items.find(item => Number(item.instrumentId) === Number(request.instrumentId)),
+        }),
       );
       found.sort((a, b) => {
         const statusOrder =
@@ -435,6 +441,7 @@ export function WarrantyTechnicianTasks({ currentUserId }) {
         );
       });
       setTasks(found);
+      onCountChange?.(found.length);
       setParts(Array.isArray(partList) ? partList : partList?.items || []);
       setSelected((current) =>
         found.some((task) => task.request.id === current) ? current : found[0]?.request.id || '',
