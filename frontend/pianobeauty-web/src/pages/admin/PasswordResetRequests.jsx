@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { getCurrentUser } from '../../api/authStorage.js';
-import { CheckCircle2, KeyRound, RefreshCw, Search, X } from 'lucide-react';
+import { CheckCircle2, Clock, KeyRound, RefreshCw, Search, X } from 'lucide-react';
 import userService from '../../api/userService';
 import { apiErrorMessage } from '../../api/apiError';
 import { Header } from '../../components/header/Header';
@@ -53,6 +53,7 @@ export default function PasswordResetRequests() {
   const [requests, setRequests] = useState([]);
   const [loading, setLoading] = useState(true);
   const [processingId, setProcessingId] = useState(null);
+  const [progress, setProgress] = useState('');
   const [message, setMessage] = useState('');
   const [error, setError] = useState('');
   const [keyword, setKeyword] = useState('');
@@ -105,17 +106,26 @@ export default function PasswordResetRequests() {
   }, [currentUserRole, isAdmin, loadRequests]);
 
   const processRequest = async (request, approve) => {
+    if (processingId !== null) return;
     setProcessingId(request.requestId);
+    setProgress(approve ? 'Đang phê duyệt yêu cầu đặt lại mật khẩu…' : 'Đang từ chối yêu cầu…');
     setError('');
     setMessage('');
     try {
       const result = approve
         ? await userService.approvePasswordResetRequest(request.requestId)
         : await userService.rejectPasswordResetRequest(request.requestId);
+      setProgress('');
       setMessage(result.message);
       await loadRequests();
     } catch (cause) {
-      setError(apiErrorMessage(cause, 'Không thể xử lý yêu cầu.'));
+      setProgress('');
+      if (['ECONNABORTED', 'ETIMEDOUT'].includes(cause?.code) || /timeout/i.test(cause?.message)) {
+        await loadRequests();
+        setError('Phản hồi quá hạn. Vui lòng kiểm tra trạng thái yêu cầu trước khi thử lại.');
+      } else {
+        setError(apiErrorMessage(cause, 'Không thể xử lý yêu cầu.'));
+      }
     } finally {
       setProcessingId(null);
     }
@@ -130,11 +140,20 @@ export default function PasswordResetRequests() {
       <Sidebar />
       <main className="personnel-main">
         <Header />
-        {(message || error) && (
+        {(progress || message || error) && (
           <div
             className="system-toast-container"
             aria-live="polite"
           >
+            {progress && (
+              <div className="system-toast" role="status">
+                <Clock size={20} aria-hidden="true" />
+                <span>{progress}</span>
+                <button type="button" aria-label="Đóng thông báo" onClick={() => setProgress('')}>
+                  <X size={18} />
+                </button>
+              </div>
+            )}
             {message && (
               <div
                 className="system-toast system-toast-success"
@@ -373,7 +392,7 @@ export default function PasswordResetRequests() {
                               <button
                                 type="button"
                                 className="approve"
-                                disabled={processingId === item.requestId}
+                                disabled={processingId !== null}
                                 onClick={() => processRequest(item, true)}
                               >
                                 Phê duyệt
@@ -381,7 +400,7 @@ export default function PasswordResetRequests() {
                               <button
                                 type="button"
                                 className="reject"
-                                disabled={processingId === item.requestId}
+                                disabled={processingId !== null}
                                 onClick={() => processRequest(item, false)}
                               >
                                 Từ chối

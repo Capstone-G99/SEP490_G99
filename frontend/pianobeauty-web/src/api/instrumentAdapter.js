@@ -141,7 +141,7 @@ export function toInstrumentView(item, catalogs) {
     instrumentTypeId: item.instrumentTypeId,
     serial: item.serialNumber || '',
     condition: displayCondition,
-    status: displayStatus,
+    status: item.locationUnconfirmedByAudit ? statusLabels.Lost : displayStatus,
     sellingPrice: item.sellingPrice,
     location: location?.rack
       ? String(location.rack).startsWith('Ô')

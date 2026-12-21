@@ -8,11 +8,11 @@ const userService = {
     const { data } = await axiosClient.get(url, { params });
     return data;
   },
-  async getEveryUser() {
+  async getEveryUser(filters = {}) {
     const items = [];
     let page = 1;
     while (true) {
-      const result = await this.getAll({ page, pageSize: 100 });
+      const result = await this.getAll({ ...filters, page, pageSize: 100 });
       items.push(...result.items);
       if (!result.hasNextPage) {
         return { ...result, items };

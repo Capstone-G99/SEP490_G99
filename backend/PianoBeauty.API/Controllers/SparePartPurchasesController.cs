@@ -11,9 +11,9 @@ namespace PianoBeauty.API.Controllers;
 public sealed class SparePartPurchasesController(ISender sender) : ControllerBase
 {
     [HttpGet]
-    public async Task<IActionResult> List(CancellationToken cancellationToken)
+    public async Task<IActionResult> List(CancellationToken cancellationToken, [FromQuery] long? receiptId = null)
     {
-        var query = new GetSparePartPurchasesQuery();
+        var query = new GetSparePartPurchasesQuery(receiptId);
         var result = await sender.Send(query, cancellationToken);
         return result.ToStatusResult();
     }

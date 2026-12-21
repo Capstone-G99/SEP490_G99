@@ -1140,6 +1140,25 @@ export default function SupplierBatchManagement() {
   const [purchaseAccessories, setPurchaseAccessories] = useState(null);
   const [isPurchaseReceivingOpen, setIsPurchaseReceivingOpen] = useState(false);
   const [selectedPurchaseReceipt, setSelectedPurchaseReceipt] = useState(null);
+  const purchaseId = new URLSearchParams(location.search).get('purchaseId');
+  useEffect(() => {
+    if (!purchaseId) return;
+    let cancelled = false;
+    sparePartPurchaseService.getById(purchaseId)
+      .then((receipt) => {
+        if (cancelled) return;
+        if (!receipt) {
+          setError('Không tìm thấy phiếu nhập linh kiện.');
+          return;
+        }
+        setSelectedPurchaseReceipt(receipt);
+        setIsPurchaseReceivingOpen(true);
+      })
+      .catch((cause) => {
+        if (!cancelled) setError(apiErrorMessage(cause, 'Không thể tải phiếu nhập linh kiện.'));
+      });
+    return () => { cancelled = true; };
+  }, [purchaseId]);
   const [warehouses, setWarehouses] = useState([]);
   const [technicians, setTechnicians] = useState([]);
   const [locations, setLocations] = useState([]);
@@ -6247,6 +6266,7 @@ export default function SupplierBatchManagement() {
           onClose={() => {
             setIsPurchaseReceivingOpen(false);
             setSelectedPurchaseReceipt(null);
+            if (purchaseId) navigate('?tab=receiving', { replace: true });
           }}
           onCompleted={async (receipt) => {
             setSuccessMessage(`Đã hoàn tất phiếu nhập linh kiện/phụ kiện ${receipt.receiptCode}.`);

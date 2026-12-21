@@ -132,7 +132,7 @@ public sealed class UsersController : ControllerBase
         var result = await _mediator.Send(new ApprovePasswordResetRequestCommand(id), cancellationToken);
         return result.IsSuccess ? Ok(new
         {
-            message = "Đã phê duyệt và gửi liên kết đặt lại mật khẩu"
+            message = "Đã phê duyệt. Email chứa liên kết đặt lại mật khẩu đã được đưa vào hàng đợi gửi."
         }) : StatusCode(result.StatusCode, Error(result.Error, "PASSWORD_RESET_ERROR"));
     }
 

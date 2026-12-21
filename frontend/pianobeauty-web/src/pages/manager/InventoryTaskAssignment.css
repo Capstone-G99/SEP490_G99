@@ -2441,6 +2441,22 @@
   opacity: 1;
 }
 
+.assignment-create-modal .drawer-cell-item.has-outbound[aria-disabled="true"] {
+  opacity: 0.75;
+  filter: none;
+}
+
+.assignment-create-modal .cell-outbound-tag {
+  margin-left: auto;
+  padding: 3px 6px;
+  border-radius: 5px;
+  background: #fef3c7;
+  color: #78350f;
+  font-size: 11px;
+  font-weight: 600;
+  text-align: right;
+}
+
 .assignment-create-modal .aisle-card-checkbox input {
   width: 18px;
   height: 18px;

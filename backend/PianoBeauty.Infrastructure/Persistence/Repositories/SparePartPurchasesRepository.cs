@@ -76,10 +76,11 @@ public sealed class SparePartPurchasesRepository(PianoBeautyDbContext db, ICurre
         });
     }
 
-    public async Task<OperationOutcome> ListAsync(CancellationToken ct)
+    public async Task<OperationOutcome> ListAsync(CancellationToken ct, long? receiptId = null)
     {
         var receipts = await db.SparePartPurchaseReceipts
             .AsNoTracking()
+            .Where(r => !receiptId.HasValue || r.Id == receiptId)
             .OrderByDescending(r => r.CreatedAt)
             .Take(200)
             .ToListAsync(ct);

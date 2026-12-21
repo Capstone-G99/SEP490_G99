@@ -484,6 +484,7 @@ const isSoldInstrument = (item) => {
 };
 
 const isMissingInstrument = (item) => {
+  if (item?.raw?.locationUnconfirmedByAudit) return true;
   const status = String(item?.raw?.status || item?.status || '')
     .trim()
     .toLowerCase();
@@ -1066,7 +1067,7 @@ export default function InstrumentManagement() {
     if (isSoldInstrument(item)) {
       return 'Đã rời kho';
     }
-    if (isMissingInstrument(item) || item.raw?.locationUnconfirmedByAudit) {
+    if (isMissingInstrument(item)) {
       return 'Không xác định';
     }
     const locId = item.locationId || item.raw?.locationId;
@@ -3592,8 +3593,7 @@ export default function InstrumentManagement() {
                 }
 
                 if (!loc) {
-                  const isMissing =
-                    isMissingInstrument(locationModalItem) || locationModalItem.raw?.locationUnconfirmedByAudit;
+                  const isMissing = isMissingInstrument(locationModalItem);
                   return (
                     <div className="im-loc-empty-state">
                       <div className="im-loc-empty-icon">

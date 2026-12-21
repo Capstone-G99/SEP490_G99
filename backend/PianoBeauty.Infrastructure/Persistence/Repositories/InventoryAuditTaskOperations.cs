@@ -190,6 +190,19 @@ public sealed class InventoryAuditTaskOperations(
             return Error(400, "Nhân viên, hạn hoàn thành hoặc vị trí kiểm kê không hợp lệ.");
         }
 
+        // Orders can reserve an instrument while the owner is selecting locations.
+        var instrumentIds = task["items"]!.AsArray().OfType<JsonObject>()
+            .Select(item => Id(item, "instrumentId")).OfType<long>().ToList();
+        var selectedIds = task["locations"]!.AsArray().OfType<JsonObject>()
+            .Select(location => Id(location, "locationId")).OfType<long>().ToList();
+        if (await db.Instruments.AnyAsync(i =>
+            (i.Status == "Reserved" || i.Status == "Dispatching") &&
+            (instrumentIds.Contains(i.InstrumentId) ||
+             (i.LocationId.HasValue && selectedIds.Contains(i.LocationId.Value))), ct))
+        {
+            return Error(409, "Có đàn đã được thêm vào đơn xuất hàng. Vui lòng kiểm tra lại phạm vi kiểm kê.");
+        }
+
         return await store.Access<OperationOutcome>(state =>
                 {
                     var highest = state.Tasks

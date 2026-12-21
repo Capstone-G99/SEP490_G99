@@ -367,6 +367,18 @@ export default function InventoryTaskAssignment() {
     });
   }, [staffUsers]);
 
+  const openAssignment = async () => {
+    setLoading(true);
+    try {
+      setInstruments(await instrumentService.getEveryItem());
+      setShowCreateModal(true);
+    } catch (error) {
+      await modal.alert(getAssignmentErrorMessage(error), 'Không thể cập nhật danh sách đàn');
+    } finally {
+      setLoading(false);
+    }
+  };
+
   // Load all system data
   const loadSystemData = async () => {
     setLoading(true);
@@ -462,9 +474,11 @@ export default function InventoryTaskAssignment() {
       }
 
       // Instruments: only at piano locations
-      const locInstruments = isInst
+      const atLocation = isInst
         ? instruments.filter((inst) => Number(inst.locationId) === Number(loc.locationId))
         : [];
+      const outbound = atLocation.filter((inst) => ['Reserved', 'Dispatching'].includes(inst.status));
+      const locInstruments = atLocation.filter((inst) => !outbound.includes(inst));
       const newInstCount = locInstruments.filter(
         (i) =>
           String(i.condition || '').toLowerCase() === 'new' ||
@@ -589,6 +603,7 @@ export default function InventoryTaskAssignment() {
         zone: zoneName,
         aisle: aisleName,
         instruments: locInstruments,
+        outbound,
         instrumentCount: locInstruments.length,
         newInstCount,
         usedInstCount,
@@ -1112,6 +1127,7 @@ export default function InventoryTaskAssignment() {
         variant: 'success',
       });
     } catch (error) {
+      if (error?.response?.status === 409) await openAssignment();
       await modal.alert(getAssignmentErrorMessage(error), 'Không thể giao nhiệm vụ', {
         variant: 'danger',
       });
@@ -1569,7 +1585,8 @@ export default function InventoryTaskAssignment() {
               <button
                 type="button"
                 className="stocktake-primary-btn"
-                onClick={() => setShowCreateModal(true)}
+                onClick={openAssignment}
+                disabled={loading}
                 aria-label="Giao nhiệm vụ kiểm kê"
               >
                 <Plus size={18} />
@@ -1693,7 +1710,8 @@ export default function InventoryTaskAssignment() {
                         <button
                           type="button"
                           className="stocktake-primary-btn"
-                          onClick={() => setShowCreateModal(true)}
+                          onClick={openAssignment}
+                          disabled={loading}
                         >
                           <Plus size={16} /> Tạo nhiệm vụ mới
                         </button>
@@ -1891,7 +1909,7 @@ export default function InventoryTaskAssignment() {
                 </div>
 
                 {/* Sub-filters for locations */}
-                <p className="assignment-location-hint">Chỉ có thể chọn vị trí có sản phẩm. Chọn cả khu vực hoặc dãy sẽ bỏ qua vị trí trống.</p>
+                <p className="assignment-location-hint">Khi chọn cả khu vực hoặc dãy, hệ thống bỏ qua ô trống và đàn đã có trong đơn xuất hàng.</p>
                 <div className="location-sub-filters">
                   <div className="type-toggle-group">
                     <button
@@ -2070,11 +2088,11 @@ export default function InventoryTaskAssignment() {
                                           return (
                                             <div
                                               key={loc.locationId}
-                                              className={`drawer-cell-item ${isLocSelected ? "selected" : ""}`}
+                                              className={`drawer-cell-item ${isLocSelected ? "selected" : ""} ${loc.outbound.length ? "has-outbound" : ""}`}
                                               role="checkbox"
                                               aria-checked={isLocSelected}
                                               aria-disabled={!loc.hasProducts}
-                                              title={!loc.hasProducts ? "Vị trí không có sản phẩm" : undefined}
+                                              title={loc.outbound.length ? "Đàn đã có trong đơn xuất hàng" : !loc.hasProducts ? "Vị trí không có sản phẩm" : undefined}
                                               tabIndex={loc.hasProducts ? 0 : -1}
                                               onKeyDown={event => {
                                                 if (event.key === ' ' || event.key === 'Enter') {
@@ -2099,7 +2117,13 @@ export default function InventoryTaskAssignment() {
                                                   {loc.accessories.map((a) => `${a.accessoryName || a.name} (x${a.stockQuantity ?? a.quantity ?? a.stock ?? 0})`).join(", ")}
                                                 </span>
                                               )}
-                                              {!loc.hasProducts && (
+                                              {loc.outbound.length > 0 && (
+                                                <span className="cell-outbound-tag">
+                                                  {loc.outbound.map((i) => i.serialNumber || i.inventoryNumber).join(', ')}
+                                                  <br />Đã có trong đơn xuất hàng
+                                                </span>
+                                              )}
+                                              {!loc.hasProducts && !loc.outbound.length && (
                                                 <span className="cell-empty-tag">(Ô trống)</span>
                                               )}
                                             </div>

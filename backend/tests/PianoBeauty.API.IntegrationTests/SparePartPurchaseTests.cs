@@ -74,6 +74,14 @@ public sealed class SparePartPurchaseTests : IDisposable
         second.GetProperty("receiptCode").GetString().Should().Be("PN-LK-0002");
         var boxes = await db.SparePartLots.Select(lot => lot.ContainerName).ToListAsync();
         boxes.Should().Contain("PN-LK-0001-1-B1").And.Contain("PN-LK-0002-1-B1");
+        var stock = await new PianoBeauty.Infrastructure.Persistence.Repositories.WarehouseLocationRepository(db)
+            .GetPartStockAsync([1]);
+        var box = stock.Single(x => x.ContainerName == "PN-LK-0001-1-B1");
+        box.ReceivingCode.Should().Be("PN-LK-0001");
+        box.PurchaseReceiptId.Should().Be(first.GetProperty("id").GetInt64());
+        var receipt = Result(await Controller.List(default, box.PurchaseReceiptId));
+        receipt.GetArrayLength().Should().Be(1);
+        receipt[0].GetProperty("receiptCode").GetString().Should().Be(box.ReceivingCode);
     }
 
     [Fact]

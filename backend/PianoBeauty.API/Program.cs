@@ -84,6 +84,10 @@ builder.Services.AddScoped<PianoBeauty.Application.Common.Interfaces.ICurrentUse
 builder.Services.AddApplicationServices();
 builder.Services.AddInfrastructure(builder.Configuration);
 builder.Services.AddHostedService<DispatchOrderAutoCompletionService>();
+builder.Services.AddSingleton<PasswordResetEmailWorker>();
+builder.Services.AddSingleton<PianoBeauty.Application.Common.Interfaces.IPasswordResetEmailQueue>(
+    services => services.GetRequiredService<PasswordResetEmailWorker>());
+builder.Services.AddHostedService(services => services.GetRequiredService<PasswordResetEmailWorker>());
 
 // ============================================================
 // MVC / Web API Configuration

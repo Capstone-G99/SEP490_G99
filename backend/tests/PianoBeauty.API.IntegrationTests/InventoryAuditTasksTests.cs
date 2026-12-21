@@ -52,6 +52,25 @@ public sealed class InventoryAuditTasksTests : IDisposable
         input["deadline"] = DateTimeOffset.UtcNow.AddDays(1).ToString("O");
         return input;
     }
+
+    [Theory]
+    [InlineData("Reserved")]
+    [InlineData("Dispatching")]
+    public async Task AssignmentExcludesOutboundPianosUntilReleased(string status)
+    {
+        await Seed();
+        var piano = new Instrument { InstrumentId = 20, LocationId = 21, InventoryNumber = "INS-20", Status = status, Condition = "Used" };
+        db.Instruments.Add(piano);
+        await db.SaveChangesAsync();
+        var owner = Controller(1, "BUSINESS_OWNER");
+        Assert.IsType<ObjectResult>(await owner.Create(Input(), default)).StatusCode.Should().Be(409);
+        var stale = Input();
+        stale["items"] = new JsonArray();
+        Assert.IsType<ObjectResult>(await owner.Create(stale, default)).StatusCode.Should().Be(409);
+        piano.Status = "Available";
+        await db.SaveChangesAsync();
+        Task(await owner.Create(Input(), default))["itemCount"]!.GetValue<int>().Should().Be(1);
+    }
     private static JsonObject Task(IActionResult result) => Assert.IsType<JsonObject>(Assert.IsType<OkObjectResult>(result).Value);
     private static JsonObject Data(IActionResult result) => JsonSerializerNode(Assert.IsType<OkObjectResult>(result).Value);
     private static JsonObject JsonSerializerNode(object? value) => System.Text.Json.JsonSerializer.SerializeToNode(value, new System.Text.Json.JsonSerializerOptions(System.Text.Json.JsonSerializerDefaults.Web))!.AsObject();

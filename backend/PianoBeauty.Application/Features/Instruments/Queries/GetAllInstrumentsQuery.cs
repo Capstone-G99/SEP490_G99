@@ -106,9 +106,23 @@ public class GetAllInstrumentsQueryHandler : IRequestHandler<GetAllInstrumentsQu
             instruments = instruments.Where(i => i.ModelId == request.ModelId.Value).ToList();
         }
 
+        async Task<HashSet<long>> GetUnconfirmedIds(IEnumerable<Instrument> candidates)
+        {
+            var ids = candidates.Where(i => i.LocationId == null).Select(i => i.InstrumentId).ToArray();
+            if (ids.Length == 0) return [];
+            return (await _instrumentRepository.GetAuditUnlocatedIdsAsync(ids, cancellationToken)).ToHashSet();
+        }
+
+        HashSet<long>? unconfirmedIds = null;
         if (!string.IsNullOrEmpty(request.Status))
         {
             var reqStatus = request.Status.Trim();
+            unconfirmedIds = await GetUnconfirmedIds(instruments);
+            var filterMissing = new[] { "Lost", "Bị mất", "BI MAT", "Không tìm thấy" }
+                .Contains(reqStatus, StringComparer.OrdinalIgnoreCase);
+            if (!filterMissing)
+                instruments = instruments.Where(i => !unconfirmedIds.Contains(i.InstrumentId)).ToList();
+
             if (string.Equals(reqStatus, "Reserved", StringComparison.OrdinalIgnoreCase) ||
                 string.Equals(reqStatus, "Chờ xuất", StringComparison.OrdinalIgnoreCase) ||
                 string.Equals(reqStatus, "CHO XUAT", StringComparison.OrdinalIgnoreCase))
@@ -118,12 +132,11 @@ public class GetAllInstrumentsQueryHandler : IRequestHandler<GetAllInstrumentsQu
                                                      string.Equals(i.Status, "Chờ xuất", StringComparison.OrdinalIgnoreCase))
                                                          .ToList();
             }
-            else if (string.Equals(reqStatus, "Lost", StringComparison.OrdinalIgnoreCase) ||
-                     string.Equals(reqStatus, "Bị mất", StringComparison.OrdinalIgnoreCase) ||
-                     string.Equals(reqStatus, "BI MAT", StringComparison.OrdinalIgnoreCase))
+            else if (filterMissing)
             {
                 instruments = instruments
-                    .Where(i => string.Equals(i.Status, "Lost", StringComparison.OrdinalIgnoreCase) ||
+                    .Where(i => unconfirmedIds.Contains(i.InstrumentId) ||
+                                string.Equals(i.Status, "Lost", StringComparison.OrdinalIgnoreCase) ||
                                                      string.Equals(i.Status, "Bị mất", StringComparison.OrdinalIgnoreCase))
                                                          .ToList();
             }
@@ -262,16 +275,7 @@ public class GetAllInstrumentsQueryHandler : IRequestHandler<GetAllInstrumentsQu
             .Take(pageSize)
             .ToList();
 
-        var unlocatedIds = pagedInstruments
-            .Where(instrument => instrument.LocationId == null)
-            .Select(instrument => instrument.InstrumentId)
-            .ToArray();
-        HashSet<long> unconfirmedIds = [];
-        if (unlocatedIds.Length > 0)
-        {
-            var ids = await _instrumentRepository.GetAuditUnlocatedIdsAsync(unlocatedIds, cancellationToken);
-            unconfirmedIds = ids.ToHashSet();
-        }
+        unconfirmedIds ??= await GetUnconfirmedIds(pagedInstruments);
 
         var dtos = pagedInstruments
             .Select(i => new InstrumentDto

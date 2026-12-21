@@ -5,6 +5,10 @@ export default {
   async getAll() {
     return (await axiosClient.get(url)).data;
   },
+  async getById(receiptId) {
+    const { data } = await axiosClient.get(url, { params: { receiptId } });
+    return data.find((receipt) => String(receipt.id) === String(receiptId));
+  },
   async getCount() {
     return (await axiosClient.get(`${url}/count`)).data.total;
   },

@@ -111,15 +111,15 @@ public sealed class ApprovePasswordResetRequestCommandHandler : IRequestHandler<
 {
     private readonly IPasswordResetRequestRepository _requests;
     private readonly ICurrentUserService _currentUser;
-    private readonly IEmailService _email;
+    private readonly IPasswordResetEmailQueue _emails;
     public ApprovePasswordResetRequestCommandHandler(
         IPasswordResetRequestRepository requests,
         ICurrentUserService currentUser,
-        IEmailService email)
+        IPasswordResetEmailQueue emails)
     {
         _requests = requests;
         _currentUser = currentUser;
-        _email = email;
+        _emails = emails;
     }
     public async Task<Result<bool>> Handle(ApprovePasswordResetRequestCommand command, CancellationToken ct)
     {
@@ -145,7 +145,7 @@ public sealed class ApprovePasswordResetRequestCommandHandler : IRequestHandler<
         item.ProcessedAt = now;
         item.ProcessedByUserId = _currentUser.UserId;
         await _requests.UpdateAsync(item, ct);
-        await _email.SendPasswordResetLinkAsync(item.User.Email, item.User.FullName, token, item.TokenExpiresAt!.Value, ct);
+        _emails.Enqueue(command.RequestId, item.User.Email, item.User.FullName, token, item.TokenExpiresAt!.Value);
         return Result<bool>.Success(true);
     }
 }
