@@ -6,7 +6,7 @@ import { flushSync } from 'react-dom';
 import { useImportPdfSource } from './ImportPdfPanel.jsx';
 import { ImportPdfBand, ImportPdfPage, useImportPdfDocument } from './ImportPdfViewer.jsx';
 import { getPdfComparisonBands } from '../../services/pdfComparisonBands.js';
-import { contractCondition, isImportPiano, editImportItem, manualFieldEditable, markImportChanges, parseItemEdit, pianoFields } from '../../services/importItemDraft.js';
+import { contractCondition, isImportPiano, editImportItem, manualFieldEditable, parseItemEdit, pianoFields } from '../../services/importItemDraft.js';
 import {
   changeImportRow,
   confirmImportChanges,
@@ -14,6 +14,7 @@ import {
   hasUnconfirmedImportChanges,
   importReviewIssue,
   invalidImportFields,
+  optionalImportFields,
   mergeImportOcrPage,
   getOcrPages,
   getAutomaticOcrPages,
@@ -198,41 +199,21 @@ const contractDateFormat = new Intl.DateTimeFormat('en-US', {
   timeZone: 'UTC',
 });
 
-export function ImportHeaderField({ draft, field, label, onChange, required, disabled }) {
+export function ImportHeaderField({ draft, field, label, required, disabled }) {
   const rawValue = draft[field] ?? '';
-  const value = field === 'contractDate' ? documentDate(String(rawValue)) : rawValue;
-  const readOnly = field === 'contractNo' || field === 'invoiceNo';
-  function handleChange(event) {
-    onChange(markImportChanges({
-      ...draft,
-      [field]: event.target.value,
-      ...(draft.pdfReview && {
-        pdfReview: {
-          ...draft.pdfReview,
-          headerEdited: { ...draft.pdfReview.headerEdited, [field]: true },
-        },
-      }),
-    }));
-  }
-
+  const date = field === 'contractDate' && documentDate(String(rawValue));
+  const value = date ? contractDateFormat.format(new Date(date)) : rawValue;
   return (
     <label className="import-header-field">
       <span>{label}</span>
-      {field === 'contractDate' && value && (
-        <time aria-hidden="true" dateTime={value}>
-          {contractDateFormat.format(new Date(value))}
-        </time>
-      )}
       <input
         value={value}
         disabled={disabled}
-        readOnly={readOnly}
+        readOnly
         aria-invalid={Boolean(required && !String(value).trim())}
         type={
           field.endsWith('Date') && (!value || /^\d{4}-\d{2}-\d{2}$/.test(value)) ? 'date' : 'text'
         }
-        onChange={readOnly ? undefined : handleChange}
-        onClick={field === 'contractDate' ? (event) => event.currentTarget.showPicker?.() : undefined}
       />
     </label>
   );
@@ -475,7 +456,11 @@ export default function ImportPianoReview({
   }
   disabled = disabled || running;
   const editingRow = edit && review?.rows[edit.index];
-  const parsed = edit && parseItemEdit(edit.field, edit.text, editingRow?.method === 'manual');
+  const optionalBlank = edit && edit.field !== 'quantity' && !edit.text.trim() &&
+    optionalImportFields(editingRow);
+  const parsed = edit && (optionalBlank
+    ? { value: ['price', 'year'].includes(edit.field) ? null : '' }
+    : parseItemEdit(edit.field, edit.text, editingRow?.method === 'manual'));
   useEffect(() => {
     onInvalid(Boolean(running || (editable && parsed?.error)));
     return () => onInvalid(false);
@@ -685,7 +670,8 @@ export default function ImportPianoReview({
                   }
                 >
                   <ImportHeaderField
-                    {...{ draft, field, label, required, onChange }}
+                    {...{ draft, field, label }}
+                    required={!invoice && required}
                     disabled={disabled || running}
                   />
                 </div>
@@ -999,17 +985,17 @@ export default function ImportPianoReview({
           {showHeader && (
             <div className="import-review-header-fields">
               {[
-                ['invoiceNo', 'Số Invoice', true],
-                ['invoiceDate', 'Ngày hóa đơn', true],
-                ['sellerName', 'Bên bán', true],
+                ['invoiceNo', 'Số Invoice'],
+                ['invoiceDate', 'Ngày hóa đơn'],
+                ['sellerName', 'Bên bán'],
                 ['buyerName', 'Bên mua'],
-                ['currency', 'Tiền tệ', true],
+                ['currency', 'Tiền tệ'],
                 ['portOfLoading', 'Cảng đi'],
                 ['portOfDischarge', 'Cảng đến'],
-              ].map(([field, label, required]) => (
+              ].map(([field, label]) => (
                 <ImportHeaderField
                   key={field}
-                  {...{ draft, field, label, required, onChange }}
+                  {...{ draft, field, label }}
                 />
               ))}
             </div>

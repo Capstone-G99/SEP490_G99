@@ -3233,11 +3233,11 @@ export default function SalesContractManagement({
                     <div className="sc-import-preview-summary-grid">
                       <div className="sc-preview-col">
                         {[["contractNo", "Số hợp đồng"], ["contractDate", "Ngày ký"], ["sellerName", "Bên bán"]].map(([field, label]) =>
-                          <ImportHeaderField key={field} draft={importPreview} onChange={setImportPreview} field={field} label={label} required />)}
+                          <ImportHeaderField key={field} draft={importPreview} field={field} label={label} required />)}
                       </div>
                       <div className="sc-preview-col">
                         {[["portOfLoading", "Cảng đi"], ["portOfDischarge", "Cảng đến"], ["currency", "Tiền tệ"]].map(([field, label]) =>
-                          <ImportHeaderField key={field} draft={importPreview} onChange={setImportPreview} field={field} label={label} required={field === "currency"} />)}
+                          <ImportHeaderField key={field} draft={importPreview} field={field} label={label} required={field === "currency"} />)}
                         <div className="sc-preview-item">
                           <b>Tổng số sản phẩm:</b>{" "}
                           <span style={{ color: "#166534", fontWeight: 700 }}>
@@ -3251,7 +3251,7 @@ export default function SalesContractManagement({
                       </div>
                       <div className="sc-preview-col sc-preview-col-buyer">
                         {[["buyerName", "Bên mua"], ["buyerTaxCode", "Mã số thuế"], ["buyerAddress", "Địa chỉ bên mua"], ["buyerTel", "Điện thoại bên mua"]]
-                          .map(([field, label]) => <ImportHeaderField key={field} draft={importPreview} onChange={setImportPreview} field={field} label={label} />)}
+                          .map(([field, label]) => <ImportHeaderField key={field} draft={importPreview} field={field} label={label} />)}
                       </div>
                     </div>
 

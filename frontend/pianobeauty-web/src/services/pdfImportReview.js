@@ -193,11 +193,15 @@ export async function readImportPdf(pdfjs, file, parseLines, onProgress, session
   }
 }
 
+export function optionalImportFields(row) {
+  return !row?.manualContract && Boolean(row?.manualCategory);
+}
+
 export function invalidImportFields(item, row) {
   const manual = row?.method === 'manual';
   const accessory = row?.manualCategory === 'ACCESSORY' ||
     (row?.manualContract && !row.manualCategory && !contractCondition(item, row));
-  const required = manual && !accessory ? manualImportRequiredFields : ['usedInstrument'];
+  const required = optionalImportFields(row) ? [] : manual && !accessory ? manualImportRequiredFields : ['usedInstrument'];
   const fields = required.filter(
     (field) => parseItemEdit(field, String(item[field] ?? ''), manual).error,
   );
@@ -206,7 +210,7 @@ export function invalidImportFields(item, row) {
     fields.push('quantity');
   }
   const blankPrice = String(item.price ?? '').trim() === '';
-  if (blankPrice || !Number.isFinite(Number(item.price)) || Number(item.price) < 0) {
+  if ((blankPrice && !optionalImportFields(row)) || !Number.isFinite(Number(item.price)) || Number(item.price) < 0) {
     fields.push('price');
   }
   return fields;
@@ -245,16 +249,17 @@ export function importReviewIssue(draft, { ignoreConfirmation = false } = {}) {
       : '';
   }
   const { rows } = draft.pdfReview;
-  const number = 'invoiceNo' in draft ? draft.invoiceNo : draft.contractNo;
-  if (('invoiceNo' in draft || 'contractNo' in draft) && !number?.trim()) {
-    return 'Điền số chứng từ theo bản gốc.';
-  }
-  if (
-    !draft.sellerName?.trim() ||
-    !draft.currency?.trim() ||
-    !(draft.contractDate || draft.invoiceDate)
-  ) {
-    return 'Điền bên bán, ngày chứng từ và tiền tệ theo PDF gốc.';
+  if (!('invoiceDate' in draft || 'invoiceNo' in draft)) {
+    if ('contractNo' in draft && !draft.contractNo?.trim()) {
+      return 'Điền số chứng từ theo bản gốc.';
+    }
+    if (
+      !draft.sellerName?.trim() ||
+      !draft.currency?.trim() ||
+      !draft.contractDate
+    ) {
+      return 'Điền bên bán, ngày chứng từ và tiền tệ theo PDF gốc.';
+    }
   }
   for (const [index, item] of draft.items.entries()) {
     const fields = invalidImportFields(item, rows[index]);

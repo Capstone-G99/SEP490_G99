@@ -32,6 +32,7 @@ test('invoice offers separate piano and accessory rows with category-specific va
   })) draft = editImportItem(draft, 0, field, value);
   draft = editImportItem(draft, 1, 'usedInstrument', 'Pedal');
   draft = editImportItem(draft, 1, 'quantity', 4);
+  draft = editImportItem(draft, 1, 'price', -1);
   assert.equal(confirmImportChanges(draft), draft);
   draft = editImportItem(draft, 1, 'price', 0);
   const confirmed = confirmImportChanges(draft);
@@ -58,26 +59,29 @@ test('contract changes require every added piano and accessory to be valid', () 
   assert.equal(importReviewIssue(confirmImportChanges(draft)), '');
 });
 
-test('explicit contract row type controls edits independently of condition', () => {
-  let draft = { contractDate: '2026-12-22', items: [],
-    pdfReview: { nextId: 1, pages: [{ number: 1 }], rows: [] } };
-  draft = changeImportRow(draft, 1, undefined, 'PIANO');
-  for (const status of ['', 'New', 'Used', '']) {
-    draft = editImportItem(draft, 0, 'condition', status);
-    draft = editImportItem(draft, 0, 'quantity', 60);
-    assert.equal(draft.items[0].quantity, 1);
-  }
-  draft = changeImportRow(draft, 1, undefined, 'ACCESSORY');
-  for (const field of ['maker', 'modelNo', 'condition', 'serialNo', 'year', 'origin']) {
-    assert.equal(editImportItem(draft, 1, field, 'Used'), draft);
-  }
-  draft = editImportItem(draft, 1, 'usedInstrument', 'Pedal');
-  draft = editImportItem(draft, 1, 'quantity', 60);
-  draft = editImportItem(draft, 1, 'price', 10);
-  assert.equal(draft.totalAmount, 600);
-  assert.equal(draft.totalUnits, 1);
-  assert.equal(withoutPdfReview(draft).items[1].category, 'ACCESSORY');
-});
+for (const dateField of ['contractDate', 'invoiceDate']) {
+  test(`explicit row type controls edits independently of condition (${dateField})`, () => {
+    let draft = { [dateField]: '2026-12-22', items: [],
+      pdfReview: { nextId: 1, pages: [{ number: 1 }], rows: [] } };
+    draft = changeImportRow(draft, 1, undefined, 'PIANO');
+    for (const status of ['', 'New', 'Used', '']) {
+      draft = editImportItem(draft, 0, 'condition', status);
+      draft = editImportItem(draft, 0, 'quantity', 60);
+      assert.equal(draft.items[0].quantity, 1);
+    }
+    draft = changeImportRow(draft, 1, undefined, 'ACCESSORY');
+    for (const field of ['maker', 'modelNo', 'condition', 'serialNo', 'year', 'origin']) {
+      assert.equal(editImportItem(draft, 1, field, 'Used'), draft);
+    }
+    draft = editImportItem(draft, 1, 'usedInstrument', 'Pedal');
+    draft = editImportItem(draft, 1, 'quantity', 60);
+    draft = editImportItem(draft, 1, 'price', 10);
+    assert.equal(draft.totalAmount, 600);
+    assert.deepEqual(invalidImportFields(draft.items[1], draft.pdfReview.rows[1]), []);
+    assert.equal(draft.totalUnits, 1);
+    assert.equal(withoutPdfReview(draft).items[1].category, 'ACCESSORY');
+  });
+}
 
 test('imported contract rows allow bulk quantities only with empty condition', () => {
   for (const usedInstrument of ['PIANO BENCH', 'DIGITAL PIANO']) {
@@ -517,5 +521,16 @@ test('OCR piano quantities are fixed at one and accessory quantities remain edit
     const changed = editImportItem(read, 1, 'quantity', 7);
     assert.equal(changed.items[1].quantity, 7);
     assert.equal(changed.totalAmount, 80);
+  }
+});
+
+test('invoice review allows missing header and blank manual fields while validating numbers', () => {
+  for (const category of ['PIANO', 'ACCESSORY']) {
+    const draft = changeImportRow({
+      invoiceDate: '', invoiceNo: '', items: [],
+      pdfReview: { nextId: 1, pages: [{ number: 1 }], rows: [] },
+    }, 1, undefined, category);
+    assert.equal(importReviewIssue(confirmImportChanges(draft)), '');
+    assert.deepEqual(invalidImportFields({ quantity: 0, price: -1 }, draft.pdfReview.rows[0]), ['quantity', 'price']);
   }
 });
