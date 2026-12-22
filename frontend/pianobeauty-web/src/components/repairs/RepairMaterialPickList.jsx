@@ -43,11 +43,7 @@ export default function RepairMaterialPickList({
     delete boxes[previousBox.boxId];
     if (quantity !== null) {
       const limit = getRepairPickLimit(line, box, quantitiesByBox, previousBox);
-      const entered = Number(quantity);
-      boxes[box.boxId] =
-        quantity === '' || !Number.isFinite(entered)
-          ? ''
-          : Math.min(limit, Math.max(0, Math.floor(entered)));
+      boxes[box.boxId] = Math.min(limit, quantity);
     }
     setDraft({ ...previous, [line.repairPartId]: boxes });
   };
@@ -68,7 +64,7 @@ export default function RepairMaterialPickList({
             <Package size={20} /> Phiếu chọn vị trí lấy linh kiện
           </h3>
           <p className="repair-picking-box-sub">
-            Chọn thùng và số lượng cần lấy. Bấm vào vị trí để xem sơ đồ kho.
+            Số lượng được tính theo báo cáo và tồn kho từng thùng. Bấm vào vị trí để xem sơ đồ kho.
           </p>
         </div>
         <button
@@ -171,20 +167,6 @@ export default function RepairMaterialPickList({
                         )} · Tồn {box.quantity}
                       </small>
                     </div>
-                    <label className="repair-material-pick-quantity">
-                      <span className="repair-material-pick-label">Số lượng lấy</span>
-                      <input
-                        type="number"
-                        min="0"
-                        step="1"
-                        max={limit}
-                        value={box.quantityPicked}
-                        aria-label={`Số lượng ${line.partName} lấy từ ${boxName} tại ${box.locationFull}`}
-                        aria-invalid={invalid}
-                        onChange={(event) => updateBox(line, box, event.target.value)}
-                      />
-                      <small>Tối đa {limit}</small>
-                    </label>
                     <button
                       type="button"
                       className="repair-material-pick-remove"
@@ -195,7 +177,7 @@ export default function RepairMaterialPickList({
                     </button>
                     {invalid && (
                       <small className="repair-material-pick-error">
-                        Điều chỉnh số lượng theo báo cáo và tồn kho của thùng.
+                        Chọn lại thùng hoặc bấm “Dùng gợi ý”.
                       </small>
                     )}
                   </div>
@@ -227,11 +209,6 @@ export default function RepairMaterialPickList({
                   ))}
                 </select>
               </div>
-            )}
-            {remaining === 0 && availableBoxes.length > 0 && (
-              <p className="repair-material-pick-split-hint">
-                Giảm số lượng ở thùng đang chọn để chia sang thùng khác.
-              </p>
             )}
           </fieldset>
         );

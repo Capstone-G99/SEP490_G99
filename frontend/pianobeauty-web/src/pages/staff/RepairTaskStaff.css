@@ -785,7 +785,7 @@
 }
 .repair-material-pick-box {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) minmax(74px, 104px) auto;
+  grid-template-columns: minmax(0, 1fr) auto;
   align-items: center;
   gap: 6px 12px;
   padding: 10px 0;
@@ -794,8 +794,7 @@
 .repair-material-pick-box:last-child {
   border-bottom: 0;
 }
-.repair-material-pick-location,
-.repair-material-pick-quantity {
+.repair-material-pick-location {
   display: grid;
   gap: 4px;
   min-width: 0;
@@ -808,17 +807,6 @@
 }
 .repair-material-pick-box small {
   color: #475569;
-}
-.repair-material-pick-box input {
-  box-sizing: border-box;
-  width: 100%;
-  min-height: 40px;
-  padding: 8px;
-  border: 1px solid #cbd5e1;
-  border-radius: 6px;
-}
-.repair-material-pick-box input[aria-invalid="true"] {
-  border-color: #dc2626;
 }
 .repair-material-pick-box .repair-material-pick-error {
   grid-column: 1 / -1;
@@ -837,11 +825,6 @@
 }
 .repair-material-pick-alternatives {
   margin: 8px 0 0;
-}
-.repair-material-pick-split-hint {
-  margin: 8px 0 0;
-  color: #475569;
-  font-size: 12px;
 }
 .repair-material-pick-box select,
 .repair-material-pick-alternatives select,

@@ -40,6 +40,8 @@ public interface ISparePartRepository
     /// </summary>
     Task<bool> AdjustStockAsync(long id, int delta, CancellationToken cancellationToken = default);
 
+    Task<Dictionary<long, decimal>> GetPendingWorkshopQuantitiesAsync(List<long> ids, CancellationToken ct);
+
     /// <summary>
     /// Lấy tổng số thùng hàng trong kho cho danh sách linh kiện.
     /// </summary>

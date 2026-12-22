@@ -19,6 +19,7 @@ public sealed class SparePartDto
     public string? Category { get; set; }
     public string Unit { get; set; } = null!;
     public int StockQuantity { get; set; }
+    public decimal? AvailableForRepair { get; set; }
     public int MinStockThreshold { get; set; }
     public decimal UnitPrice { get; set; }
     public long? LocationId { get; set; }

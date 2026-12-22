@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { Link } from 'react-router-dom';
+import WarehouseLocationMapDialog from '../admin/WarehouseLocationMapDialog';
 import { Boxes, CheckCircle2, AlertCircle, MapPin, Minus, Plus, Clock } from 'lucide-react';
 import { businessGet, businessPost, businessError, money } from '../../api/businessService';
 import { getCurrentUser } from '../../api/authService';
@@ -12,6 +12,7 @@ export default function RepairMaterialLedger({
   selectedRepairDetailId = 'ALL',
 }) {
   const [rows, setRows] = useState([]);
+  const [mapTarget, setMapTarget] = useState(null);
   const [quantities, setQuantities] = useState({});
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
@@ -107,6 +108,13 @@ export default function RepairMaterialLedger({
 
   return (
     <section className={`repair-material-ledger-card ${embedded ? 'is-embedded' : ''}`}>
+      {mapTarget && (
+        <WarehouseLocationMapDialog
+          target={mapTarget}
+          startAtLocation
+          onClose={() => setMapTarget(null)}
+        />
+      )}
       <div className="rml-header">
         <div className="rml-header-left">
           <div className="rml-icon-badge">
@@ -236,13 +244,19 @@ export default function RepairMaterialLedger({
                       📦 {row.containerName || 'Kệ chung'}</span>
                     <div className="rml-storage-location">
                       {row.locationId ? (
-                        <Link
-                          to={`/warehouse-management/locations?tab=SPARE_PART&locationId=${row.locationId}`}
+                        <button
+                          type="button"
+                          aria-haspopup="dialog"
+                          onClick={() => setMapTarget({
+                            id: row.locationId,
+                            code: row.locationCode,
+                            label: row.locationName || row.locationCode || 'Vị trí linh kiện',
+                          })}
                           className="rml-loc-link"
                           title="Xem vị trí trên sơ đồ kho"
                         >
                           <MapPin size={13} /> {row.locationName || row.locationCode || 'Xem vị trí'}
-                        </Link>
+                        </button>
                       ) : (
                         <span className="rml-loc-muted">Chưa gán vị trí</span>
                       )}

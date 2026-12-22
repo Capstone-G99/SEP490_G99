@@ -1375,14 +1375,15 @@ export default function RepairTaskStaff() {
 
   const reportLimits = reportParts.map((row, index) => {
     if (!row.sparePartId) return {};
-    const stock = Number(sparePartsDb.find(sp => String(sp.sparePartId) === row.sparePartId)?.stockQuantity ?? 0);
+    const part = sparePartsDb.find(sp => String(sp.sparePartId) === String(row.sparePartId));
+    const stock = Number(part?.availableForRepair ?? part?.stockQuantity ?? 0);
     const other = reportParts.reduce((sum, part, i) =>
       i !== index && part.sparePartId === row.sparePartId ? sum + (Number(part.quantity) || 0) : sum, 0);
     const max = Math.max(0, stock - other);
     const quantity = Number(row.quantity);
     let error = '';
     if (max === 0 || quantity > max || row.exceeded) {
-      error = `Tồn kho: ${stock}. ${other ? `Đã chọn ở dòng khác: ${other}. ` : ''}Dòng này được lấy tối đa ${max}.`;
+      error = `Khả dụng: ${stock}. ${other ? `Đã chọn ở dòng khác: ${other}. ` : ''}Dòng này được lấy tối đa ${max}.`;
     } else if (!Number.isInteger(quantity) || quantity < 1) {
       error = 'Vui lòng nhập số nguyên từ 1 trở lên.';
     }
@@ -2601,6 +2602,7 @@ export default function RepairTaskStaff() {
                           className="repair-task-btn primary"
                           onClick={() => {
                             setReportType("REPAIRABLE");
+                            refreshMaterialStock().catch(console.error);
                             setShowReportModal(true);
                           }}
                           disabled={submitting}
@@ -3837,7 +3839,7 @@ export default function RepairTaskStaff() {
                                 <option value="">-- Chọn linh kiện thay thế --</option>
                                 {sparePartsDb.map(sp => (
                                   <option key={sp.sparePartId} value={sp.sparePartId}>
-                                    {sp.partName} (Tồn kho: {sp.stockQuantity})
+                                    {sp.partName} (Khả dụng: {sp.availableForRepair ?? sp.stockQuantity})
                                   </option>
                                 ))}
                               </select>

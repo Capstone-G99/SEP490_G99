@@ -44,12 +44,14 @@ public sealed class GetSparePartsQueryHandler
         var items = await _repository.GetAllAsync(request.Search, request.Category, request.BelowThreshold, cancellationToken);
         var ids = items.Select(i => i.SparePartId).ToList();
         var boxCounts = await _repository.GetBoxCountsAsync(ids, cancellationToken);
+        var pending = await _repository.GetPendingWorkshopQuantitiesAsync(ids, cancellationToken);
         var priceBranches = await _repository.GetPriceBranchesAsync(ids, cancellationToken);
 
         var dtos = items
             .Select(sp =>
         {
             var dto = MapToDto(sp);
+            dto.AvailableForRepair = Math.Max(0m, sp.StockQuantity - pending.GetValueOrDefault(sp.SparePartId));
             dto.TotalBoxes = boxCounts.TryGetValue(sp.SparePartId, out var count) ? count : 0;
             dto.PriceBranches = priceBranches.TryGetValue(sp.SparePartId, out var branches) ? branches : new();
             return dto;

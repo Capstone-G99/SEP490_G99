@@ -9,6 +9,9 @@ public sealed class SparePartRepository : ISparePartRepository
 {
     private readonly PianoBeautyDbContext _context;
 
+    public Task<Dictionary<long, decimal>> GetPendingWorkshopQuantitiesAsync(List<long> ids, CancellationToken ct)
+        => WorkshopSparePartIssues.PendingQuantitiesAsync(_context, ids, ct);
+
     public SparePartRepository(PianoBeautyDbContext context)
     {
         _context = context;

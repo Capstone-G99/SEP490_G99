@@ -82,7 +82,14 @@ public sealed class RepairableReportRepository(
                                         "Chỉ gửi báo cáo có thể sửa chữa khi đơn đang kiểm định.", 409);
                 }
 
-                var partIds = report.Items.Select(item => item.SparePartId).Distinct().ToList();
+                var partIds = report.Items.Select(item => item.SparePartId).Distinct().OrderBy(id => id).ToList();
+                // Serialize competing reports before reading pending slips, including across API instances.
+                if (db.Database.IsMySql())
+                {
+                    foreach (var id in partIds)
+                        await db.Database.ExecuteSqlInterpolatedAsync(
+                            $"SELECT `SparePartId` FROM `SpareParts` WHERE `SparePartId` = {id} FOR UPDATE", cancellationToken);
+                }
                 var parts = partIds.Count == 0
                     ? new Dictionary<long, SparePart>()
                     : await db.SpareParts
@@ -95,13 +102,17 @@ public sealed class RepairableReportRepository(
                                         "Linh kiện được chọn không còn tồn tại.");
                 }
 
+                var pending = await WorkshopSparePartIssues.PendingQuantitiesAsync(db, partIds, cancellationToken);
                 foreach (var group in report.Items.GroupBy(item => item.SparePartId))
                 {
                     var part = parts[group.Key];
-                    if (group.Sum(item => (long)item.Quantity) > part.StockQuantity)
+                    var reserved = pending.GetValueOrDefault(group.Key);
+                    var available = Math.Max(0m, part.StockQuantity - reserved);
+                    if (group.Sum(item => (long)item.Quantity) > available)
                     {
                         return Result<RepairStatusUpdateDto>.Failure(
-                            $"Số lượng {part.PartName} vượt tồn kho. Hiện còn {part.StockQuantity} {part.Unit}.");
+                            $"{part.PartName} chỉ còn {available:0.##} {part.Unit} khả dụng. Đã giữ {reserved:0.##} {part.Unit} cho các phiếu chờ xuất.",
+                            reserved > 0 ? 409 : 400);
                     }
                 }
 

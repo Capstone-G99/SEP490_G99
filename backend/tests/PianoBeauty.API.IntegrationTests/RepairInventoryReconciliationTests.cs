@@ -13,6 +13,34 @@ namespace PianoBeauty.API.IntegrationTests;
 
 public partial class BusinessOperationsTests
 {
+    [Theory]
+    [InlineData(90, 409)]
+    [InlineData(85, 200)]
+    public async Task RepairReportsShareAvailableStock(int firstQuantity, int expectedStatus)
+    {
+        await using var db = Database();
+        await SeedRepairInventory(db);
+        (await db.SpareParts.SingleAsync()).StockQuantity = 90;
+        (await db.RepairOrders.SingleAsync()).Status = "INSPECTING";
+        db.RepairOrders.Add(new RepairOrder { RepairOrderId = 2, TechnicianId = 2, Status = "INSPECTING", InstrumentId = 2 });
+        await Save(db);
+        var first = As(RepairControllerFactory.Create(db, new Actor(1)), "REPAIR_TECHNICIAN");
+        var second = As(RepairControllerFactory.Create(db, new Actor(2)), "REPAIR_TECHNICIAN");
+        (await first.SubmitRepairableReport(1, new("First", null, [new(1, firstQuantity)]), default))
+            .Should().BeOfType<OkObjectResult>();
+        (await second.SubmitRepairableReport(2, new("Second", null, [new(1, 5)]), default))
+            .Should().BeAssignableTo<ObjectResult>().Which.StatusCode.Should().Be(expectedStatus);
+        (await db.SpareParts.SingleAsync()).StockQuantity.Should().Be(90);
+        if (expectedStatus == 409)
+        {
+            (await db.RepairOrders.FindAsync(2L))!.Status.Should().Be("INSPECTING");
+            (await db.SparePartIssues.SingleAsync()).Status = SparePartIssue.Cancelled;
+            await Save(db);
+            (await second.SubmitRepairableReport(2, new("Retry", null, [new(1, 5)]), default))
+                .Should().BeOfType<OkObjectResult>();
+        }
+    }
+
     private static async Task SeedRepairInventory(PianoBeautyDbContext db)
     {
         await Seed(db);

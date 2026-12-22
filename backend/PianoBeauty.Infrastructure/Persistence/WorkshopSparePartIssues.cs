@@ -5,6 +5,22 @@ namespace PianoBeauty.Infrastructure.Persistence;
 
 public static class WorkshopSparePartIssues
 {
+    public static async Task<Dictionary<long, decimal>> PendingQuantitiesAsync(
+        PianoBeautyDbContext db, List<long> ids, CancellationToken ct)
+    {
+        if (ids.Count == 0) return new();
+        var pending = from line in db.SparePartIssueItems
+                      join detail in db.RepairDetails on line.Issue.RepairDetailId equals (long?)detail.RepairDetailId
+                      where ids.Contains(line.SparePartId)
+                          && line.Issue.Source == SparePartIssue.Workshop
+                          && line.Issue.Status == SparePartIssue.Pending && line.Issue.IssuedAt == null
+                          && detail.Status == "APPROVED" && detail.RepairOrder.Status == "APPROVED"
+                          && !detail.RepairOrder.IsMaterialsIssued
+                      group line by line.SparePartId into g
+                      select new { Id = g.Key, Quantity = g.Sum(x => x.RequestedQuantity) };
+        return await pending.ToDictionaryAsync(x => x.Id, x => x.Quantity, ct);
+    }
+
     public static async Task<SparePartIssueItem> GetLineAsync(
         PianoBeautyDbContext db,
         RepairPart part,
